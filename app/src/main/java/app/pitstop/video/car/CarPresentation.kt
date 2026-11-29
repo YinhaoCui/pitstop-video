@@ -81,6 +81,12 @@ class CarPresentation(
     /** While driving: why there is no picture. */
     private lateinit var musicNote: TextView
     private var musicArtFor: String? = null
+    /** Songs while parked: KTV lyrics instead of the cover card, when lyrics were found. */
+    private lateinit var ktv: KtvLyricsView
+    private var lyricsFor: String? = null
+    private var lyricsReady = false
+    private var frameW = 0
+    private var frameH = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,10 +149,19 @@ class CarPresentation(
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             visibility = View.GONE
         }
+        ktv = KtvLyricsView(ctx) { hub.state.value.scrubMs ?: hub.player.currentPosition }.apply { visibility = View.GONE }
         videoFrame = FrameLayout(ctx).apply {
             setBackgroundColor(Color.BLACK)
             addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(musicView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(ktv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            // Car screens range from small and wide to tall: the song card is sized from the space it gets.
+            addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+                if (r - l != frameW || b - t != frameH) {
+                    frameW = r - l; frameH = b - t
+                    post { fitMusicView(); render(hub.state.value) }
+                }
+            }
             addView(status, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(overlayInfo, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
             addView(fullProgress, FrameLayout.LayoutParams(MATCH_PARENT, dp(6), Gravity.BOTTOM))
@@ -188,6 +203,7 @@ class CarPresentation(
         scope.launch { hub.infoPokedAt.collect { updateOverlay() } }
         scope.launch { I18n.language.collect { render(hub.state.value) } }
         scope.launch { Settings.subtitles.collect { SubtitleStyling.apply(playerView.subtitleView, it, scale = 1.25f) } }
+        scope.launch { Settings.carLyrics.collect { render(hub.state.value) } }
         scope.launch {
             while (isActive) {
                 updateProgress()
@@ -292,7 +308,9 @@ class CarPresentation(
         upNextTitle.visibility = if (s.soloLive) View.GONE else View.VISIBLE
         upNext.visibility = upNextTitle.visibility
         upNext.removeAllViews()
-        s.upNext.take(4).forEach { next ->
+        // Short car screens (800×480 class) have room for fewer rows under the title and progress.
+        val rows = if (panel.height in 1 until dp(330)) 2 else 4
+        s.upNext.take(rows).forEach { next ->
             upNext.addView(text(context, 15f).apply {
                 text = next.title
                 maxLines = 2
@@ -307,8 +325,14 @@ class CarPresentation(
         // card (cover, title, why there is no picture); music looks the same parked or driving.
         val locked = s.drivingLocked && !s.isMusic
         val cover = s.isMusic || locked
+        loadLyrics(s)
+        // KTV lyrics: songs, parked only (like the picture, moving text stays off the screen while driving).
+        val showKtv = s.isMusic && !s.drivingLocked && Settings.carLyrics.value && lyricsReady && ktv.hasLines
         playerView.visibility = if (locked) View.INVISIBLE else View.VISIBLE
-        musicView.visibility = if (cover) View.VISIBLE else View.GONE
+        musicView.visibility = if (cover && !showKtv) View.VISIBLE else View.GONE
+        ktv.visibility = if (showKtv) View.VISIBLE else View.GONE
+        ktv.playing = showKtv && s.wantsToPlay
+        if (showKtv) ktv.invalidate()
         musicNote.visibility = if (locked) View.VISIBLE else View.GONE
         if (locked) {
             musicNote.text = if (s.audioOnly) "${I18n.s.audioOnlyDriving}\n${I18n.s.audioOnlyPark}" else I18n.s.pausedMoving
@@ -316,18 +340,61 @@ class CarPresentation(
         if (cover && item != null) {
             musicTitle.text = item.title
             musicAuthor.text = item.author.orEmpty()
+            ktv.setSong(item.title, item.author)
             val key = item.thumbnailUrl ?: item.id
             if (musicArtFor != key) {
                 musicArtFor = key
                 musicArt.setImageDrawable(null)
+                ktv.setCover(null)
                 scope.launch {
                     val bmp = context.graph.thumbnails.load(item, 480)
-                    if (musicArtFor == key && bmp != null) musicArt.setImageBitmap(bmp)
+                    if (musicArtFor == key && bmp != null) { musicArt.setImageBitmap(bmp); ktv.setCover(bmp) }
                 }
             }
         }
         content.requestLayout()
         updateProgress()
+    }
+
+    /** Looks up the playing song's lyrics once per song (only while the setting is on). */
+    private fun loadLyrics(s: HubState) {
+        val item = s.current
+        val finder = context.graph.lyrics
+        val key = item?.takeIf { s.isMusic && Settings.carLyrics.value && finder.hasLyrics(it) }?.let { "${it.source}:${it.id}:${it.part}" }
+        if (key == lyricsFor) return
+        lyricsFor = key
+        lyricsReady = false
+        ktv.setLyrics(null)
+        if (key == null || item == null) return
+        scope.launch {
+            val found = finder.find(item)
+            if (lyricsFor != key) return@launch
+            ktv.setLyrics(found)
+            lyricsReady = true
+            render(hub.state.value)
+        }
+    }
+
+    /**
+     * The song card (cover + title) sized from the area it has: a fixed 180 dp cover overflowed short
+     * screens (800×480 class head units) and the stacked split layout.
+     */
+    private fun fitMusicView() {
+        if (frameW <= 0 || frameH <= 0) return
+        val d = context.resources.displayMetrics.density
+        val padH = (frameW * 0.04f).toInt().coerceIn(dp(12), dp(32))
+        val padV = (frameH * 0.06f).toInt().coerceIn(dp(8), dp(24))
+        musicView.setPadding(padH, padV, padH, padV)
+        val art = minOf((frameH - 2 * padV) * 0.9f, frameW * 0.3f, 240 * d).toInt().coerceAtLeast(dp(48))
+        musicArt.layoutParams = (musicArt.layoutParams as LinearLayout.LayoutParams).apply { width = art; height = art }
+        // Text follows the card size, between readable and large.
+        val scale = (minOf(frameW / d / 700f, frameH / d / 320f)).coerceIn(0.7f, 1.3f)
+        musicTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * scale)
+        musicAuthor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * scale)
+        musicNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale)
+        // Very short areas: fewer title lines so the artist still shows.
+        musicTitle.maxLines = if (frameH / d < 220) 2 else 3
+        (musicTitle.parent as? View)?.setPadding((art * 0.15f).toInt().coerceIn(dp(12), dp(28)), 0, 0, 0)
     }
 
     /** Title + author for ~8 s after a touch, a button press or a new video (like Android Auto's own buttons). */

@@ -1,6 +1,7 @@
 package app.pitstop.video.ui
 
 import app.pitstop.video.core.I18n
+import androidx.compose.material3.LocalContentColor
 import app.pitstop.video.core.followTarget
 import app.pitstop.video.core.followedWorks
 import app.pitstop.video.core.isFollowFeed
@@ -154,13 +155,43 @@ private fun CarVideoOnly(graph: AppGraph) {
                 S.carPickOnPhone, Modifier.align(Alignment.Center),
                 color = Color.White, style = MaterialTheme.typography.titleLarge,
             )
-            s.isMusic -> MusicStage(graph, Modifier.fillMaxSize())
+            s.isMusic -> CarMusic(graph, s)
             else -> PhonePlayer(graph, Modifier.fillMaxSize(), showControls = true)
         }
         IconButton(onClick = { Settings.setCarVideoOnly(false) }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
             Icon(painterResource(R.drawable.ic_split), contentDescription = S.carShowApp, tint = Color.White.copy(alpha = 0.7f))
         }
     }
+}
+
+/** A song on the car screen (parked app): KTV lyrics when there are some, else the cover card. */
+@Composable
+private fun CarMusic(graph: AppGraph, s: HubState) {
+    val item = s.current ?: return
+    val enabled by Settings.carLyrics.collectAsStateWithLifecycle()
+    val lyrics by produceState<app.pitstop.video.core.Lyrics?>(null, item, enabled) {
+        value = null
+        if (enabled) value = graph.lyrics.find(item)
+    }
+    val art by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item, 600) }
+    val found = lyrics
+    // Parked only, like the picture (Android Auto closes this screen when driving anyway).
+    if (found == null || s.drivingLocked) {
+        MusicStage(graph, Modifier.fillMaxSize())
+        return
+    }
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx -> app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition } },
+        update = { v ->
+            v.setSong(item.title, item.author)
+            v.setLyrics(found)
+            v.setCover(art)
+            v.playing = s.wantsToPlay
+            v.invalidate()
+        },
+        onRelease = { it.playing = false },
+    )
 }
 
 @Composable
@@ -230,6 +261,7 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
                     )
                 }
                 Page.MUSIC -> MusicTab(graph)
+                Page.LATER -> LaterTab(graph)
                 Page.PLAYLISTS -> PlaylistsTab(graph)
                 Page.SETTINGS -> AccountScreen(graph)
             }
@@ -245,8 +277,17 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
             if (twoPane) {
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.weight(0.55f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                        if (state.current != null) {
+                        val cur = state.current
+                        if (cur != null) {
                             NowPlayingCard(graph, onFullscreen = { onFullscreenChange(true) })
+                            // A stream: its chat under the player (scroll down on short screens).
+                            if (state.soloLive && !LocalCarInstance.current) {
+                                LiveChatPanel(
+                                    graph, cur,
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(maxOf(this@BoxWithConstraints.maxHeight * 0.6f, 320.dp)),
+                                    settingsButton = true,
+                                )
+                            }
                         } else {
                             EmptyStage()
                         }
@@ -285,17 +326,21 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
     }
 }
 
-private enum class Page { VIDEO, MUSIC, LIVE, PLAYLISTS, SETTINGS }
+private enum class Page { VIDEO, MUSIC, LIVE, LATER, PLAYLISTS, SETTINGS }
 
-/** One row: avatar, the Video / Music switch, then Playlists and Settings. */
+/** One row: avatar, the Video / Music / Live switch, then Watch later, Playlists and Settings. */
 @Composable
-private fun AppHeader(page: Page, onPage: (Page) -> Unit) {
+private fun AppHeader(page: Page, onPage: (Page) -> Unit) = androidx.compose.foundation.layout.BoxWithConstraints {
+    // Narrow screens (or a large display / font size): the avatar gives its room to the switch, whose labels would be cut.
+    val compact = maxWidth < 380.dp
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = if (compact) 8.dp else 16.dp, end = if (compact) 0.dp else 8.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(36.dp)
-        Spacer(Modifier.width(12.dp))
+        if (!compact) {
+            Avatar(36.dp)
+            Spacer(Modifier.width(12.dp))
+        }
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
             listOf(Page.VIDEO to S.video, Page.MUSIC to S.music, Page.LIVE to S.live).forEachIndexed { i, (p, label) ->
                 SegmentedButton(
@@ -309,6 +354,9 @@ private fun AppHeader(page: Page, onPage: (Page) -> Unit) {
         Spacer(Modifier.width(4.dp))
         val on = MaterialTheme.colorScheme.primary
         val off = MaterialTheme.colorScheme.onSurfaceVariant
+        IconButton(onClick = { onPage(Page.LATER) }) {
+            Icon(painterResource(R.drawable.ic_schedule), S.watchLaterList, tint = if (page == Page.LATER) on else off)
+        }
         IconButton(onClick = { onPage(Page.PLAYLISTS) }) {
             Icon(painterResource(R.drawable.ic_playlist_play), S.playlists, tint = if (page == Page.PLAYLISTS) on else off)
         }
@@ -368,7 +416,7 @@ internal fun NowPlayingCard(graph: AppGraph, onFullscreen: () -> Unit) {
             }
         } else {
             if (s.isMusic) MusicStage(graph, Modifier.fillMaxWidth())
-            else PhonePlayer(graph, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large), showControls = true)
+            else PhonePlayer(graph, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large), showControls = true, onFullscreen = onFullscreen)
         }
         Spacer(Modifier.height(if (s.isMusic) 4.dp else 10.dp))
         // Songs show title + artist inside the music card; only loading / errors appear here.
@@ -383,44 +431,86 @@ internal fun NowPlayingCard(graph: AppGraph, onFullscreen: () -> Unit) {
             Box(Modifier.padding(horizontal = 4.dp)) { QualityButton(graph) }
         }
         Spacer(Modifier.height(4.dp))
+        // A stream playing on its own has no queue: only play / pause, follow and the extras.
+        val solo = s.soloLive
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val cur = s.current
+        val followTarget = remember(cur) { cur?.let { graph.source(it.source).followTarget(it) } }
+        val saved by graph.creators.creators.collectAsStateWithLifecycle()
+        val followed = followTarget != null && saved.any { it.source == followTarget.source && it.id == followTarget.id }
+        // In the order they give way: the first ones stay on the bar, the rest go to the ⋮ menu when it's narrow.
+        val actions = buildList {
+            if (s.carActive) add(PlayerAction(
+                if (s.mode == DisplayMode.FULL) R.drawable.ic_split else R.drawable.ic_fullscreen, S.carLayout, onClick = graph.hub::toggleMode,
+            ))
+            if (!solo) add(PlayerAction(R.drawable.ic_playlist_play, S.queue) { showQueue = true })
+            if (!solo) add(PlayerAction(R.drawable.ic_shuffle, S.shuffle, lit = s.shuffle, onClick = graph.hub::toggleShuffle))
+            // Repeat cycles off → all → one.
+            if (!solo) add(PlayerAction(
+                if (s.repeat == RepeatMode.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
+                when (s.repeat) { RepeatMode.OFF -> S.repeatOff; RepeatMode.ALL -> S.repeatAll; RepeatMode.ONE -> S.repeatOne },
+                lit = s.repeat != RepeatMode.OFF, onClick = graph.hub::cycleRepeat,
+            ))
+            // Follow this video's / song's creator or this stream's streamer (lit when followed).
+            if (followTarget != null) add(PlayerAction(R.drawable.ic_person, if (followed) S.unfollow else S.follow, lit = followed, menuOnly = true) {
+                graph.creators.toggle(followTarget)
+                val msg = if (followed) I18n.s.unfollowedName(followTarget.name) else I18n.s.followedName(followTarget.name)
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            })
+            if (cur != null) add(PlayerAction(R.drawable.ic_playlist_add, S.addToPlaylist, menuOnly = true) { adding = cur })
+            if (cur != null && graph.downloads.canDownload(cur)) add(PlayerAction(R.drawable.ic_download, S.download, menuOnly = true) { downloading = cur })
+            // Full screen is a button on the picture itself (PhonePlayer).
+        }
+        PlayerButtonRow(graph, s, solo, actions)
+    }
+}
+
+/** [menuOnly]: always in the ⋮ menu (follow, add to playlist, download), never on the bar. */
+private class PlayerAction(val icon: Int, val label: String, val lit: Boolean? = null, val menuOnly: Boolean = false, val onClick: () -> Unit)
+
+/**
+ * Previous / play / next, then as many bar [actions] as fit the width (screens, display size and font
+ * size differ a lot between phones); the rest, and the menu-only ones, are in a ⋮ menu at the end.
+ */
+@Composable
+private fun PlayerButtonRow(graph: AppGraph, s: HubState, solo: Boolean, actions: List<PlayerAction>) {
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.onSurfaceVariant
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val button = 48.dp
+        val fixed = 52.dp + if (solo) 0.dp else button * 2
+        val room = ((maxWidth - fixed) / button).toInt().coerceAtLeast(0)
+        val bar = actions.filter { !it.menuOnly }
+        val menuOnly = actions.filter { it.menuOnly }
+        // All bar buttons, or all that fit with one place kept for the ⋮ button.
+        val shown = if (bar.size <= room - (if (menuOnly.isEmpty()) 0 else 1)) bar.size else (room - 1).coerceAtLeast(0)
+        val inMenu = bar.drop(shown) + menuOnly
+        var menu by remember { mutableStateOf(false) }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // A stream playing on its own has no queue: only play / pause and the star.
-            val solo = s.soloLive
             if (!solo) IconButton(onClick = graph.hub::previous) { Icon(painterResource(R.drawable.ic_skip_previous), S.previous) }
             PlayButton(s.wantsToPlay, graph.hub::togglePause)
             if (!solo) IconButton(onClick = graph.hub::next) { Icon(painterResource(R.drawable.ic_skip_next), S.next) }
-            // Lit (accent colour) when on; repeat cycles off → all → one.
-            val on = MaterialTheme.colorScheme.primary
-            val off = MaterialTheme.colorScheme.onSurfaceVariant
-            if (!solo) IconButton(onClick = graph.hub::toggleShuffle) {
-                Icon(painterResource(R.drawable.ic_shuffle), S.shuffle, tint = if (s.shuffle) on else off)
-            }
-            if (!solo) IconButton(onClick = graph.hub::cycleRepeat) {
-                Icon(
-                    painterResource(if (s.repeat == RepeatMode.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat),
-                    when (s.repeat) { RepeatMode.OFF -> S.repeatOff; RepeatMode.ALL -> S.repeatAll; RepeatMode.ONE -> S.repeatOne },
-                    tint = if (s.repeat == RepeatMode.OFF) off else on,
-                )
-            }
-            if (!solo) IconButton(onClick = { showQueue = true }) { Icon(painterResource(R.drawable.ic_playlist_play), S.queue) }
-            s.current?.let { cur ->
-                // Follow this video's / song's creator or this stream's streamer (lit when followed).
-                FollowButton(graph, cur, on, off)
-                IconButton(onClick = { adding = cur }) { Icon(painterResource(R.drawable.ic_playlist_add), S.addToPlaylist) }
-                if (graph.downloads.canDownload(cur)) {
-                    IconButton(onClick = { downloading = cur }) { Icon(painterResource(R.drawable.ic_download), S.download) }
+            bar.take(shown).forEach { a ->
+                IconButton(onClick = a.onClick) {
+                    Icon(painterResource(a.icon), a.label, tint = when (a.lit) { null -> LocalContentColor.current; true -> on; false -> off })
                 }
             }
-            if (s.carActive) {
-                IconButton(onClick = graph.hub::toggleMode) {
-                    Icon(painterResource(if (s.mode == DisplayMode.FULL) R.drawable.ic_split else R.drawable.ic_fullscreen), S.carLayout)
+            if (inMenu.isNotEmpty()) Box {
+                IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), S.moreOptions) }
+                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    inMenu.forEach { a ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(a.label) },
+                            leadingIcon = { Icon(painterResource(a.icon), null, tint = if (a.lit == true) on else LocalContentColor.current) },
+                            // Shuffle / repeat / follow keep the menu open, so the new state shows.
+                            onClick = { if (a.lit == null) menu = false; a.onClick() },
+                        )
+                    }
                 }
-            } else if (!s.isMusic) {
-                IconButton(onClick = onFullscreen) { Icon(painterResource(R.drawable.ic_fullscreen), S.fullScreen) }
             }
         }
     }
@@ -468,7 +558,7 @@ private fun QualityButton(graph: AppGraph, onVideo: Boolean = false) {
 /** The phone's video view. It detaches while the car screen owns the video output. */
 @OptIn(UnstableApi::class)
 @Composable
-fun PhonePlayer(graph: AppGraph, modifier: Modifier, showControls: Boolean) {
+fun PhonePlayer(graph: AppGraph, modifier: Modifier, showControls: Boolean, onFullscreen: (() -> Unit)? = null) {
     val s by graph.hub.state.collectAsStateWithLifecycle()
     val subtitleStyle by Settings.subtitles.collectAsStateWithLifecycle()
     // The quality button shows and hides together with the player's own controls.
@@ -495,6 +585,13 @@ fun PhonePlayer(graph: AppGraph, modifier: Modifier, showControls: Boolean) {
         )
         if (showControls && controlsShown && !s.drivingLocked && !elsewhere && hasQualityChoice(s.current)) {
             Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { QualityButton(graph, onVideo = true) }
+        }
+        // Full screen sits on the picture (with the player's own controls) rather than in the button row below.
+        if (onFullscreen != null && showControls && controlsShown && !s.drivingLocked && !elsewhere) {
+            IconButton(
+                onClick = onFullscreen,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f)),
+            ) { Icon(painterResource(R.drawable.ic_fullscreen), S.fullScreen, tint = Color.White) }
         }
         // On a car screen (Automotive OS / head unit) video is hidden while moving.
         if (s.drivingLocked && !elsewhere) {
@@ -749,23 +846,3 @@ fun VideoRow(
     }
 }
 
-/** Follows / unfollows the creator (or streamer) of [item]; nothing for items without one. */
-@Composable
-internal fun FollowButton(
-    graph: AppGraph,
-    item: VideoItem,
-    on: androidx.compose.ui.graphics.Color,
-    off: androidx.compose.ui.graphics.Color,
-) {
-    val target = remember(item) { graph.source(item.source).followTarget(item) } ?: return
-    val saved by graph.creators.creators.collectAsStateWithLifecycle()
-    val followed = saved.any { it.source == target.source && it.id == target.id }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    IconButton(onClick = {
-        graph.creators.toggle(target)
-        val msg = if (followed) I18n.s.unfollowedName(target.name) else I18n.s.followedName(target.name)
-        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-    }) {
-        Icon(painterResource(R.drawable.ic_person), if (followed) S.unfollow else S.follow, tint = if (followed) on else off)
-    }
-}

@@ -29,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.ColumnScope
+import app.pitstop.video.core.VideoItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -117,6 +119,11 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
             Text(S.nowPlaying, style = MaterialTheme.typography.titleMedium)
         }
         val liveNow by rememberFollowedLive(graph, s.current.takeIf { s.soloLive })
+        val live = s.current?.takeIf { s.soloLive }
+        if (live != null) {
+            LiveBelowPlayer(graph, live, liveNow, onFullscreen)
+            return@Column
+        }
         val listState = rememberLazyListState()
         val reorder = rememberReorderState(listState)
         reorder.bind(first = 3, count = s.queue.size, onMove = graph.hub::moveInQueue)
@@ -163,6 +170,37 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * A stream playing on its own: the player, then the room's chat (弹幕) filling the rest of the screen,
+ * or the followed streamers who are live now.
+ */
+@Composable
+private fun ColumnScope.LiveBelowPlayer(graph: AppGraph, live: VideoItem, liveNow: List<VideoItem>, onFullscreen: () -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    if (settings) ChatSettingsDialog(onDismiss = { settings = false })
+    NowPlayingCard(graph, onFullscreen = onFullscreen)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+            listOf(S.liveChat, S.liveFollowingTab).forEachIndexed { i, label ->
+                SegmentedButton(
+                    selected = tab == i, onClick = { tab = i },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {},
+                ) { Text(label, maxLines = 1) }
+            }
+        }
+        // Chat settings: text size and blocked words.
+        IconButton(onClick = { settings = true }) { Icon(painterResource(R.drawable.ic_settings), S.chatSettings) }
+    }
+    if (tab == 0) LiveChatPanel(graph, live, Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+    else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        if (liveNow.isEmpty()) item { Text(S.noneLiveNow, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(liveNow, key = { "live:${it.source}:${it.id}" }) { item ->
+            VideoRow(graph, item, onClick = { graph.hub.playQueue(listOf(item)) })
         }
     }
 }

@@ -126,6 +126,23 @@ class BiliCategoriesTest {
 
     // --- Uploader space (space/wbi/arc/search) ---
 
+    @Test fun uploaderArchivesNewestFirstUntilTotal() {
+        // Shape of /x/series/recArchivesByKeywords (Nov 2026): no author field, duration in seconds.
+        fun d(n: Int) = JSONObject(
+            """{"archives":[{"aid":1,"bvid":"BV1WwyWzNEDp","title":"我爱<em>上班</em>","pic":"http://i1.hdslb.com/bfs/archive/a.jpg","duration":768,"pubdate":1795173009},
+              {"aid":2,"bvid":"","title":"gone"}],"page":{"total":$n,"size":30,"num":1}}"""
+        )
+        val p = BiliZones.archivesPage(d(686), "546195", "老番茄", 1, 30, SourceId.BILIBILI)
+        assertEquals(1, p.items.size)
+        val v = p.items[0]
+        assertEquals("BV1WwyWzNEDp", v.id)
+        assertEquals("老番茄", v.author)
+        assertEquals("546195", v.authorId)
+        assertEquals(768L, v.durationSec)
+        assertEquals("2", p.next)
+        assertNull(BiliZones.archivesPage(d(20), "546195", null, 1, 30, SourceId.BILIBILI).next)
+    }
+
     @Test fun uploaderPagesUntilCount() {
         fun d(pn: Int) = JSONObject(
             """

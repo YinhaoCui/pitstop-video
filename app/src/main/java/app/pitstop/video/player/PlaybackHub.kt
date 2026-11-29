@@ -23,6 +23,7 @@ import android.net.Uri
 import app.pitstop.video.core.StreamPolicy
 import app.pitstop.video.core.COLLECTION_PREFIX
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.LaterLists
 import app.pitstop.video.core.UserFacingException
 import app.pitstop.video.core.QualityLadder
 import app.pitstop.video.core.StallTracker
@@ -119,6 +120,8 @@ class PlaybackHub(
     driving: DrivingMonitor,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** Called with an item that was played to the end (Watch later / Listen later removal). */
+    var onFinished: (VideoItem) -> Unit = {}
     private val _state = MutableStateFlow(HubState())
     val state: StateFlow<HubState> = _state.asStateFlow()
     private var resolveJob: Job? = null
@@ -161,6 +164,7 @@ class PlaybackHub(
                 ) onStall()
                 lastState = playbackState
                 if (playbackState == Player.STATE_ENDED) {
+                    _state.value.let { s -> LaterLists.completes(s.queue, s.index)?.let(onFinished) }
                     when {
                         // A live stream never really ends (FLV is one long download): the server cut it off, so rejoin.
                         _state.value.current?.source?.live == true && reconnectAttempts < 6 -> reconnect()
@@ -452,15 +456,22 @@ class PlaybackHub(
             reconnectAttempts = 0
             stalls.reset()
         }
-        player.stop()
-        resolvedQuality = null
         val sameItem = _state.value.current?.let(::keyOf) == queue.getOrNull(index)?.let(::keyOf)
+        // Leaving an item played past 90% counts as finishing it (an ended one was counted already).
+        val leaving = _state.value
+        if (!sameItem && player.playbackState != Player.STATE_ENDED && LaterLists.finished(player.currentPosition, player.duration)) {
+            LaterLists.completes(leaving.queue, leaving.index)?.let(onFinished)
+        }
+        resolvedQuality = null
+        // Loading is set before the player stops, so the media service sees "loading the next item"
+        // when the stop reaches it and stays in the foreground (PlaybackService.onUpdateNotification).
         _state.update {
             it.copy(
                 queue = queue, index = index, loading = true, error = if (keepError) it.error else null,
                 noPicture = sameItem && it.noPicture,
             )
         }
+        player.stop()
         pokeInfo()
         resolveJob = scope.launch {
             try {

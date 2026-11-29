@@ -1,5 +1,9 @@
 package app.pitstop.video.ui
 
+import kotlinx.coroutines.flow.first
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.pm.PackageManager
+import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -37,6 +41,7 @@ open class MainActivity : ComponentActivity() {
     /** True for the instance Android Auto shows on the car display. */
     protected open val carInstance = false
     private val inPip = mutableStateOf(false)
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val fullscreen = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +63,17 @@ open class MainActivity : ComponentActivity() {
                     if (savedInstanceState == null && !inPip.value) OpeningScreen()
                 }
             }
+            }
+        }
+        // Android 13+: without notification permission the playback notification never shows, and then the
+        // system doesn't keep the app as a foreground media service: in the background it is treated as a
+        // cached app and frozen within seconds, so music stopped. Ask once, the first time something plays.
+        if (Build.VERSION.SDK_INT >= 33 && !carInstance) {
+            lifecycleScope.launch {
+                graph.hub.state.map { it.isPlaying }.first { it }
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                    Settings.takeNotificationAsk()
+                ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
         // Android 12+: swipe home while a video plays -> smooth automatic picture-in-picture.

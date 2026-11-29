@@ -1,0 +1,148 @@
+package app.pitstop.video.lyrics
+
+import app.pitstop.video.core.DESKTOP_UA
+import app.pitstop.video.core.Lyrics
+import app.pitstop.video.core.LyricsParser
+import app.pitstop.video.core.SourceId
+import app.pitstop.video.core.VideoItem
+import app.pitstop.video.core.getString
+import app.pitstop.video.importer.TrackMatcher
+import app.pitstop.video.importer.TrackMeta
+import app.pitstop.video.netease.NeteaseApi
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The song name and artist hidden in a video-site title: "【MV】周杰伦 - 稻香 官方高清", "周杰伦《稻香》",
+ * "Ed Sheeran - Shape of You [Official Video]". Pure, unit-tested.
+ */
+object LyricsQuery {
+    private val NOISE = Regex(
+        """(官方|高清|完整版|正式版|无损|动态歌词|歌词版|字幕版|中字|超清|蓝光|Hi-?Res|\bMV\b|\bM/V\b|\bofficial\b|\bmusic video\b|\blyrics?\b|\bvideo\b|\baudio\b|\b4K\b|\bHD\b|\bHQ\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val BOOK = Regex("""《([^》]+)》""")
+    private val DASH = Regex("""\s*[-–—|｜]\s*""")
+
+    fun guess(title: String, author: String?, durationSec: Long?): TrackMeta {
+        val artists = mutableListOf<String>()
+        author?.takeIf { it.isNotBlank() }?.let(artists::add)
+        // 《song》 is the song name in Chinese titles; what's before it is usually the singer.
+        BOOK.find(title)?.let { m ->
+            val before = clean(title.substring(0, m.range.first))
+            if (before.isNotEmpty() && before.length <= 20) artists.add(0, before)
+            return TrackMeta(m.groupValues[1].trim(), artists.distinct(), durationSec = durationSec)
+        }
+        var name = clean(title)
+        val parts = name.split(DASH).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size >= 2) {
+            val norm = author?.let(TrackMatcher::normalize).orEmpty()
+            // "artist - song" (the usual order) or "song - artist" when the second part is the uploader.
+            val (singer, song) = when {
+                norm.isNotEmpty() && TrackMatcher.normalize(parts.last()).let { it.isNotEmpty() && (norm.contains(it) || it.contains(norm)) } -> parts.last() to parts.first()
+                else -> parts.first() to parts.drop(1).joinToString(" ")
+            }
+            name = song
+            if (singer.length <= 30) artists.add(0, singer)
+        }
+        return TrackMeta(name.ifEmpty { TrackMatcher.cleanTitle(title) }, artists.distinct(), durationSec = durationSec)
+    }
+
+    private fun clean(s: String) = TrackMatcher.cleanTitle(s)
+        .replace(Regex("""[【\[][^】\]]*[】\]]"""), " ")
+        .replace(Regex("""[(（][^)）]*(remaster|live|version|ver\.|edit)[^)）]*[)）]""", RegexOption.IGNORE_CASE), " ")
+        .replace(NOISE, " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim(' ', '-', '–', '—', '|', '｜', '·')
+}
+
+/**
+ * Timed lyrics for a song, for the KTV view on the car screen. NetEase songs use their own lyrics;
+ * other songs are looked up by title, artist and length on NetEase (best for Chinese songs) and
+ * LRCLIB (lrclib.net, often word-timed, best for the rest). Untimed lyrics are no use for KTV and are
+ * skipped. Results (also "none") are kept for the session.
+ */
+class LyricsFinder(private val http: OkHttpClient, private val netease: NeteaseApi) {
+    private val cache = object : LinkedHashMap<String, Lyrics?>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Lyrics?>) = size > 40
+    }
+
+    /** Songs only: podcasts and radio have nothing to sing along to. */
+    fun hasLyrics(item: VideoItem) = item.source.music && item.source != SourceId.PODCASTS && item.source != SourceId.RADIO
+
+    suspend fun find(item: VideoItem): Lyrics? {
+        if (!hasLyrics(item)) return null
+        val key = "${item.source}:${item.id}:${item.part}"
+        synchronized(cache) { if (cache.containsKey(key)) return cache[key] }
+        val found = runCatching { lookUp(item) }.getOrNull()?.takeIf { it.lines.any { l -> l.text.isNotBlank() } }
+        synchronized(cache) { cache[key] = found }
+        return found
+    }
+
+    private suspend fun lookUp(item: VideoItem): Lyrics? {
+        if (item.source == SourceId.NETEASE) item.id.toLongOrNull()?.let { neteaseLyrics(it) }?.let { return it }
+        val track = LyricsQuery.guess(item.title, item.author, item.durationSec)
+        val chinese = (item.title + " " + item.author.orEmpty()).any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+        val order: List<suspend (TrackMeta) -> Lyrics?> = if (chinese) listOf(::fromNetease, ::fromLrclib) else listOf(::fromLrclib, ::fromNetease)
+        for (find in order) runCatching { find(track) }.getOrNull()?.let { return it }
+        return null
+    }
+
+    private suspend fun fromNetease(track: TrackMeta): Lyrics? {
+        val results = netease.search(TrackMatcher.query(track)).take(10)
+        val best = results.map { TrackMatcher.Scored(it, TrackMatcher.score(track, it)) }.maxByOrNull { it.score }
+            ?.takeIf { it.score >= TrackMatcher.MIN_SCORE } ?: return null
+        return best.item.id.toLongOrNull()?.let { neteaseLyrics(it) }
+    }
+
+    /** NetEase's plain lyric endpoint: line-timed LRC plus a translation for foreign songs. */
+    private suspend fun neteaseLyrics(id: Long): Lyrics? {
+        val url = "https://music.163.com/api/song/lyric/v1".toHttpUrl().newBuilder()
+            .addQueryParameter("id", id.toString())
+            .addQueryParameter("lv", "0").addQueryParameter("tv", "0").addQueryParameter("kv", "0")
+            .build()
+        val json = JSONObject(http.getString(Request.Builder().url(url).header("User-Agent", DESKTOP_UA).header("Referer", "https://music.163.com/").build()))
+        val lrc = json.optJSONObject("lrc")?.optString("lyric").orEmpty()
+        val lines = LyricsParser.lrc(lrc)
+        if (lines.count { it.text.isNotBlank() } < 2) return null
+        val tr = LyricsParser.lrc(json.optJSONObject("tlyric")?.optString("lyric").orEmpty())
+        return Lyrics(LyricsParser.withTranslation(lines, tr))
+    }
+
+    private suspend fun fromLrclib(track: TrackMeta): Lyrics? {
+        val artist = track.artists.firstOrNull().orEmpty()
+        // The exact lookup first (needs the length), then a search scored like a playlist import.
+        if (artist.isNotEmpty() && track.durationSec != null) {
+            val exact = runCatching {
+                JSONObject(lrclib("get", "track_name" to track.title, "artist_name" to artist, "duration" to track.durationSec.toString()))
+            }.getOrNull()
+            exact?.let(::lrclibLyrics)?.let { return it }
+        }
+        val found = JSONArray(lrclib("search", "q" to TrackMatcher.query(track)))
+        val candidates = (0 until found.length()).map { found.getJSONObject(it) }.filter { !it.optString("syncedLyrics").isNullOrBlank() || it.optBoolean("hasWordSync") }
+        val best = candidates.maxByOrNull { o ->
+            TrackMatcher.score(track, VideoItem(SourceId.LOCAL_MUSIC, o.optString("id"), o.optString("trackName"), author = o.optString("artistName"), durationSec = o.optDouble("duration").toLong()))
+        } ?: return null
+        val score = TrackMatcher.score(track, VideoItem(SourceId.LOCAL_MUSIC, "", best.optString("trackName"), author = best.optString("artistName"), durationSec = best.optDouble("duration").toLong()))
+        return if (score >= TrackMatcher.MIN_SCORE) lrclibLyrics(best) else null
+    }
+
+    private fun lrclibLyrics(o: JSONObject): Lyrics? {
+        if (o.optBoolean("instrumental")) return null
+        if (o.optBoolean("hasWordSync")) {
+            o.optString("lyricsfile").takeIf { it.isNotBlank() && it != "null" }?.let { LyricsParser.lyricsFile(it) }
+                ?.takeIf { it.size >= 2 }?.let { return Lyrics(it) }
+        }
+        val synced = o.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" } ?: return null
+        return LyricsParser.lrc(synced).takeIf { it.size >= 2 }?.let { Lyrics(it) }
+    }
+
+    private suspend fun lrclib(path: String, vararg params: Pair<String, String>): String {
+        val url = "https://lrclib.net/api/$path".toHttpUrl().newBuilder().apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
+        // LRCLIB asks clients to name themselves.
+        return http.getString(Request.Builder().url(url).header("User-Agent", "PitstopVideo").build())
+    }
+}

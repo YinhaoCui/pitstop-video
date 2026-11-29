@@ -46,9 +46,26 @@ object Settings {
     /** Phone: keep the sound playing when the screen turns off or another app is opened. */
     val backgroundPlay: StateFlow<Boolean> = _backgroundPlay.asStateFlow()
 
+    private val _removeLaterWhenDone = MutableStateFlow(true)
+    /** Watch later / Listen later: an item leaves its list once it has been played to the end (or past 90%). */
+    val removeLaterWhenDone: StateFlow<Boolean> = _removeLaterWhenDone.asStateFlow()
+
+    fun setRemoveLaterWhenDone(value: Boolean) {
+        _removeLaterWhenDone.value = value
+        prefs?.edit()?.putBoolean("later_auto_remove", value)?.apply()
+    }
+
     fun setBackgroundPlay(value: Boolean) {
         _backgroundPlay.value = value
         prefs?.edit()?.putBoolean("background_play", value)?.apply()
+    }
+
+    /** True exactly once: the phone then asks for notification permission (see MainActivity). */
+    fun takeNotificationAsk(): Boolean {
+        val p = prefs ?: return false
+        if (p.getBoolean("asked_notifications", false)) return false
+        p.edit().putBoolean("asked_notifications", true).apply()
+        return true
     }
 
     /** True exactly once: the caller then follows the creators of everything that was starred (see creatorsOf). */
@@ -66,6 +83,38 @@ object Settings {
     fun setCarVideoOnly(value: Boolean) {
         _carVideoOnly.value = value
         prefs?.edit()?.putBoolean("car_video_only", value)?.apply()
+    }
+
+    private val _chatTextScale = MutableStateFlow(1f)
+    /** Live chat text size, relative to normal (0.8–1.8). */
+    val chatTextScale: StateFlow<Float> = _chatTextScale.asStateFlow()
+
+    fun setChatTextScale(value: Float) {
+        val v = value.coerceIn(CHAT_SCALE_MIN, CHAT_SCALE_MAX)
+        _chatTextScale.value = v
+        prefs?.edit()?.putFloat("chat_text_scale", v)?.apply()
+    }
+
+    const val CHAT_SCALE_MIN = 0.8f
+    const val CHAT_SCALE_MAX = 1.8f
+
+    private val _chatBlockedWords = MutableStateFlow<List<String>>(emptyList())
+    /** Live chat messages containing any of these are hidden (see ChatFilter). */
+    val chatBlockedWords: StateFlow<List<String>> = _chatBlockedWords.asStateFlow()
+
+    fun setChatBlockedWords(words: List<String>) {
+        val clean = words.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        _chatBlockedWords.value = clean
+        prefs?.edit()?.putString("chat_blocked_words", clean.joinToString("\n"))?.apply()
+    }
+
+    private val _carLyrics = MutableStateFlow(true)
+    /** Songs show KTV-style lyrics on the car screen while parked (never while driving). */
+    val carLyrics: StateFlow<Boolean> = _carLyrics.asStateFlow()
+
+    fun setCarLyrics(value: Boolean) {
+        _carLyrics.value = value
+        prefs?.edit()?.putBoolean("car_lyrics", value)?.apply()
     }
 
     private val _themeMode = MutableStateFlow(ThemeMode.LIGHT)
@@ -109,7 +158,11 @@ object Settings {
         )
         _audioOnlyWhileDriving.value = p.getBoolean("audio_only_driving", true)
         _backgroundPlay.value = p.getBoolean("background_play", true)
+        _removeLaterWhenDone.value = p.getBoolean("later_auto_remove", true)
         _carVideoOnly.value = p.getBoolean("car_video_only", true)
+        _carLyrics.value = p.getBoolean("car_lyrics", true)
+        _chatTextScale.value = p.getFloat("chat_text_scale", 1f).coerceIn(CHAT_SCALE_MIN, CHAT_SCALE_MAX)
+        _chatBlockedWords.value = p.getString("chat_blocked_words", null).orEmpty().split('\n').filter { it.isNotBlank() }
         _themeMode.value = runCatching { ThemeMode.valueOf(p.getString("theme_mode", null)!!) }.getOrDefault(ThemeMode.LIGHT)
         _background.value = p.getString("background_uri", null)
         _searchHistory.value = p.getString("search_history", null).orEmpty().split('\n').filter { it.isNotBlank() }

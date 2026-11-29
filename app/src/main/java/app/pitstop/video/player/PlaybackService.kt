@@ -38,6 +38,17 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
+    /**
+     * Between two items the hub stops the player while it fetches the next stream, and Media3 would
+     * then leave the foreground. Android 17 refuses audio (focus, playback) to a background app without
+     * a foreground service, so in the background the next song never started: music "paused" by itself.
+     * While the hub loads an item it is meant to play, the service stays in the foreground.
+     */
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        val s = graph.hub.state.value
+        super.onUpdateNotification(session, startInForegroundRequired || (s.loading && s.wantsToPlay))
+    }
+
     override fun onDestroy() {
         // Only the session is ours; the player belongs to PlaybackHub.
         session?.release()

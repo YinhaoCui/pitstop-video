@@ -265,14 +265,15 @@ fun MusicStage(graph: AppGraph, modifier: Modifier = Modifier) {
     val item = s.current ?: return
     val art by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item, 600) }
 
-    var position by remember { mutableLongStateOf(0L) }
-    var duration by remember { mutableLongStateOf(0L) }
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    // Reset with the song, so the last one's time doesn't show for a moment.
+    var position by remember(item) { mutableLongStateOf(0L) }
+    var duration by remember(item) { mutableLongStateOf(0L) }
+    var dragging by remember(item) { mutableStateOf<Float?>(null) }
     LaunchedEffect(item) {
         while (true) {
             position = graph.hub.player.currentPosition.coerceAtLeast(0)
             duration = graph.hub.player.duration.takeIf { it > 0 } ?: 0
-            delay(500)
+            delay(250)
         }
     }
 
@@ -300,7 +301,11 @@ fun MusicStage(graph: AppGraph, modifier: Modifier = Modifier) {
                 value = fraction.coerceIn(0f, 1f),
                 onValueChange = { dragging = it },
                 onValueChangeFinished = {
-                    dragging?.let { graph.hub.seekToFraction(it) }
+                    dragging?.let {
+                        graph.hub.seekToFraction(it)
+                        // Show the new spot now instead of jumping back until the next update.
+                        position = (it * duration).toLong()
+                    }
                     dragging = null
                 },
                 enabled = duration > 0,

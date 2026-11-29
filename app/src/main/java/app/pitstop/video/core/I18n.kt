@@ -136,6 +136,7 @@ class Strings(val language: AppLanguage) {
     val exported get() = t("Saved", "已保存")
     val searchEverywhere get() = t("All platforms", "全部平台")
     val moreResults get() = t("More", "更多")
+    val moreOptions get() = t("More options", "更多选项")
 
     // --- Category strings: Bilibili family (add new ones here) ---
 
@@ -785,6 +786,33 @@ class Strings(val language: AppLanguage) {
     val carVideoOnly get() = t("Car screen: video only", "车机屏幕：仅显示视频")
     val carVideoOnlyText get() = t("The car screen shows just the video, as large as it fits; pick and control from the phone. Turn off to show the whole app on the car screen.", "车机屏幕只显示视频，画面尽可能大；在手机上选择和控制。关闭后车机屏幕显示完整应用。")
     val carShowApp get() = t("Show the whole app", "显示完整应用")
+    val liveChat get() = t("Chat", "聊天弹幕")
+    val add get() = t("Add", "添加")
+    val chatBlockedWords get() = t("Blocked words", "屏蔽词")
+    fun chatBlockedCount(n: Int) = t("Blocked words ($n)", "屏蔽词（$n）")
+    val chatBlockedText get() = t(
+        "Chat messages containing any of these words are hidden, in every live room. Letter case, full-width characters and spaces don't matter.",
+        "包含这些词的聊天消息会被隐藏，对所有直播间生效。不区分大小写、全角半角和空格。",
+    )
+    val chatBlockedAdd get() = t("Add a word", "添加屏蔽词")
+    val chatBlockedNone get() = t("No blocked words yet.", "还没有屏蔽词。")
+    fun chatHiddenCount(n: Int) = t("$n hidden", "已隐藏 $n 条")
+    val liveChatNamesHidden get() = t("Sign in to Bilibili (Settings) to see viewers' names.", "在设置中登录哔哩哔哩后可看到观众昵称。")
+    val liveFollowingTab get() = t("Following", "关注")
+    val chatSettings get() = t("Chat settings", "聊天设置")
+    val chatTextSize get() = t("Text size", "文字大小")
+    val chatTextPreview get() = t("Preview: this is how chat looks", "预览：聊天文字会是这样")
+    val noneLiveNow get() = t("None of the streamers you follow is live right now.", "你关注的主播现在都没有开播。")
+    val liveChatConnecting get() = t("Connecting to the chat…", "正在连接聊天…")
+    val liveChatQuiet get() = t("Connected. Messages appear here as they are sent.", "已连接，新的弹幕会显示在这里。")
+    val liveChatRetrying get() = t("Chat disconnected, reconnecting…", "聊天已断开，正在重连…")
+    val liveChatNew get() = t("New messages", "新消息")
+    val liveChatNone get() = t("This platform's chat isn't available.", "该平台暂不支持查看聊天。")
+    val carLyrics get() = t("Car screen: KTV lyrics", "车机屏幕：KTV 歌词")
+    val carLyricsText get() = t(
+        "While parked, songs show karaoke-style lyrics on the car screen, colouring in as they are sung. Lyrics are looked up online (NetEase Cloud Music, LRCLIB). Hidden while driving.",
+        "停车时，车机屏幕会为歌曲显示卡拉 OK 式歌词，随演唱逐字变色。歌词从网络获取（网易云音乐、LRCLIB）。行驶中不显示。",
+    )
     val carPickOnPhone get() = t("Pick something on your phone", "请在手机上选择内容")
     val backgroundPlay get() = t("Background playback", "后台播放")
     val backgroundPlayText get() = t("Keep the sound playing with the screen off or in another app. Control it from the notification or the lock screen.", "锁屏或切到其他应用时继续播放声音，可在通知栏或锁屏控制。")
@@ -808,6 +836,87 @@ class Strings(val language: AppLanguage) {
 
     // Errors shown as-is
     val needBiliLogin get() = t("Sign in to Bilibili on the phone first", "请先在手机上登录哔哩哔哩")
+
+    // Watch later / Listen later (built-in lists, phone and desktop)
+    val watchLaterList get() = t("Watch later", "稍后再看")
+    val listenLaterList get() = t("Listen later", "稍后再听")
+    /** The item-menu entry for [items]: the list(s) they would go to. */
+    fun laterAction(items: List<VideoItem>, inList: Boolean): String {
+        val music = items.isNotEmpty() && items.all { it.source.music }
+        val video = items.none { it.source.music }
+        val name = when {
+            music -> listenLaterList
+            video -> watchLaterList
+            else -> "$watchLaterList / $listenLaterList"
+        }
+        return if (inList) t("Remove from $name", "从${name}移除") else name
+    }
+    fun addedToLater(name: String) = t("Added to $name", "已加入${name}")
+    fun removedFromLater(name: String) = t("Removed from $name", "已从${name}移除")
+    val laterEmpty get() = t(
+        "Nothing here yet. Choose Watch later or Listen later in any video's or song's menu.",
+        "还没有内容。在视频或歌曲的菜单中选择“稍后再看”或“稍后再听”即可加入。",
+    )
+    val laterClear get() = t("Clear list", "清空列表")
+    val laterAutoRemove get() = t("Remove finished items from Watch later and Listen later", "看完、听完后移出稍后再看和稍后再听")
+    val laterAutoRemoveText get() = t(
+        "A video or song leaves its list once it has played to the end, or past 90% of it.",
+        "视频或歌曲播放到结尾（或超过 90%）后，会自动从列表中移出。",
+    )
+
+    // Desktop app
+    val vlcMissing get() = t("VLC media player is needed to play", "播放需要 VLC 媒体播放器")
+    val vlcMissingText get() = t(
+        "Install VLC 3 (64-bit) from videolan.org, then restart Pitstop Video. Browsing and search work without it.",
+        "请从 videolan.org 安装 VLC 3（64 位）后重启 Pitstop Video。没有 VLC 也可以浏览和搜索。",
+    )
+    val neteaseQrTitle get() = t("NetEase Cloud Music QR login", "网易云音乐扫码登录")
+    val signInDesktopHint get() = t(
+        "Bilibili and NetEase sign in with a QR code from their phone apps. YouTube sign-in is only in the phone app.",
+        "哔哩哔哩和网易云音乐可用手机 App 扫码登录。YouTube 登录仅在手机版中提供。",
+    )
+    val desktopQuality get() = t("Video quality", "画质")
+    val loadMore get() = t("Load more", "加载更多")
+    val mute get() = t("Mute", "静音")
+    val openInBrowser get() = t("Open in browser", "在浏览器中打开")
+    val minimize get() = t("Minimize", "最小化")
+    val maximize get() = t("Maximize", "最大化")
+    val restore get() = t("Restore", "还原")
+    val onThisComputer get() = t("On this computer", "本机音乐")
+    val desktopSelectHint get() = t(
+        "Ctrl-click or Shift-click to select several. Drag to reorder.",
+        "按住 Ctrl 或 Shift 点击可多选，拖动可调整顺序。",
+    )
+    val dropFilesHere get() = t("Drop songs or videos to play them, or a folder to add it to your music", "松开即可播放歌曲或视频；拖入文件夹则加入本机音乐")
+    fun droppedFolders(n: Int) = t(if (n == 1) "Folder added to On this computer" else "$n folders added to On this computer", "已将 $n 个文件夹加入本机音乐")
+    val droppedNothing get() = t("No songs or videos in what was dropped", "拖入的内容里没有歌曲或视频")
+    val clearSelection get() = t("Clear selection", "取消选择")
+    val closeTitle get() = t("Close Pitstop Video?", "关闭 Pitstop 视频？")
+    val closeText get() = t("Minimized to the tray, it keeps playing and opens again from the tray icon.", "最小化到托盘后会继续播放，点击托盘图标即可重新打开。")
+    val closeToTray get() = t("Minimize to tray", "最小化到托盘")
+    val closeQuit get() = t("Quit", "彻底退出")
+    val closeRemember get() = t("Don't ask again", "不再询问")
+    val closeButtonSetting get() = t("Close button", "关闭按钮")
+    val closeAsk get() = t("Ask each time", "每次询问")
+    val trayShow get() = t("Open", "打开")
+    val trayHint get() = t("Still running in the tray. Click the icon to open it.", "仍在托盘中运行，点击图标即可打开。")
+    val removeFolder get() = t("Remove folder", "移除文件夹")
+    val musicFoldersEmpty get() = t(
+        "Add a folder with your music. Its songs and subfolders play from here.",
+        "添加存放音乐的文件夹，其中的歌曲和子文件夹都可在这里播放。",
+    )
+    val driveSyncFolder get() = t("Google Drive for desktop", "Google Drive 电脑版")
+    val driveSyncMissing get() = t(
+        "Install Google Drive for desktop to play the songs in your Drive from its folder, or add that folder yourself.",
+        "安装 Google Drive 电脑版后，可直接播放云端硬盘文件夹中的歌曲；也可以手动添加该文件夹。",
+    )
+    val googleSignIn get() = t("Sign in with Google", "使用 Google 登录")
+    val finishInBrowser get() = t("Finish in the browser tab that opened.", "请在打开的浏览器标签页中完成。")
+    val googleNotConfigured get() = t(
+        "Google sign-in isn't set up in this build: it needs a desktop OAuth client (see desktop/README.md).",
+        "此版本未配置 Google 登录：需要桌面版 OAuth 客户端（见 desktop/README.md）。",
+    )
+    val browserDone get() = t("Done. You can close this tab and go back to Pitstop Video.", "已完成。可以关闭此标签页，回到 Pitstop Video。")
 }
 
 /** Current strings inside Compose; recomposes when the language changes. */

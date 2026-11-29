@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import app.pitstop.video.core.LaterLists
 import app.pitstop.video.core.followTarget
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.pitstop.video.core.S
@@ -426,6 +427,24 @@ private fun ItemMenuDialog(
                             "${if (isFollowed) S.unfollow else S.follow} · ${target.name}",
                             color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+                if (ready) {
+                    val later by graph.later.items.collectAsStateWithLifecycle()
+                    val inLater = songs.all { LaterLists.contains(later.of(LaterLists.idFor(it)), it) }
+                    val name = S.laterAction(songs, inList = false)
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            if (inLater) graph.later.remove(songs) else graph.later.add(songs)
+                            val msg = if (inLater) I18n.s.removedFromLater(name) else I18n.s.addedToLater(name)
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        }.padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_schedule), null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Text(S.laterAction(songs, inLater), color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 if (onDownload != null) {

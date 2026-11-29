@@ -168,6 +168,14 @@ fun PhonePlaybackSection() {
             }
             Switch(checked = on, onCheckedChange = Settings::setBackgroundPlay)
         }
+        val removeLater by Settings.removeLaterWhenDone.collectAsStateWithLifecycle()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(S.laterAutoRemove, style = MaterialTheme.typography.bodyLarge)
+                Text(S.laterAutoRemoveText, style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = removeLater, onCheckedChange = Settings::setRemoveLaterWhenDone)
+        }
     }
 }
 
@@ -284,6 +292,14 @@ fun DrivingAudioSection() {
                 Text(S.carVideoOnlyText, style = MaterialTheme.typography.bodySmall)
             }
             Switch(checked = videoOnly, onCheckedChange = Settings::setCarVideoOnly)
+        }
+        val lyrics by Settings.carLyrics.collectAsStateWithLifecycle()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(S.carLyrics, style = MaterialTheme.typography.bodyLarge)
+                Text(S.carLyricsText, style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = lyrics, onCheckedChange = Settings::setCarLyrics)
         }
     }
 }

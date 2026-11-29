@@ -1,5 +1,6 @@
 package app.pitstop.video
 
+import app.pitstop.video.core.LaterStore
 import app.pitstop.video.core.followTarget
 import app.pitstop.video.core.creatorsOf
 import app.pitstop.video.core.PlaylistOps
@@ -45,6 +46,8 @@ import app.pitstop.video.gdrive.DriveAccount
 import app.pitstop.video.gdrive.DriveSource
 import app.pitstop.video.gdrive.DrivePicker
 import app.pitstop.video.netease.NeteaseApi
+import app.pitstop.video.lyrics.LyricsFinder
+import app.pitstop.video.live.LiveChatClient
 import app.pitstop.video.netease.NeteaseCookieJar
 import app.pitstop.video.netease.NeteaseSource
 import app.pitstop.video.youtube.YouTubeMusicSource
@@ -93,6 +96,12 @@ class AppGraph(app: Application) {
     val playlists = PlaylistStore(File(app.filesDir, "playlists.json"))
     val updater = AppUpdater(app, http)
     val creators = CreatorStore(File(app.filesDir, "creators.json"))
+    /** Watch later / Listen later: a section of its own, not a playlist. */
+    val later = LaterStore(File(app.filesDir, "later.json"))
+    /** Timed lyrics for the KTV view on the car screen. */
+    val lyrics = LyricsFinder(http, neteaseApi)
+    /** Live rooms' chat (弹幕) under the live player. */
+    val liveChat = LiveChatClient(http, biliApi)
 
     val sources: List<VideoSource> = listOf(
         YouTubeSource(youTubeAccount),
@@ -161,7 +170,10 @@ class AppGraph(app: Application) {
 
     /** Created lazily on the main thread (ExoPlayer must be built on a Looper thread). */
     val hub: PlaybackHub by lazy {
-        PlaybackHub(app, sources.associateBy { it.id }, http, driving).also { it.setInCarDevice(inCarDevice) }
+        PlaybackHub(app, sources.associateBy { it.id }, http, driving).also {
+            it.setInCarDevice(inCarDevice)
+            it.onFinished = later::finished
+        }
     }
 
     init {

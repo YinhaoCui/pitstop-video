@@ -1,5 +1,6 @@
 package app.pitstop.video.bilibili
 
+import kotlinx.coroutines.CancellationException
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.DESKTOP_UA
@@ -45,10 +46,11 @@ class BiliApi(
     data class QrCode(val url: String, val key: String)
     enum class QrState { WAITING, SCANNED, EXPIRED, DONE }
 
-    private suspend fun raw(url: String): JSONObject = JSONObject(http.getString(Request.Builder().url(url).build()))
+    private suspend fun raw(url: String, referer: String? = null): JSONObject =
+        JSONObject(http.getString(Request.Builder().url(url).apply { referer?.let { header("Referer", it) } }.build()))
 
-    private suspend fun data(url: String): JSONObject {
-        val json = raw(url)
+    private suspend fun data(url: String, referer: String? = null): JSONObject {
+        val json = raw(url, referer)
         val code = json.optInt("code")
         if (code != 0) throw BiliException(code, json.optString("message"))
         return json.optJSONObject("data") ?: JSONObject()
@@ -78,6 +80,26 @@ class BiliApi(
         ensureDeviceId()
         val query = Wbi.sign(params, wbiKey(), System.currentTimeMillis() / 1000)
         return data("$base?$query")
+    }
+
+    /** Where and how to join a live room's danmaku: (real room id, token, wss URLs, buvid3). */
+    data class DanmuInfo(val roomId: Long, val token: String, val urls: List<String>, val buvid: String?, val uid: Long = 0)
+
+    suspend fun danmuInfo(room: String): DanmuInfo {
+        // Short room numbers (e.g. 6) work for the page but not for the chat server.
+        val real = runCatching {
+            data("https://api.live.bilibili.com/room/v1/Room/room_init?id=$room").optLong("room_id")
+        }.getOrNull()?.takeIf { it > 0 } ?: room.toLong()
+        val d = wbiData("https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo", mapOf("id" to real.toString(), "type" to "0"))
+        val hosts = d.optJSONArray("host_list")
+        val urls = (0 until (hosts?.length() ?: 0)).map { hosts!!.getJSONObject(it) }
+            .map { "wss://${it.optString("host")}:${it.optInt("wss_port", 443)}/sub" }
+            .ifEmpty { listOf("wss://broadcastlv.chat.bilibili.com/sub") }
+        // Signed in: join as that account (its token is tied to it), so other viewers' names show.
+        val uid = runCatching {
+            raw("https://api.bilibili.com/x/web-interface/nav").optJSONObject("data")?.takeIf { it.optBoolean("isLogin") }?.optLong("mid")
+        }.getOrNull() ?: 0L
+        return DanmuInfo(real, d.optString("token"), urls, cookies.get("buvid3"), uid)
     }
 
     suspend fun profile(): Profile {
@@ -319,10 +341,41 @@ class BiliApi(
     suspend fun uploaderVideos(mid: String, source: SourceId): List<VideoItem> = uploaderPage(mid, 1, source).items
 
     /**
-     * One page (30, newest first) of an uploader's videos; the cursor is the next page number while
-     * `page.count` says there are more. The dm_* fields are what the web page sends; without them Bilibili answers -352.
+     * One page (30) of an uploader's videos; the cursor is the next page number while the total says
+     * there are more. Newest first comes from the series archive list: the space search below has been
+     * behind Bilibili's risk control since Nov 2026 (-352 风控校验失败, then HTTP 412) for clients like
+     * this one. Other orders (most played, most favourited) still ask the space search, and fall back to
+     * newest first when it refuses.
      */
     suspend fun uploaderPage(mid: String, page: Int, source: SourceId, order: String = "pubdate"): FeedPage {
+        if (order == "pubdate") return archivesPage(mid, page, source)
+        return try {
+            spaceSearchPage(mid, page, source, order)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            archivesPage(mid, page, source)
+        }
+    }
+
+    private suspend fun archivesPage(mid: String, page: Int, source: SourceId): FeedPage {
+        ensureDeviceId()
+        val d = data(
+            "https://api.bilibili.com/x/series/recArchivesByKeywords?mid=$mid&keywords=&ps=$UPLOADER_PAGE_SIZE&pn=$page",
+            referer = "https://space.bilibili.com/$mid",
+        )
+        return BiliZones.archivesPage(d, mid, uploaderName(mid), page, UPLOADER_PAGE_SIZE, source)
+    }
+
+    private val uploaderNames = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The uploader's name (the archive list leaves it out), once per uploader; null when Bilibili won't say. */
+    private suspend fun uploaderName(mid: String): String? = uploaderNames[mid] ?: runCatching {
+        data("https://api.bilibili.com/x/web-interface/card?mid=$mid").optJSONObject("card")?.optString("name")
+    }.getOrNull()?.takeIf { it.isNotEmpty() }?.also { uploaderNames[mid] = it }
+
+    /** The space search: needs WBI signing and the dm_* fields the web page sends (else -352). */
+    private suspend fun spaceSearchPage(mid: String, page: Int, source: SourceId, order: String): FeedPage {
         val d = wbiData(
             "https://api.bilibili.com/x/space/wbi/arc/search",
             mapOf(
@@ -618,6 +671,23 @@ object BiliZones {
         }
         val count = d.optJSONObject("page")?.optInt("count") ?: 0
         return FeedPage(items, (page + 1).toString().takeIf { items.isNotEmpty() && page.toLong() * pageSize < count })
+    }
+
+    /** The series archive list (newest first): `archives` and `page.total`; it carries no uploader name. */
+    fun archivesPage(d: JSONObject, mid: String, author: String?, page: Int, pageSize: Int, source: SourceId): FeedPage {
+        val items = d.optJSONArray("archives").objects().filter { it.optString("bvid").isNotEmpty() }.map {
+            VideoItem(
+                source = source,
+                id = it.getString("bvid"),
+                title = BiliText.clean(it.optString("title")),
+                author = author,
+                thumbnailUrl = BiliText.thumb(it.optString("pic")),
+                durationSec = it.optLong("duration").takeIf { d -> d > 0 },
+                authorId = mid,
+            )
+        }
+        val total = d.optJSONObject("page")?.optInt("total") ?: 0
+        return FeedPage(items, (page + 1).toString().takeIf { items.isNotEmpty() && page.toLong() * pageSize < total })
     }
 
     /** Music center lists (comprehensive / hot / new): each song points at a video (bvid, cid). */
