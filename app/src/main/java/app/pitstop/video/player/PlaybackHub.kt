@@ -800,13 +800,23 @@ class PlaybackHub(
      */
     fun setPhoneBackground(background: Boolean) {
         phoneBackground = background
+        // The phone shows the app again: it shows the picture, whatever the car screen does.
+        if (!background) carBackground = false
+        applyVideoTrack()
+    }
+
+    /** Another app is in front on the car screen (Maps, Phone, ...): sound only, like the phone's background. */
+    private var carBackground = false
+
+    fun setCarBackground(background: Boolean) {
+        carBackground = background
         applyVideoTrack()
     }
 
     private fun applyVideoTrack() {
         val s = _state.value
         // Audio-only data saver: never pick a video track (matters for live HLS, which carries both).
-        val disabled = s.drivingLocked || (phoneBackground && !s.carActive && !s.onCarDisplay) || resolvedQuality == VideoQuality.AUDIO
+        val disabled = s.drivingLocked || ((phoneBackground || carBackground) && !s.carActive && !s.onCarDisplay) || resolvedQuality == VideoQuality.AUDIO
         if (player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == disabled) return
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled).build()

@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
 import androidx.car.app.CarToast
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.Settings
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.AppManager
@@ -60,10 +61,14 @@ class VideoSession : Session() {
                 CarConnections.count.value++
             }
 
-            // Leaving the app on the car screen (opening Maps, Phone, ...) pauses a video; music keeps
-            // playing and is controlled from the car's media card.
+            override fun onStart(owner: LifecycleOwner) = hub.setCarBackground(false)
+
+            // Leaving the app on the car screen (opening Maps, Phone, ...) keeps the sound playing (the
+            // picture stops, nothing shows it) and it is controlled from the car's media card. With
+            // background playback off, a video pauses instead; music always keeps playing.
             override fun onStop(owner: LifecycleOwner) {
-                if (!hub.state.value.isMusic) hub.player.pause()
+                if (Settings.backgroundPlay.value || hub.state.value.isMusic) hub.setCarBackground(true)
+                else hub.player.pause()
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
