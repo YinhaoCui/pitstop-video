@@ -18,6 +18,7 @@ import app.pitstop.video.core.COLLECTION_PREFIX
 import app.pitstop.video.core.Feed
 import app.pitstop.video.core.GoogleScopedAccount
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.LibrarySearch
 import app.pitstop.video.core.PickedFiles
 import app.pitstop.video.core.PlayableStream
 import app.pitstop.video.core.SourceId
@@ -83,11 +84,51 @@ class DriveSource(
         else -> audio(null)
     }
 
+    /**
+     * Songs picked one by one, songs inside added folders (system folder picker and Google picker, with
+     * their subfolders) and, with whole-Drive access, the whole Drive. Every word must be in the name.
+     */
     override suspend fun search(query: String): List<VideoItem> {
-        val local = (_picked.value + picker.files.value.filter { !it.isFolder }.map(::gpItem))
-            .filter { it.title.contains(query, ignoreCase = true) }
-        if (!apiSignedIn) return local
-        return audio("name contains '${query.replace("\\", "\\\\").replace("'", "\\'")}'") + local
+        val words = LibrarySearch.words(query)
+        if (words.isEmpty()) return emptyList()
+        val local = _picked.value + picker.files.value.filter { !it.isFolder }.map(::gpItem) +
+            folderSongs().values + pickerFolderSongs()
+        val found = local.filter { LibrarySearch.matches(it, words) }
+        val all = if (!apiSignedIn) found
+        else audio("name contains '${query.trim().replace("\\", "\\\\").replace("'", "\\'")}'") + found
+        return all.distinctBy { it.id }
+    }
+
+    @Volatile private var pickerIndex: Pair<Long, List<VideoItem>>? = null
+
+    /** Every song in the folders picked with the Google picker and their subfolders; cached 10 minutes. */
+    private suspend fun pickerFolderSongs(): List<VideoItem> = indexLock.withLock {
+        val roots = picker.files.value.filter { it.isFolder }
+        if (roots.isEmpty()) return@withLock emptyList()
+        val now = android.os.SystemClock.elapsedRealtime()
+        pickerIndex?.let { (at, list) -> if (now - at < 10 * 60_000L) return@withLock list }
+        val out = mutableListOf<VideoItem>()
+        val pending = ArrayDeque(roots.map { it.id })
+        val seen = HashSet<String>()
+        var folders = 0
+        // At most 20 s and 300 folders; a scan cut short isn't cached.
+        val complete = withTimeoutOrNull(20_000) {
+            while (pending.isNotEmpty() && folders++ < 300) {
+                val id = pending.removeFirst()
+                if (!seen.add(id)) continue
+                val children = try {
+                    picker.children(id)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    continue
+                }
+                children.forEach { if (it.isFolder) pending.addLast(it.id) else out += gpItem(it) }
+            }
+            true
+        } == true
+        if (complete) pickerIndex = now to out
+        out
     }
 
     override fun isFolder(item: VideoItem) = item.id.startsWith(COLLECTION_PREFIX)

@@ -1,6 +1,8 @@
 package app.pitstop.video.ui
 
 import app.pitstop.video.core.LaterLists
+import app.pitstop.video.core.LibrarySearch
+import androidx.compose.foundation.layout.widthIn
 import app.pitstop.video.core.followTarget
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.pitstop.video.core.S
@@ -70,6 +72,7 @@ fun PlaylistsTab(graph: AppGraph) {
     // Multi-select of playlists (long-press one) for bulk delete.
     var selected by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     if (importing) ImportDialog(graph, onDismiss = { importing = false }, onSaved = { importing = false; openId = it })
 
     val open = playlists.firstOrNull { it.id == openId }
@@ -105,6 +108,20 @@ fun PlaylistsTab(graph: AppGraph) {
                 }
                 ExportMenu(graph, null, exportAll) { exportAll = false }
             }
+        }
+        // Search every playlist and Watch later / Listen later; results replace the list of playlists.
+        if (sel == null) OutlinedTextField(
+            value = query, onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
+            placeholder = { Text(S.searchMyLists, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+            trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { query = "" }) { Icon(painterResource(R.drawable.ic_close), S.cancel) } } } else null,
+            singleLine = true,
+        )
+        if (sel == null && query.isNotBlank()) {
+            BackHandler { query = "" }
+            LibraryResults(graph, playlists, query)
+            return@Column
         }
         if (playlists.isEmpty()) {
             Text(
@@ -147,6 +164,38 @@ fun PlaylistsTab(graph: AppGraph) {
     if (creating) NameDialog(S.newPlaylist, "", onDismiss = { creating = false }) {
         openId = graph.playlists.create(it).id
         creating = false
+    }
+}
+
+/** Songs, videos and live rooms in any playlist or Watch later / Listen later that match [query]. */
+@Composable
+private fun LibraryResults(graph: AppGraph, playlists: List<Playlist>, query: String) {
+    val later by graph.later.items.collectAsStateWithLifecycle()
+    val watchName = S.watchLaterList
+    val listenName = S.listenLaterList
+    val hits = remember(playlists, later, query, watchName, listenName) {
+        val lists = listOf(watchName to later.watch, listenName to later.listen) + playlists.map { it.name to it.items }
+        LibrarySearch.search(lists, query)
+    }
+    val items = hits.map { it.item }
+    Text(
+        if (hits.isEmpty()) S.libraryNoHits else S.libraryHitCount(hits.size),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    LazyColumn(Modifier.fillMaxSize()) {
+        itemsIndexed(hits, key = { _, h -> "${h.item.source}:${h.item.id}" }) { pos, hit ->
+            VideoRow(graph, hit.item, onClick = { graph.hub.playQueue(items, pos) }) {
+                Column(horizontalAlignment = Alignment.End) {
+                    PlatformBadge(S.sourceName(hit.item.source))
+                    Text(
+                        hit.lists.joinToString(" · "), Modifier.padding(top = 2.dp).widthIn(max = 120.dp),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

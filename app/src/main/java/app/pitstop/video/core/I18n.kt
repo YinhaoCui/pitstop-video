@@ -837,6 +837,11 @@ class Strings(val language: AppLanguage) {
     // Errors shown as-is
     val needBiliLogin get() = t("Sign in to Bilibili on the phone first", "请先在手机上登录哔哩哔哩")
 
+    // Search in playlists (and Watch later / Listen later)
+    val searchMyLists get() = t("Search songs, videos and live rooms in your lists", "搜索列表里的歌曲、视频和直播")
+    fun libraryHitCount(n: Int) = t(if (n == 1) "1 match" else "$n matches", "找到 $n 个")
+    val libraryNoHits get() = t("Nothing in your lists matches.", "列表里没有找到匹配的内容。")
+
     // Watch later / Listen later (built-in lists, phone and desktop)
     val watchLaterList get() = t("Watch later", "稍后再看")
     val listenLaterList get() = t("Listen later", "稍后再听")
