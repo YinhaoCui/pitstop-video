@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pitstop.video.AppGraph
 import app.pitstop.video.R
 import app.pitstop.video.core.S
+import app.pitstop.video.core.Creator
 
 /**
  * Narrow phones: a slim bar pinned under the library while something plays. Tapping it opens the
@@ -113,10 +115,23 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
     val queueSelection = rememberItemSelection(tab, s.queue)
     // The selection bar is a list row that can scroll away; Back still ends the selection, not the player.
     BackHandler(enabled = queueSelection.active) { queueSelection.clear() }
+    // The uploader's page, opened from the player (their name, or ⋮ → Creator's page), over this page.
+    var creatorOpen by remember { mutableStateOf<Creator?>(null) }
+    // Something else starts playing (picked on that page): back to the player.
+    androidx.compose.runtime.LaunchedEffect(s.current?.id) { creatorOpen = null }
+    creatorOpen?.let { c ->
+        CreatorPage(graph, graph.source(c.source), c.id, c.name, onBack = { creatorOpen = null })
+        return
+    }
+    val videoHere = !s.shownElsewhere() && !s.isMusic
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_arrow_down), S.back) }
-            Text(S.nowPlaying, style = MaterialTheme.typography.titleMedium)
+            Text(S.nowPlaying, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            // The player's ⋮ menu, outside the picture (songs and the car keep theirs in the button row).
+            // A live room's own quality / line menu, beside the title (like the platform's app).
+            s.liveOptions?.let { LiveOptionChips(graph, it) }
+            if (videoHere) PlayerMenuButton(graph, s, queue = false, onCreator = { creatorOpen = it })
         }
         val liveNow by rememberFollowedLive(graph, s.current.takeIf { s.soloLive })
         val live = s.current?.takeIf { s.soloLive }
@@ -127,8 +142,11 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
         val listState = rememberLazyListState()
         val reorder = rememberReorderState(listState)
         reorder.bind(first = 3, count = s.queue.size, onMove = graph.hub::moveInQueue)
+        if (tab == 0) ExploreAtEnd(graph, listState, s.endless)
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
-            item(key = "player") { NowPlayingCard(graph, onFullscreen = onFullscreen) }
+            item(key = "player") {
+                NowPlayingCard(graph, onFullscreen = onFullscreen, queueBelow = !s.soloLive, onCreator = { creatorOpen = it }, menuInHeader = true)
+            }
             // A stream playing on its own has no queue: the followed streamers who are live take its place.
             if (s.soloLive) {
                 if (liveNow.isNotEmpty()) item(key = "livehead") {
@@ -160,6 +178,7 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
                 itemsIndexed(s.queue, key = { i, it -> "q$i:${it.id}:${it.part}" }) { i, item ->
                     QueueRow(graph, item, i, s.index, s.queue.size, reorder, onPlay = { graph.hub.jumpTo(i) }, selection = queueSelection)
                 }
+                if (s.endless) item(key = "more") { MoreFooter(s.loadingMore) }
             } else if (playlists.isEmpty()) {
                 item(key = "none") { Text(S.noPlaylists, Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium) }
             } else {
@@ -202,6 +221,31 @@ private fun ColumnScope.LiveBelowPlayer(graph: AppGraph, live: VideoItem, liveNo
         items(liveNow, key = { "live:${it.source}:${it.id}" }) { item ->
             VideoRow(graph, item, onClick = { graph.hub.playQueue(listOf(item)) })
         }
+    }
+}
+
+/**
+ * A recommendation queue never ends ([enabled] = [app.pitstop.video.player.HubState.endless]): near the
+ * bottom of [listState] the next batch is fetched, again each time the list grows while still there.
+ */
+@Composable
+internal fun ExploreAtEnd(graph: AppGraph, listState: androidx.compose.foundation.lazy.LazyListState, enabled: Boolean) {
+    if (!enabled) return
+    androidx.compose.runtime.LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            if (info.totalItemsCount > 0 && last >= info.totalItemsCount - 4) info.totalItemsCount else -1
+        }.collect { total -> if (total >= 0) graph.hub.exploreMore() }
+    }
+}
+
+/** The end of a recommendation queue: a spinner while the next batch loads. */
+@Composable
+internal fun MoreFooter(loading: Boolean) {
+    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+        if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp))
+        else Spacer(Modifier.size(28.dp))
     }
 }
 

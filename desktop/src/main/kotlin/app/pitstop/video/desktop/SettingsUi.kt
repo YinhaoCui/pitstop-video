@@ -1,5 +1,6 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.core.Blocklist
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -107,6 +108,23 @@ fun SettingsScreen(app: AppState) {
         }
         Section(S.accounts) { Accounts(app) }
         Section(S.platforms) { Platforms() }
+        Section(S.blockedCreators) { BlockedCreators(app) }
+    }
+}
+
+/** Everyone blocked, with the platform; Unblock brings them back. */
+@Composable
+private fun BlockedCreators(app: AppState) {
+    val blocked by Blocklist.creators.collectAsState()
+    if (blocked.isEmpty()) Text(S.noBlockedCreators, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    blocked.forEach { c ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(c.name, style = MaterialTheme.typography.bodyLarge)
+                Text(S.sourceName(c.source), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedButton(onClick = { app.unblock(c) }) { Text(S.unblock) }
+        }
     }
 }
 

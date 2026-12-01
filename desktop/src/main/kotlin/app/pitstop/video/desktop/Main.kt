@@ -130,6 +130,15 @@ fun main() {
             onPreviewKeyEvent = { e ->
                 if (app.keyHandler?.invoke(e) == true) return@Window true
                 if (e.type != KeyEventType.KeyDown) return@Window false
+                // Full screen has no text fields: plain keys control the player there.
+                if (app.fullScreen) when (e.key) {
+                    Key.Spacebar, Key.K -> { app.player.togglePause(); return@Window true }
+                    Key.N, Key.PageDown -> { app.player.next(); return@Window true }
+                    Key.P, Key.PageUp -> { app.player.previous(); return@Window true }
+                    Key.DirectionRight -> { app.player.seekBy(10_000); return@Window true }
+                    Key.DirectionLeft -> { app.player.seekBy(-10_000); return@Window true }
+                    else -> Unit
+                }
                 when (e.key) {
                     Key.Escape -> if (app.fullScreen) { app.fullScreen = false; true } else false
                     Key.F11 -> { app.fullScreen = !app.fullScreen; true }

@@ -329,6 +329,16 @@ abstract class NewPipeServiceSource(final override val id: SourceId) : VideoSour
     override suspend fun expand(item: VideoItem): List<VideoItem>? =
         if (isFolder(item)) browse(item) else null
 
+    /** Charts keep their order. */
+    override fun isPlaylistFeed(feed: Feed) = feed.key == "Top 50"
+
+    override val supportsRelated get() = true
+
+    /** The platform's related tracks / videos from the item's page (the one just loaded to play it). */
+    override suspend fun related(item: VideoItem): List<VideoItem> = withContext(Dispatchers.IO) {
+        StreamInfoCache.cached(service, item.id).relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull(::toItem)
+    }
+
     override suspend fun creatorVideos(authorId: String): List<VideoItem> = creatorPage(authorId, null).items
 
     /** A creator's videos / tracks / albums tab, endlessly. */
@@ -403,7 +413,7 @@ class SoundCloudSource : NewPipeServiceSource(SourceId.SOUNDCLOUD) {
     }
 
     override suspend fun resolve(item: VideoItem): PlayableStream = withContext(Dispatchers.IO) {
-        audioOf(StreamInfo.getInfo(service, item.id)) ?: throw UserFacingException(I18n.s.noAudioStream)
+        audioOf(StreamInfoCache.fetch(service, item.id)) ?: throw UserFacingException(I18n.s.noAudioStream)
     }
 }
 
@@ -435,7 +445,7 @@ class BandcampSource : NewPipeServiceSource(SourceId.BANDCAMP) {
     }
 
     override suspend fun resolve(item: VideoItem): PlayableStream = withContext(Dispatchers.IO) {
-        audioOf(StreamInfo.getInfo(service, item.id)) ?: throw UserFacingException(I18n.s.noAudioStream)
+        audioOf(StreamInfoCache.fetch(service, item.id)) ?: throw UserFacingException(I18n.s.noAudioStream)
     }
 
     private companion object {
@@ -463,7 +473,7 @@ class PeerTubeSource : NewPipeServiceSource(SourceId.PEERTUBE) {
     }
 
     override suspend fun resolve(item: VideoItem): PlayableStream = withContext(Dispatchers.IO) {
-        val info = StreamInfo.getInfo(service, item.id)
+        val info = StreamInfoCache.fetch(service, item.id)
         val live = info.streamType.name.contains("LIVE")
         if (StreamPolicy.audioOnly) audioOf(info)?.let { return@withContext it.copy(audioOnly = true, live = live) }
         val muxed = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }

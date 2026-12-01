@@ -48,6 +48,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pitstop.video.core.S
+import app.pitstop.video.core.blockTarget
 import app.pitstop.video.core.Settings
 import app.pitstop.video.core.VideoQuality
 import app.pitstop.video.core.formatDuration
@@ -142,6 +145,8 @@ private fun NowPlayingInfo(app: AppState, s: PlayerState, expandable: Boolean, l
                     Spacer(Modifier.width(12.dp))
                     TextButton(onClick = { app.toggleFollow(creator) }) { Text(if (isFollowed) S.savedCreator else S.saveCreator) }
                 }
+                val blockTarget = app.graph.source(item.source).blockTarget(item)
+                if (large && blockTarget != null) TextButton(onClick = { app.block(blockTarget) }) { Text(S.blockCreator) }
             }
         }
         if (expandable) IconButton(onClick = { app.watching = true }) { Icon(Icons.Default.OpenInFull, S.nowPlaying) }
@@ -161,6 +166,15 @@ private fun UpNext(app: AppState, s: PlayerState, modifier: Modifier) {
     Text(S.upNextCount((s.queue.size - s.index - 1).coerceAtLeast(0)), Modifier.padding(16.dp, 10.dp), style = MaterialTheme.typography.titleSmall)
     val listState = rememberLazyListState()
     val reorder = rememberListReorder(listState)
+    // A recommendation queue never ends: near its bottom the next batch is fetched (again each time the
+    // list grows while still there).
+    if (s.endless) LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            if (info.totalItemsCount > 0 && last >= info.totalItemsCount - 4) info.totalItemsCount else -1
+        }.collect { total -> if (total >= 0) app.player.exploreMore() }
+    }
     // Drag a row to reorder the queue (the playing one too: it keeps playing).
     LazyColumn(modifier.dragReorder(reorder, s.queue.size) { from, to -> app.player.move(from, to) }, state = listState) {
         itemsIndexed(s.queue, key = { i, it -> "$i:${it.source}:${it.id}" }) { i, q ->
@@ -185,6 +199,12 @@ private fun UpNext(app: AppState, s: PlayerState, modifier: Modifier) {
                 if (!current) IconButton(onClick = { app.player.removeAt(i) }, Modifier.size(28.dp)) {
                     Icon(Icons.Default.Close, S.removeFromQueue, Modifier.size(16.dp))
                 }
+            }
+        }
+        if (s.endless) item(key = "more") {
+            Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                if (s.loadingMore) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                else Spacer(Modifier.size(24.dp))
             }
         }
     }
@@ -234,7 +254,12 @@ fun Controls(app: AppState, s: PlayerState, fullScreen: Boolean) {
                 Icon(if (s.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, S.mute, tint = fg)
             }
             Slider(value = s.volume / 100f, onValueChange = { p.setVolume((it * 100).toInt()) }, modifier = Modifier.weight(1f).widthIn(max = 180.dp))
-            if (!s.audioOnly && !s.current?.source?.music.orFalse()) QualityButton(app, s, fg)
+            // A live room's own menu (原画 / 蓝光 ..., and its lines), like the platform's app; else the app's quality.
+            val live = s.liveOptions
+            if (live != null) {
+                if (live.qualities.size > 1) LiveMenu(live.qualities, live.quality, null, fg, app.player::setLiveQuality)
+                if (live.lines.size > 1) LiveMenu(live.lines, live.line, S.liveLines, fg, app.player::setLiveLine)
+            } else if (!s.audioOnly && !s.current?.source?.music.orFalse()) QualityButton(app, s, fg)
             if (!s.audioOnly) IconButton(onClick = { app.fullScreen = !app.fullScreen }) {
                 Icon(if (fullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullScreen) S.exitFullScreen else S.fullScreen, tint = fg)
             }
@@ -256,6 +281,29 @@ fun qualityName(q: VideoQuality): String = when (q) {
  * The quality (清晰度) menu: the choice, with the height actually playing when it is Auto
  * ("Auto · 1080p"). Picking one reopens the video at the same moment.
  */
+/** One of a live room's menus (quality or line): the current choice, a click lists the rest. */
+@Composable
+private fun LiveMenu(
+    choices: List<app.pitstop.video.core.LiveOption>, current: String?, fallback: String?, fg: Color, onPick: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            val label = choices.firstOrNull { it.key == current }?.label ?: fallback ?: choices.first().label
+            Text(label, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            choices.forEach { c ->
+                DropdownMenuItem(
+                    text = { Text(c.label, fontWeight = if (c.key == current) FontWeight.SemiBold else null) },
+                    leadingIcon = { if (c.key == current) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) else Spacer(Modifier.size(18.dp)) },
+                    onClick = { open = false; if (c.key != current) onPick(c.key) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun QualityButton(app: AppState, s: PlayerState, fg: Color) {
     val chosen by Settings.qualityWifi.collectAsState()

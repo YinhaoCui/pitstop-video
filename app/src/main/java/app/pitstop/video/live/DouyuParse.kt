@@ -1,6 +1,8 @@
 package app.pitstop.video.live
 
 import app.pitstop.video.core.Category
+import app.pitstop.video.core.LiveOption
+import app.pitstop.video.core.LiveOptions
 import org.json.JSONObject
 import java.security.MessageDigest
 
@@ -212,7 +214,14 @@ object DouyuParse {
     }
 
     sealed interface PlayResult {
-        data class Ok(val url: String, val rate: Int, val rates: List<DouyuRate>) : PlayResult
+        /** [cdn]: the line playing; [lines]: Douyu's lines (cdn code → name, e.g. 主线路 / 备用线路). */
+        data class Ok(
+            val url: String,
+            val rate: Int,
+            val rates: List<DouyuRate>,
+            val cdn: String = "",
+            val lines: List<Pair<String, String>> = emptyList(),
+        ) : PlayResult
         data object Offline : PlayResult
         data class Failed(val reason: String) : PlayResult
     }
@@ -228,6 +237,21 @@ object DouyuParse {
         val live = d.optString("rtmp_live")
         if (base.isEmpty() || live.isEmpty()) return PlayResult.Failed("no url")
         val url = httpsUrl("$base/$live")!!
-        return PlayResult.Ok(url, d.optInt("rate", -1), parseRates(d))
+        val lines = d.optJSONArray("cdnsWithName")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val cdn = o.optString("cdn").ifEmpty { return@mapNotNull null }
+                cdn to o.optString("name").ifEmpty { cdn }
+            }
+        }.orEmpty()
+        return PlayResult.Ok(url, d.optInt("rate", -1), parseRates(d), d.optString("rtmp_cdn"), lines)
     }
+
+    /** The room's menu as Douyu's player shows it: its qualities (原画, 蓝光4M ...) and lines. */
+    fun options(ok: PlayResult.Ok): LiveOptions = LiveOptions(
+        qualities = ok.rates.map { LiveOption(it.rate.toString(), it.name) },
+        quality = ok.rate.toString(),
+        lines = ok.lines.map { (cdn, name) -> LiveOption(cdn, name) },
+        line = ok.cdn.ifEmpty { null },
+    )
 }

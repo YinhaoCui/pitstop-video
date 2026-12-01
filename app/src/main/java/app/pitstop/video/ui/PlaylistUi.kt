@@ -341,6 +341,7 @@ fun QueueDialog(graph: AppGraph, onDismiss: () -> Unit) {
                 reorder.bind(first = 1, count = s.queue.size, onMove = graph.hub::moveInQueue)
                 // Keys are queue places: a queue change (parts expanding, a removal) ends the selection.
                 val selection = rememberItemSelection(s.queue)
+                ExploreAtEnd(graph, listState, s.endless)
                 Column {
                     QueueSelectionHeader(graph, selection, s.queue)
                     LazyColumn(Modifier.heightIn(max = 480.dp), state = listState) {
@@ -348,6 +349,7 @@ fun QueueDialog(graph: AppGraph, onDismiss: () -> Unit) {
                         itemsIndexed(s.queue, key = { i, it -> "$i:${it.id}:${it.part}" }) { i, item ->
                             QueueRow(graph, item, i, s.index, s.queue.size, reorder, onPlay = { graph.hub.jumpTo(i); onDismiss() }, selection = selection)
                         }
+                        if (s.endless) item(key = "more") { MoreFooter(s.loadingMore) }
                     }
                 }
             }

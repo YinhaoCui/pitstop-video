@@ -505,6 +505,21 @@ class Strings(val language: AppLanguage) {
     val unfollow get() = t("Unfollow", "取消关注")
     fun followedName(name: String) = t("Following $name", "已关注 $name")
     fun unfollowedName(name: String) = t("Unfollowed $name", "已取消关注 $name")
+    val creatorPage get() = t("Creator's page", "作者主页")
+    val liveLines get() = t("Line", "线路")
+    fun liveLine(n: Int) = t("Line $n", "线路$n")
+    val liveAuto get() = t("Auto", "自动")
+    val blockCreator get() = t("Block creator", "拉黑作者")
+    val unblock get() = t("Unblock", "取消拉黑")
+    val blockedCreators get() = t("Blocked creators", "黑名单")
+    val noBlockedCreators get() = t("No one is blocked.", "黑名单是空的。")
+    fun blockTitle(name: String) = t("Block $name?", "拉黑 $name？")
+    val blockText get() = t(
+        "Their videos and songs won't show up in feeds, searches or recommendations any more, and the ones waiting in the queue are removed. You can unblock them in Settings.",
+        "TA 的视频和歌曲将不再出现在推荐、热门、搜索和推荐队列里，队列中待播的也会移除。可以在设置里取消拉黑。",
+    )
+    fun blockedName(name: String) = t("Blocked $name", "已拉黑 $name")
+    fun unblockedName(name: String) = t("Unblocked $name", "已取消拉黑 $name")
 
     // Common
     val playlists get() = t("Playlists", "播放列表")

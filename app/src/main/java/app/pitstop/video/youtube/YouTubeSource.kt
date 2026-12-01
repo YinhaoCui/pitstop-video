@@ -21,6 +21,7 @@ import app.pitstop.video.core.Category
 import app.pitstop.video.core.categoryKey
 import app.pitstop.video.newpipe.CategoryKeys
 import app.pitstop.video.newpipe.NewPipePager
+import app.pitstop.video.newpipe.StreamInfoCache
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.channel.ChannelInfo
@@ -225,7 +226,7 @@ class YouTubeSource(private val account: YouTubeAccount) : VideoSource {
     }
 
     override suspend fun resolve(item: VideoItem): PlayableStream = withContext(Dispatchers.IO) {
-        val info = StreamInfo.getInfo(ServiceList.YouTube, item.id)
+        val info = StreamInfoCache.fetch(ServiceList.YouTube, item.id)
         val headers = mapOf("User-Agent" to NewPipeDownloader.USER_AGENT)
 
         if ((info.streamType == StreamType.LIVE_STREAM || info.streamType == StreamType.AUDIO_LIVE_STREAM) &&
@@ -263,6 +264,16 @@ class YouTubeSource(private val account: YouTubeAccount) : VideoSource {
 
         if (info.hlsUrl.isNotEmpty()) return@withContext PlayableStream(info.hlsUrl, headers = headers, kind = PlayableStream.Kind.HLS)
         throw UserFacingException("No playable stream found for this YouTube video")
+    }
+
+    /** The account's own lists keep their order. */
+    override fun isPlaylistFeed(feed: Feed) = feed.key in setOf(FEED_LIKED, FEED_WATCH_LATER, FEED_PLAYLISTS, FEED_HISTORY)
+
+    override val supportsRelated get() = true
+
+    /** YouTube's "up next" videos from the watch page (the one just loaded to play it), no live streams. */
+    override suspend fun related(item: VideoItem): List<VideoItem> = withContext(Dispatchers.IO) {
+        StreamInfoCache.cached(ServiceList.YouTube, item.id).relatedItems.mapNotNull(::toVideo)
     }
 
     private fun toItem(s: StreamInfoItem) = VideoItem(

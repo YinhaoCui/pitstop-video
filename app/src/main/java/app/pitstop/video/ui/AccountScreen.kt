@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import app.pitstop.video.core.Blocklist
 import app.pitstop.video.BuildConfig
 import app.pitstop.video.core.S
 import app.pitstop.video.core.I18n
@@ -149,7 +150,11 @@ fun AccountScreen(graph: AppGraph) {
                     DataSaverSection()
                 }
                 SettingsPage.SUBTITLES -> SubtitleSettingsSection()
-                SettingsPage.PLATFORMS -> PlatformsSection()
+                SettingsPage.PLATFORMS -> {
+                    PlatformsSection()
+                    HorizontalDivider()
+                    BlockedCreatorsSection()
+                }
                 SettingsPage.CAR -> {
                     SafetySection(graph)
                     DrivingAudioSection()
@@ -168,6 +173,27 @@ fun AccountScreen(graph: AppGraph) {
                     VersionFooter()
                 }
             }
+        }
+    }
+}
+
+/** Everyone blocked (拉黑), with their platform; Unblock brings them back. */
+@Composable
+private fun BlockedCreatorsSection() {
+    val blocked by Blocklist.creators.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Text(S.blockedCreators, style = MaterialTheme.typography.titleMedium)
+    if (blocked.isEmpty()) Text(S.noBlockedCreators, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    blocked.forEach { c ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(c.name, style = MaterialTheme.typography.bodyLarge)
+                Text(S.sourceName(c.source), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.OutlinedButton(onClick = {
+                Blocklist.unblock(c)
+                android.widget.Toast.makeText(context, I18n.s.unblockedName(c.name), android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text(S.unblock) }
         }
     }
 }

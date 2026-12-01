@@ -25,6 +25,7 @@ import android.net.Uri
 import app.pitstop.video.core.StreamPolicy
 import app.pitstop.video.core.COLLECTION_PREFIX
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.LiveOptions
 import app.pitstop.video.core.LaterLists
 import app.pitstop.video.core.UserFacingException
 import app.pitstop.video.core.QualityLadder
@@ -42,6 +43,11 @@ import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
 import app.pitstop.video.core.VideoQuality
+import app.pitstop.video.core.pickRelated
+import app.pitstop.video.core.withoutBlocked
+import app.pitstop.video.core.isBlocked
+import app.pitstop.video.core.Blocklist
+import app.pitstop.video.core.Creator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +101,12 @@ data class HubState(
     val repeat: RepeatMode = RepeatMode.OFF,
     /** Data saver "audio only": the current video was fetched without its picture. */
     val noPicture: Boolean = false,
+    /** A recommendation queue: scrolling to its end loads more ([PlaybackHub.exploreMore]). */
+    val endless: Boolean = false,
+    /** More recommendations are being fetched. */
+    val loadingMore: Boolean = false,
+    /** The playing live room's own qualities and lines (its platform's menu); null when it has none. */
+    val liveOptions: LiveOptions? = null,
 ) {
     val current: VideoItem? get() = queue.getOrNull(index)
     /**
@@ -285,6 +297,12 @@ class PlaybackHub(
         })
     }
 
+    /**
+     * The player for the phone's video view: [player] with play, next and previous going through the
+     * hub (its queue, the driving lock, no replay of the previous item while the next one loads).
+     */
+    val viewPlayer: Player by lazy { HubPlayer(this, forSession = false) }
+
     init {
         scope.launch {
             combine(
@@ -323,6 +341,9 @@ class PlaybackHub(
     /** Plays [queue] starting at [index]; earlier items stay reachable with previous(). */
     fun playQueue(queue: List<VideoItem>, index: Int = 0) {
         if (index !in queue.indices) return
+        relatedMode = false
+        browsedFrom = null
+        relatedJob?.cancel()
         unshuffled = queue
         if (_state.value.shuffle) {
             val first = queue[index]
@@ -331,12 +352,79 @@ class PlaybackHub(
     }
 
     /**
-     * Plays the item picked from a browse list (a feed, search results): the list becomes the queue,
-     * except for live streams, which play alone (the other rooms of a list are not "up next").
+     * Plays the item picked from a discovery list (recommended, popular, a search, a creator's page).
+     * Where the platform recommends what comes next ([VideoSource.related]), the queue is the item plus
+     * [RELATED_COUNT] of those, topped up again when the last one starts; otherwise the list is the queue.
+     * Live streams play alone (the other rooms of a list are not "up next").
      */
     fun playBrowsed(list: List<VideoItem>, index: Int) {
         val item = list.getOrNull(index) ?: return
-        if (item.source.live) playQueue(listOf(item)) else playQueue(list, index)
+        when {
+            item.source.live -> playQueue(listOf(item))
+            sources[item.source]?.supportsRelated == true -> {
+                playQueue(listOf(item))
+                relatedMode = true
+                browsedFrom = list to index
+            }
+            else -> playQueue(list, index)
+        }
+    }
+
+    /** The queue is topped up with the platform's recommendations ([playBrowsed]), endlessly. */
+    private var relatedMode = false
+        set(value) {
+            field = value
+            if (!value) usedSeeds.clear()
+            _state.update { it.copy(endless = value) }
+        }
+    /** The list a related queue was started from: played as before if the platform recommends nothing. */
+    private var browsedFrom: Pair<List<VideoItem>, Int>? = null
+    private var relatedJob: Job? = null
+    /** Queue items whose recommendations were already added ([keyOf]). */
+    private val usedSeeds = HashSet<String>()
+
+    /**
+     * More recommendations for a related queue: the last one started, or the queue scrolled to its end.
+     * They come from the newest item not asked yet, so each batch leads further from the first pick
+     * (an item with nothing new hands over to the one before it).
+     */
+    fun exploreMore() {
+        if (!relatedMode || relatedJob?.isActive == true) return
+        val source = { item: VideoItem -> sources[item.source]?.takeIf { it.supportsRelated } }
+        relatedJob = scope.launch {
+            _state.update { it.copy(loadingMore = true) }
+            try {
+                // A few seeds at most per request: one with nothing new hands over to the next.
+                repeat(MAX_SEEDS_PER_LOAD) {
+                    val q = _state.value.queue
+                    val seed = q.asReversed().firstOrNull { keyOf(it) !in usedSeeds && source(it) != null } ?: return@launch
+                    val src = source(seed)!!
+                    usedSeeds += keyOf(seed)
+                    val found = runCatching { withContext(Dispatchers.IO) { src.related(seed) } }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrDefault(emptyList())
+                    val s = _state.value
+                    if (!relatedMode) return@launch
+                    val from = browsedFrom
+                    browsedFrom = null
+                    val picked = pickRelated(src.withoutBlocked(found), s.queue, RELATED_COUNT, src::isFolder)
+                    if (picked.isNotEmpty()) {
+                        unshuffled = unshuffled + picked
+                        applyQueue(QueueOps.Result(s.queue + picked, s.index))
+                        return@launch
+                    }
+                    if (from != null && s.queue.size == 1 && from.first.getOrNull(from.second)?.let(::keyOf) == keyOf(seed)) {
+                        // Nothing recommended for the first pick: the list it came from plays on, as before.
+                        relatedMode = false
+                        unshuffled = from.first
+                        applyQueue(QueueOps.Result(from.first, from.second))
+                        return@launch
+                    }
+                }
+            } finally {
+                _state.update { it.copy(loadingMore = false) }
+            }
+        }
     }
 
     /** Jumps to [index] in the current queue (keeps the shuffled order). */
@@ -401,6 +489,19 @@ class PlaybackHub(
         applyQueue(QueueOps.Result(s.queue + items, s.index))
     }
 
+    /**
+     * Blocks [creator] ([Blocklist]): their items waiting in the queue go, and if one of theirs is
+     * playing, the next item starts. What already played stays (it's history, reachable with previous).
+     */
+    fun blockCreator(creator: Creator) {
+        Blocklist.block(creator)
+        val s = _state.value
+        val gone = s.queue.indices.filterTo(HashSet()) { i ->
+            i >= s.index && sources[s.queue[i].source]?.isBlocked(s.queue[i]) == true
+        }
+        if (gone.isNotEmpty()) removeAllFromQueue(gone)
+    }
+
     /** Drops everything after the playing item. */
     fun clearUpcoming() {
         val s = _state.value
@@ -419,6 +520,8 @@ class PlaybackHub(
     private fun stopAll() {
         resolveJob?.cancel()
         precacheJob?.cancel()
+        relatedJob?.cancel()
+        relatedMode = false
         dropQueued()
         player.stop()
         player.clearMediaItems()
@@ -501,6 +604,8 @@ class PlaybackHub(
             it.copy(
                 queue = queue, index = index, loading = true, error = if (keepError) it.error else null,
                 noPicture = sameItem && it.noPicture,
+                // The same room keeps its menu while it reloads (a new quality or line was picked).
+                liveOptions = if (sameItem) it.liveOptions else null,
             )
         }
         player.stop()
@@ -529,14 +634,20 @@ class PlaybackHub(
                     !useSafe && k == prefetchKey(item) && android.os.SystemClock.elapsedRealtime() - at < 20 * 60_000
                 }?.third
                 prefetched = null
+                // A live room: the quality / line last picked on this platform's menu.
+                val picked = if (item.source.live) liveChoice[item.source] else null
+                StreamPolicy.liveQuality = picked?.quality
+                StreamPolicy.liveLine = picked?.line
                 val stream = try {
                     ready ?: withContext(Dispatchers.IO) { source.resolve(item) }
                 } finally {
                     StreamPolicy.safe = false
+                    StreamPolicy.liveQuality = null
+                    StreamPolicy.liveLine = null
                 }
                 resolvedQuality = if (item.source.music || item.source == SourceId.LOCAL) null else StreamPolicy.quality
                 loadControl.fastStart = item.source.music || stream.audioOnly
-                _state.update { it.copy(noPicture = stream.audioOnly) }
+                _state.update { it.copy(noPicture = stream.audioOnly, liveOptions = stream.liveOptions?.takeIf { o -> o.hasChoice }) }
                 applyVideoTrack()
                 // Adaptive streams (live HLS): never pick a rendition above the quality the user allows.
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -554,6 +665,7 @@ class PlaybackHub(
                 resumeAtMs = 0
                 player.playWhenReady = playAllowed()
                 _state.update { it.copy(loading = false) }
+                if (relatedMode && i == q.lastIndex) exploreMore()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -569,6 +681,23 @@ class PlaybackHub(
     }
 
     private fun keyOf(item: VideoItem) = "${item.source}:${item.id}:${item.part}"
+
+    /** A quality and line picked in a live room's menu; kept per platform, like its own app does. */
+    private data class LiveChoice(val quality: String? = null, val line: String? = null)
+    private val liveChoice = HashMap<SourceId, LiveChoice>()
+
+    /** Plays the live room at the quality [key] from its menu ([HubState.liveOptions]). */
+    fun setLiveQuality(key: String) = pickLive { it.copy(quality = key) }
+
+    /** Plays the live room from the line (CDN server) [key] from its menu. */
+    fun setLiveLine(key: String) = pickLive { it.copy(line = key) }
+
+    private fun pickLive(change: (LiveChoice) -> LiveChoice) {
+        val s = _state.value
+        val cur = s.current?.takeIf { it.source.live } ?: return
+        liveChoice[cur.source] = change(liveChoice[cur.source] ?: LiveChoice())
+        playAt(s.queue, s.index)
+    }
 
     /** A prefetched stream is only reused when it was resolved with the same quality rules. */
     private fun prefetchKey(item: VideoItem) = "${keyOf(item)}:${StreamPolicy.maxHeight}:${StreamPolicy.audioOnly}"
@@ -786,6 +915,7 @@ class PlaybackHub(
         loadControl.fastStart = true
         _state.update { it.copy(index = i, error = null, noPicture = stream.audioOnly) }
         pokeInfo()
+        if (relatedMode && i == s.queue.lastIndex) exploreMore()
         prefetchNext()
     }
 
@@ -1011,5 +1141,12 @@ class PlaybackHub(
         val video = factory.createMediaSource(mediaItem)
         val audioUri = stream.audioUri ?: return video
         return MergingMediaSource(true, video, factory.createMediaSource(MediaItem.fromUri(audioUri)))
+    }
+
+    private companion object {
+        /** Recommendations added to a related queue at a time. */
+        const val RELATED_COUNT = 10
+        /** Items asked for recommendations, at most, before a load gives up (none had anything new). */
+        const val MAX_SEEDS_PER_LOAD = 3
     }
 }

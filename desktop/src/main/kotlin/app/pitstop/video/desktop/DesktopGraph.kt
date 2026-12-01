@@ -1,5 +1,6 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.core.Blocklist
 import app.pitstop.video.core.LaterStore
 import app.pitstop.video.bilibili.BiliApi
 import app.pitstop.video.bilibili.BiliCookieJar
@@ -56,6 +57,7 @@ class DesktopGraph {
     val youTubeAccount = YouTubeAccount(DesktopContext, http)
     val playlists = PlaylistStore(File(DataDirs.root, "playlists.json"))
     val creators = CreatorStore(File(DataDirs.root, "creators.json"))
+        .also { Blocklist.init(File(DataDirs.root, "blocked.json")) }
     /** Watch later / Listen later: its own section, not a playlist (same file format as the phone). */
     val later = LaterStore(File(DataDirs.root, "later.json"))
     val driveCloud = DriveCloud(DesktopContext.getSharedPreferences("gdrive_desktop", 0), http)

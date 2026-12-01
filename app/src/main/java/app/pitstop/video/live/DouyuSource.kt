@@ -94,18 +94,22 @@ class DouyuSource(private val context: Context, private val http: OkHttpClient) 
 
     override suspend fun resolve(item: VideoItem): PlayableStream {
         val rid = item.id
+        // A line picked in the room's menu (Douyu's cdn code); "" lets Douyu choose.
+        val cdn = StreamPolicy.liveLine.orEmpty()
         val first = try {
-            play(rid, "-1")
+            play(rid, "-1", cdn)
         } catch (e: UserFacingException) {
             throw e
         } catch (e: Exception) {
             throw UserFacingException(I18n.s.liveUnavailable)
         }
         val (signed, ok) = first
-        val chosen = DouyuParse.chooseRate(ok.rates, StreamPolicy.maxHeight, StreamPolicy.audioOnly)
+        // A quality picked in the menu (its rate code), else the best that fits the quality setting.
+        val picked = StreamPolicy.liveQuality?.toIntOrNull()?.let { r -> ok.rates.firstOrNull { it.rate == r } }
+        val chosen = picked ?: DouyuParse.chooseRate(ok.rates, StreamPolicy.maxHeight, StreamPolicy.audioOnly)
         val final = if (chosen == null || chosen.rate == ok.rate) ok else {
             // Same signature is accepted again for another rate.
-            runCatching { requestPlay(rid, signed, chosen.rate.toString()) }.getOrNull()
+            runCatching { requestPlay(rid, signed, chosen.rate.toString(), cdn) }.getOrNull()
                 ?.let { DouyuParse.parsePlay(it) as? DouyuParse.PlayResult.Ok } ?: ok
         }
         return PlayableStream(
@@ -114,27 +118,28 @@ class DouyuSource(private val context: Context, private val http: OkHttpClient) 
             kind = PlayableStream.Kind.PROGRESSIVE,
             live = true,
             audioOnly = StreamPolicy.audioOnly,
+            liveOptions = DouyuParse.options(final),
         )
     }
 
-    private suspend fun play(rid: String, rate: String): Pair<DouyuSignParams, DouyuParse.PlayResult.Ok> {
+    private suspend fun play(rid: String, rate: String, cdn: String): Pair<DouyuSignParams, DouyuParse.PlayResult.Ok> {
         val tt = (System.currentTimeMillis() / 1000).toString()
         val enc = get("$BASE/wgapi/livenc/liveweb/websec/getEncryption?did=$did", "$BASE/")
         val signed = DouyuParse.signParams(enc, rid, did, tt)
-        return when (val r = DouyuParse.parsePlay(requestPlay(rid, signed, rate))) {
+        return when (val r = DouyuParse.parsePlay(requestPlay(rid, signed, rate, cdn))) {
             is DouyuParse.PlayResult.Ok -> signed to r
             DouyuParse.PlayResult.Offline -> throw UserFacingException(I18n.s.streamOffline)
             is DouyuParse.PlayResult.Failed -> throw UserFacingException(I18n.s.liveUnavailable)
         }
     }
 
-    private suspend fun requestPlay(rid: String, p: DouyuSignParams, rate: String): String {
+    private suspend fun requestPlay(rid: String, p: DouyuSignParams, rate: String, cdn: String): String {
         val body = FormBody.Builder()
             .add("enc_data", p.encData)
             .add("tt", p.tt)
             .add("did", p.did)
             .add("auth", p.auth)
-            .add("cdn", "")
+            .add("cdn", cdn)
             .add("rate", rate)
             .add("hevc", "0") // H.264 only: plays on every head unit
             .add("fa", "0")

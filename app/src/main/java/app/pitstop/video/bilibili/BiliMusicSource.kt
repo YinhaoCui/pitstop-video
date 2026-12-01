@@ -124,6 +124,15 @@ class BiliMusicSource(
         elsewhere(item) ?: throw UserFacingException(I18n.s.biliSongUnavailable)
     }
 
+    /** Favourites, the ranking and the music center's charts keep their order. */
+    override fun isPlaylistFeed(feed: Feed) = feed.key == FEED_FAVOURITES || feed.key == FEED_RANKING ||
+        feed.categoryKey()?.let(BiliMusicKeys::parse) is BiliMusicKeys.Key.Chart
+
+    override val supportsRelated get() = true
+
+    /** Bilibili's related videos, played as songs (sound only) like everything here. */
+    override suspend fun related(item: VideoItem) = api.related(item.id, SourceId.BILI_MUSIC)
+
     companion object {
         const val FEED_RANKING = "ranking"
         const val FEED_RECOMMENDED = "recommended"

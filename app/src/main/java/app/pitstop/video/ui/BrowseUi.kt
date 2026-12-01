@@ -59,6 +59,8 @@ import app.pitstop.video.core.Category
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.ListView
 import app.pitstop.video.core.S
+import app.pitstop.video.core.Blocklist
+import app.pitstop.video.core.withoutBlocked
 import app.pitstop.video.core.Settings
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
@@ -111,6 +113,8 @@ internal fun PagedVideoList(
     modifier: Modifier = Modifier,
     /** In-app sort & filter of what has loaded (Sort & filter window). */
     view: ListView = ListView(),
+    /** An ordered collection ([VideoSource.isPlaylistFeed]): the list is the queue, no recommendations. */
+    playlist: Boolean = false,
 ) {
     var reload by remember(loadKey) { mutableIntStateOf(0) }
     val remembered = remember(loadKey) { ListMemory.get(loadKey) }
@@ -167,18 +171,21 @@ internal fun PagedVideoList(
             Button(onClick = { reload++ }) { Text(S.retry) }
         }
         is LoadState.Loaded -> {
-          val shown = remember(l.items, view) { view.apply(l.items, source::isFolder) }
+          // Blocked creators never show (playlists the user made aren't paged lists: they keep theirs).
+          val blocked by Blocklist.creators.collectAsStateWithLifecycle()
+          val visible = remember(l.items, blocked) { source.withoutBlocked(l.items) }
+          val shown = remember(visible, view) { view.apply(visible, source::isFolder) }
           // Long-press any video / song to select several (folders open their own menu instead).
           val selection = rememberItemSelection(loadKey, view)
           if (shown.isEmpty() && l.next == null) {
             Column(modifier.padding(24.dp)) {
                 Text(S.nothingHere)
-                if (l.items.isNotEmpty()) Text(S.hiddenByFilters(l.items.size), style = MaterialTheme.typography.bodySmall)
+                if (visible.isNotEmpty()) Text(S.hiddenByFilters(visible.size), style = MaterialTheme.typography.bodySmall)
             }
           } else Column(modifier.fillMaxSize()) {
            ItemSelectionHeader(graph, selection, shown.mapIndexedNotNull { i, it -> if (source.isFolder(it)) null else "$i:${it.id}" to it })
            LazyColumn(Modifier.fillMaxSize(), state = listState) {
-            val hidden = l.items.size - shown.size
+            val hidden = visible.size - shown.size
             if (hidden > 0) item(key = "hidden") {
                 Text(
                     S.hiddenByFilters(hidden), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -195,7 +202,8 @@ internal fun PagedVideoList(
                         selection.click(key) {
                             // The queue follows what's shown: the sorted / filtered order.
                             val tracks = shown.filterNot(source::isFolder)
-                            graph.hub.playBrowsed(tracks, tracks.indexOf(item))
+                            if (playlist) graph.hub.playQueue(tracks, tracks.indexOf(item))
+                            else graph.hub.playBrowsed(tracks, tracks.indexOf(item))
                         }
                     }
                 }
@@ -404,7 +412,7 @@ internal fun EverywhereResults(
             sources.filter { it.supportsSearch }.forEach { s ->
                 launch {
                     results[s.id] = try {
-                        Result.success(kotlinx.coroutines.withTimeout(20_000) { s.search(query) }.take(5))
+                        Result.success(s.withoutBlocked(kotlinx.coroutines.withTimeout(20_000) { s.search(query) }).take(5))
                     } catch (e: CancellationException) {
                         if (e is kotlinx.coroutines.TimeoutCancellationException) Result.failure(e) else throw e
                     } catch (e: Exception) {

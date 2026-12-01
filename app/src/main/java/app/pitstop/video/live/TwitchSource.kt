@@ -8,6 +8,8 @@ import app.pitstop.video.core.DESKTOP_UA
 import app.pitstop.video.core.Feed
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.LiveOption
+import app.pitstop.video.core.LiveOptions
 import app.pitstop.video.core.PlayableStream
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.StreamPolicy
@@ -153,7 +155,16 @@ class TwitchSource(private val http: OkHttpClient) : VideoSource {
         )
         val headers = mapOf("User-Agent" to DESKTOP_UA)
         if (!StreamPolicy.audioOnly) {
-            return PlayableStream(master, headers = headers, kind = PlayableStream.Kind.HLS, live = true)
+            // Twitch's own menu: Auto (the adaptive master playlist), then each rendition by its name.
+            val variants = runCatching { TwitchParse.variants(fetchMaster(master)) }
+                .onFailure { if (it is UserFacingException || it is CancellationException) throw it }
+                .getOrDefault(emptyList())
+            val picked = variants.firstOrNull { it.first == StreamPolicy.liveQuality }
+            val options = LiveOptions(
+                qualities = listOf(LiveOption(AUTO, I18n.s.liveAuto)) + variants.map { LiveOption(it.first, it.first) },
+                quality = picked?.first ?: AUTO,
+            )
+            return PlayableStream(picked?.second ?: master, headers = headers, kind = PlayableStream.Kind.HLS, live = true, liveOptions = options)
         }
         val playlist = fetchMaster(master)
         val audio = TwitchParse.audioOnlyVariant(playlist)
@@ -190,6 +201,8 @@ class TwitchSource(private val http: OkHttpClient) : VideoSource {
     }
 
     companion object {
+        /** The "Auto" quality key: the adaptive master playlist. */
+        private const val AUTO = "auto"
         const val FEED_POPULAR = "popular"
         private const val FOLLOW_BATCH = 50
         private const val GQL_URL = "https://gql.twitch.tv/gql"
@@ -351,6 +364,28 @@ object TwitchParse {
         )
         return "https://usher.ttvnw.net/api/v2/channel/hls/${enc(login.lowercase())}.m3u8?" +
             params.entries.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
+    }
+
+    /**
+     * The video renditions of a Twitch master playlist, best first, as (Twitch's name, playlist URL):
+     * "1080p60 (source)", "720p60", "480p" ... The names come from the matching `#EXT-X-MEDIA` lines;
+     * `audio_only` is left out (the data saver's "Audio only" plays it).
+     */
+    fun variants(master: String): List<Pair<String, String>> {
+        val lines = master.lines()
+        val names = lines.filter { it.startsWith("#EXT-X-MEDIA") && "TYPE=VIDEO" in it }.mapNotNull { l ->
+            val group = Regex("GROUP-ID=\"([^\"]+)\"").find(l)?.groupValues?.get(1) ?: return@mapNotNull null
+            group to (Regex("NAME=\"([^\"]+)\"").find(l)?.groupValues?.get(1) ?: group)
+        }.toMap()
+        val out = mutableListOf<Pair<String, String>>()
+        for ((i, line) in lines.withIndex()) {
+            if (!line.startsWith("#EXT-X-STREAM-INF")) continue
+            val group = Regex("VIDEO=\"([^\"]+)\"").find(line)?.groupValues?.get(1) ?: continue
+            if (group == "audio_only") continue
+            val url = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim() ?: continue
+            out += (names[group] ?: group) to url
+        }
+        return out.distinctBy { it.first }
     }
 
     /** URL of the `audio_only` variant in a Twitch master playlist, or null. */

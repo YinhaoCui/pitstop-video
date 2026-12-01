@@ -107,8 +107,27 @@ data class PlayableStream(
     val audioOnly: Boolean = false,
     /** A live stream or radio station: no seeking back to an old position, no prefetching (links expire). */
     val live: Boolean = false,
+    /** A live room's own qualities and lines, as its platform's player offers them; null when it has none. */
+    val liveOptions: LiveOptions? = null,
 ) {
     enum class Kind { PROGRESSIVE, HLS, DASH }
+}
+
+/** One choice in a live room's menu: [key] is what the platform needs, [label] its own name (原画, 线路 1). */
+data class LiveOption(val key: String, val label: String)
+
+/**
+ * A live room's choices as its platform's player shows them: qualities (原画, 蓝光, 超清 ... / 1080p60)
+ * and lines (CDN servers: 主线路, 备用线路, 线路 2). [quality] / [line]: the keys playing now. The
+ * player picks one with [StreamPolicy.liveQuality] / [StreamPolicy.liveLine] before resolving again.
+ */
+data class LiveOptions(
+    val qualities: List<LiveOption> = emptyList(),
+    val quality: String? = null,
+    val lines: List<LiveOption> = emptyList(),
+    val line: String? = null,
+) {
+    val hasChoice: Boolean get() = qualities.size > 1 || lines.size > 1
 }
 
 interface VideoSource {
@@ -181,6 +200,32 @@ interface VideoSource {
     /** A creator's videos, endlessly: like [loadPage]. Defaults to [creatorVideos] as one page. */
     suspend fun creatorPage(authorId: String, cursor: String?): FeedPage =
         if (cursor == null) FeedPage(creatorVideos(authorId)) else FeedPage(emptyList())
+
+    /**
+     * True for feeds that are an ordered collection (favourites, liked, watch later, a chart, daily
+     * picks): playing from one keeps the list as the queue. Other feeds (recommended, popular, a search,
+     * a creator's page) are discovery lists: playing from one queues [related] items instead.
+     */
+    fun isPlaylistFeed(feed: Feed): Boolean = false
+
+    /** True when [related] gives the platform's own "up next" / similar items. */
+    val supportsRelated: Boolean get() = false
+
+    /** The platform's recommendations for what to play after [item] (similar songs, related videos). */
+    suspend fun related(item: VideoItem): List<VideoItem> = emptyList()
+}
+
+/**
+ * Up to [count] of [candidates] for the queue: playable (no folders, collections or live streams), each
+ * once, and none already in [queue] (played or upcoming), in the platform's order.
+ */
+fun pickRelated(candidates: List<VideoItem>, queue: List<VideoItem>, count: Int, isFolder: (VideoItem) -> Boolean = { false }): List<VideoItem> {
+    val seen = queue.mapTo(HashSet()) { it.source to it.id }
+    return candidates.asSequence()
+        .filter { !it.source.live && !it.id.startsWith(COLLECTION_PREFIX) && !isFolder(it) }
+        .filter { seen.add(it.source to it.id) }
+        .take(count)
+        .toList()
 }
 
 /**
@@ -207,6 +252,12 @@ suspend fun VideoSource.folderTracks(item: VideoItem, limit: Int = 1000): List<V
  */
 object StreamPolicy {
     @Volatile var safe: Boolean = false
+    /**
+     * The quality / line the user picked in a live room's menu ([LiveOptions] keys), set by the player
+     * before resolving a live stream; null = the source picks (by the quality setting / first answering).
+     */
+    @Volatile var liveQuality: String? = null
+    @Volatile var liveLine: String? = null
     /** Lowered step by step when the connection keeps stalling; reset when the network changes. */
     @Volatile var capHeight: Int = 1080
     @Volatile private var chosenQuality: VideoQuality = VideoQuality.AUTO

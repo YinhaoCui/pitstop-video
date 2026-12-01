@@ -143,6 +143,15 @@ class NeteaseApi(private val http: OkHttpClient, private val cookies: NeteaseCoo
             I18n.s::tracks,
         )
 
+    /** NetEase's "similar songs" (相似歌曲) for a song; works signed out. */
+    suspend fun similarSongs(id: Long): List<VideoItem> {
+        val songs = weapi("v1/discovery/simiSong", JSONObject().put("songid", id).put("limit", 50).put("offset", 0))
+            .optJSONArray("songs")
+        // This endpoint sends songs in the old format: fetch the details the rest of the app reads.
+        val ids = songs.objects().map { it.optLong("id") }.filter { it > 0 }
+        return songDetails(ids)
+    }
+
     suspend fun dailySongs(): List<VideoItem> {
         requireLogin()
         return NeteaseParse.songs(weapi("v3/discovery/recommend/songs", JSONObject()).optJSONObject("data")?.optJSONArray("dailySongs"))

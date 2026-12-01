@@ -89,6 +89,21 @@ class NeteaseSource(private val api: NeteaseApi, private val cookies: NeteaseCoo
 
     override suspend fun resolve(item: VideoItem) = PlayableStream(api.songUrl(item.id.toLong()))
 
+    /** Daily picks and the charts (feeds and chart categories) keep their order. */
+    override fun isPlaylistFeed(feed: Feed): Boolean {
+        feed.categoryKey()?.let { return NeteaseParse.categoryRef(it) is NeteaseParse.Chart }
+        return feed.key in setOf(FEED_DAILY, FEED_HOT, FEED_NEW, FEED_RISING)
+    }
+
+    override val supportsRelated get() = true
+
+    /** Similar songs; the artist's most popular songs when NetEase has none. */
+    override suspend fun related(item: VideoItem): List<VideoItem> {
+        val similar = item.id.toLongOrNull()?.let { runCatching { api.similarSongs(it) }.getOrNull() }.orEmpty()
+        if (similar.isNotEmpty()) return similar
+        return item.authorId?.toLongOrNull()?.let { api.artistSongs(it, null).items }.orEmpty()
+    }
+
     companion object {
         const val FEED_DAILY = "daily"
         const val FEED_MINE = "mine"

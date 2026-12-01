@@ -10,6 +10,10 @@ import app.pitstop.video.player.SubtitleStyling
 import app.pitstop.video.core.Settings
 import app.pitstop.video.core.PlayerStyle
 import app.pitstop.video.core.S
+import app.pitstop.video.core.Creator
+import app.pitstop.video.core.LiveOption
+import app.pitstop.video.core.LiveOptions
+import app.pitstop.video.core.blockTarget
 import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -79,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -212,11 +217,15 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
         BackHandler { onFullscreenChange(false) }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             // A song after a video in a mixed playlist: its cover, not a black video surface.
-            if (playingMusic) MusicStage(graph, Modifier.fillMaxSize())
-            else PhonePlayer(graph, Modifier.fillMaxSize(), showControls = true)
-            IconButton(onClick = { onFullscreenChange(false) }, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)) {
-                Icon(painterResource(R.drawable.ic_split), contentDescription = S.exitFullScreen, tint = Color.White)
-            }
+            if (playingMusic) {
+                MusicStage(graph, Modifier.fillMaxSize())
+                IconButton(onClick = { onFullscreenChange(false) }, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)) {
+                    Icon(painterResource(R.drawable.ic_split), contentDescription = S.exitFullScreen, tint = Color.White)
+                }
+            } else PhonePlayer(
+                graph, Modifier.fillMaxSize(), showControls = true, queueButtons = true,
+                onFullscreen = { onFullscreenChange(false) }, isFullscreen = true, menuOnPicture = true,
+            )
         }
         return
     }
@@ -393,16 +402,26 @@ private fun PlayButton(playing: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun NowPlayingCard(graph: AppGraph, onFullscreen: () -> Unit) {
+internal fun NowPlayingCard(
+    graph: AppGraph,
+    onFullscreen: () -> Unit,
+    /** The queue is listed under the card (the player page): no queue button. */
+    queueBelow: Boolean = false,
+    /** Opens a creator's page (the uploader's name, the ⋮ menu); null where none can open. */
+    onCreator: ((Creator) -> Unit)? = null,
+    /** The page shows the ⋮ menu in its own header (the player page). */
+    menuInHeader: Boolean = false,
+) {
     val s by graph.hub.state.collectAsStateWithLifecycle()
-    var adding by remember { mutableStateOf<VideoItem?>(null) }
-    adding?.let { AddToPlaylistDialog(graph, it) { adding = null } }
-    var downloading by remember { mutableStateOf<VideoItem?>(null) }
-    downloading?.let { DownloadDialog(graph, it) { downloading = null } }
-    var showQueue by remember { mutableStateOf(false) }
-    if (showQueue) QueueDialog(graph) { showQueue = false }
     val elsewhere = s.shownElsewhere()
+    // A video on the phone carries its buttons on the picture; songs, the car and live streams keep a row.
+    val videoHere = !elsewhere && !s.isMusic
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        // The ⋮ menu sits above the picture, outside it, at the top right.
+        if (videoHere && !menuInHeader) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            s.liveOptions?.let { LiveOptionChips(graph, it) }
+            PlayerMenuButton(graph, s, queue = !queueBelow, onCreator = onCreator)
+        }
         if (elsewhere) {
             Box(
                 Modifier.fillMaxWidth().height(96.dp).clip(MaterialTheme.shapes.large)
@@ -416,34 +435,69 @@ internal fun NowPlayingCard(graph: AppGraph, onFullscreen: () -> Unit) {
             }
         } else {
             if (s.isMusic) MusicStage(graph, Modifier.fillMaxWidth())
-            else PhonePlayer(graph, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large), showControls = true, onFullscreen = onFullscreen)
+            else PhonePlayer(
+                graph, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large), showControls = true,
+                onFullscreen = onFullscreen, queueButtons = true,
+            )
         }
         Spacer(Modifier.height(if (s.isMusic) 4.dp else 10.dp))
         // Songs show title + artist inside the music card; only loading / errors appear here.
         if (!s.isMusic || s.error != null || s.loading) Column(Modifier.padding(horizontal = 4.dp)) {
             if (!s.isMusic) Text(s.current?.title.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            val sub = s.error ?: if (s.loading) S.loading else s.current?.author.orEmpty()
-            Text(sub, maxLines = 2, style = MaterialTheme.typography.bodySmall,
-                color = if (s.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            val cur = s.current
+            // The uploader's name opens their page (more of their videos).
+            val creator = cur?.takeIf { onCreator != null && it.authorId != null && graph.source(it.source).supportsCreators }
+                ?.let { Creator(it.source, it.authorId!!, it.author?.trim().orEmpty().ifEmpty { it.title }) }
+            val sub = s.error ?: if (s.loading) S.loading else cur?.author.orEmpty()
+            Text(
+                sub, maxLines = 2, style = MaterialTheme.typography.bodySmall,
+                color = when {
+                    s.error != null -> MaterialTheme.colorScheme.error
+                    creator != null && !s.loading -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = if (creator != null && s.error == null && !s.loading) Modifier.clickable { onCreator?.invoke(creator) } else Modifier,
+            )
         }
         // While a video plays as audio only there is no video view (and no button on it): offer the switch here.
         if (s.noPicture && hasQualityChoice(s.current)) {
             Box(Modifier.padding(horizontal = 4.dp)) { QualityButton(graph) }
         }
+        if (videoHere) return@Column
         Spacer(Modifier.height(4.dp))
-        // A stream playing on its own has no queue: only play / pause, follow and the extras.
-        val solo = s.soloLive
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val cur = s.current
-        val followTarget = remember(cur) { cur?.let { graph.source(it.source).followTarget(it) } }
-        val saved by graph.creators.creators.collectAsStateWithLifecycle()
-        val followed = followTarget != null && saved.any { it.source == followTarget.source && it.id == followTarget.id }
-        // In the order they give way: the first ones stay on the bar, the rest go to the ⋮ menu when it's narrow.
-        val actions = buildList {
+        PlayerButtonRow(graph, s, s.soloLive, playerActions(graph, s, queue = !queueBelow, queueOnBar = true, onCreator = onCreator))
+    }
+}
+
+/**
+ * The player's extra buttons: car layout, queue, shuffle, repeat, then (menu only) follow, add to
+ * playlist and download. Holds the dialogs they open. [queue]: offer the queue window (not on the
+ * player page, which lists the queue); [queueOnBar]: as a bar button rather than in the ⋮ menu.
+ */
+@Composable
+private fun playerActions(graph: AppGraph, s: HubState, queue: Boolean, queueOnBar: Boolean, onCreator: ((Creator) -> Unit)? = null): List<PlayerAction> {
+    var blocking by remember { mutableStateOf<Creator?>(null) }
+    blocking?.let { BlockDialog(graph, it) { blocking = null } }
+    val blockTarget = s.current?.let { graph.source(it.source).blockTarget(it) }
+    var adding by remember { mutableStateOf<VideoItem?>(null) }
+    adding?.let { AddToPlaylistDialog(graph, it) { adding = null } }
+    var downloading by remember { mutableStateOf<VideoItem?>(null) }
+    downloading?.let { DownloadDialog(graph, it) { downloading = null } }
+    var showQueue by remember { mutableStateOf(false) }
+    if (showQueue) QueueDialog(graph) { showQueue = false }
+    // A stream playing on its own has no queue: only play / pause, follow and the extras.
+    val solo = s.soloLive
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cur = s.current
+    val followTarget = remember(cur) { cur?.let { graph.source(it.source).followTarget(it) } }
+    val saved by graph.creators.creators.collectAsStateWithLifecycle()
+    val followed = followTarget != null && saved.any { it.source == followTarget.source && it.id == followTarget.id }
+    // In the order they give way: the first ones stay on the bar, the rest go to the ⋮ menu when it's narrow.
+    return buildList {
             if (s.carActive) add(PlayerAction(
                 if (s.mode == DisplayMode.FULL) R.drawable.ic_split else R.drawable.ic_fullscreen, S.carLayout, onClick = graph.hub::toggleMode,
             ))
-            if (!solo) add(PlayerAction(R.drawable.ic_playlist_play, S.queue) { showQueue = true })
+            if (!solo && queue) add(PlayerAction(R.drawable.ic_playlist_play, S.queue, menuOnly = !queueOnBar) { showQueue = true })
             if (!solo) add(PlayerAction(R.drawable.ic_shuffle, S.shuffle, lit = s.shuffle, onClick = graph.hub::toggleShuffle))
             // Repeat cycles off → all → one.
             if (!solo) add(PlayerAction(
@@ -457,11 +511,105 @@ internal fun NowPlayingCard(graph: AppGraph, onFullscreen: () -> Unit) {
                 val msg = if (followed) I18n.s.unfollowedName(followTarget.name) else I18n.s.followedName(followTarget.name)
                 android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             })
+            // The creator's other uploads (where the screen can open them) and blocking them.
+            val creatorSource = cur?.let { graph.source(it.source) }?.takeIf { it.supportsCreators }
+            if (onCreator != null && cur?.authorId != null && creatorSource != null) add(PlayerAction(R.drawable.ic_person, S.creatorPage, menuOnly = true) {
+                onCreator(Creator(cur.source, cur.authorId, cur.author?.trim().orEmpty().ifEmpty { cur.title }))
+            })
             if (cur != null) add(PlayerAction(R.drawable.ic_playlist_add, S.addToPlaylist, menuOnly = true) { adding = cur })
             if (cur != null && graph.downloads.canDownload(cur)) add(PlayerAction(R.drawable.ic_download, S.download, menuOnly = true) { downloading = cur })
+            if (blockTarget != null) add(PlayerAction(R.drawable.ic_close, S.blockCreator, menuOnly = true) { blocking = blockTarget })
             // Full screen is a button on the picture itself (PhonePlayer).
+    }
+}
+
+/**
+ * A live room's own menu, like its platform's app: the quality (原画 / 蓝光 / 1080p60 ...) and, where the
+ * platform has several, the line (CDN server). Picking one reloads the room at once. [onPicture]: drawn on
+ * the video (full screen), white on a dark chip.
+ */
+@Composable
+internal fun LiveOptionChips(graph: AppGraph, options: LiveOptions, onPicture: Boolean = false) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (options.qualities.size > 1) LiveOptionChip(options.qualities, options.quality, null, onPicture, graph.hub::setLiveQuality)
+        if (options.lines.size > 1) LiveOptionChip(options.lines, options.line, S.liveLines, onPicture, graph.hub::setLiveLine)
+    }
+}
+
+@Composable
+private fun LiveOptionChip(choices: List<LiveOption>, current: String?, fallback: String?, onPicture: Boolean, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label = choices.firstOrNull { it.key == current }?.label ?: fallback ?: choices.first().label
+    Box {
+        val shape = MaterialTheme.shapes.small
+        Row(
+            Modifier.clip(shape)
+                .then(
+                    if (onPicture) Modifier.background(Color.Black.copy(alpha = 0.55f))
+                    else Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
+                )
+                .clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "$label ▾", maxLines = 1, style = MaterialTheme.typography.labelLarge,
+                color = if (onPicture) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
-        PlayerButtonRow(graph, s, solo, actions)
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { c ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(c.label + if (c.key == current) "  ✓" else "") },
+                    onClick = { open = false; if (c.key != current) onPick(c.key) },
+                )
+            }
+        }
+    }
+}
+
+/** Asks before blocking [creator]; then their items leave feeds, searches and the waiting queue. */
+@Composable
+internal fun BlockDialog(graph: AppGraph, creator: Creator, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(S.blockTitle(creator.name)) },
+        text = { Text(S.blockText) },
+        confirmButton = {
+            TextButton(onClick = {
+                graph.hub.blockCreator(creator)
+                android.widget.Toast.makeText(context, I18n.s.blockedName(creator.name), android.widget.Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }) { Text(S.blockCreator) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
+    )
+}
+
+/**
+ * The player's ⋮ menu: everything of [playerActions] except shuffle and repeat (those are on the
+ * player's bar). [onPicture]: drawn on the video (full screen), white on a dark chip.
+ */
+@Composable
+internal fun PlayerMenuButton(graph: AppGraph, s: HubState, queue: Boolean, onCreator: ((Creator) -> Unit)?, onPicture: Boolean = false) {
+    val inMenu = playerActions(graph, s, queue = queue, queueOnBar = false, onCreator = onCreator)
+        .filter { it.menuOnly || it.lit == null }
+    val on = MaterialTheme.colorScheme.primary
+    if (inMenu.isNotEmpty()) Box {
+        var menu by remember { mutableStateOf(false) }
+        val chip = if (onPicture) Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f)) else Modifier
+        IconButton(onClick = { menu = true }, modifier = chip) {
+            Icon(painterResource(R.drawable.ic_more), S.moreOptions, tint = if (onPicture) Color.White else LocalContentColor.current)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            inMenu.forEach { a ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(a.label) },
+                    leadingIcon = { Icon(painterResource(a.icon), null, tint = if (a.lit == true) on else LocalContentColor.current) },
+                    onClick = { if (a.lit == null) menu = false; a.onClick() },
+                )
+            }
+        }
     }
 }
 
@@ -558,12 +706,29 @@ private fun QualityButton(graph: AppGraph, onVideo: Boolean = false) {
 /** The phone's video view. It detaches while the car screen owns the video output. */
 @OptIn(UnstableApi::class)
 @Composable
-fun PhonePlayer(graph: AppGraph, modifier: Modifier, showControls: Boolean, onFullscreen: (() -> Unit)? = null) {
+fun PhonePlayer(
+    graph: AppGraph,
+    modifier: Modifier,
+    showControls: Boolean,
+    onFullscreen: (() -> Unit)? = null,
+    /**
+     * Queue controls in the player's own controls: previous / next beside play, shuffle and repeat in the
+     * bottom bar (there is no button row under the picture).
+     */
+    queueButtons: Boolean = false,
+    /** Already full screen: the full screen button leaves it. */
+    isFullscreen: Boolean = false,
+    /** Full screen: the ⋮ menu on the picture, top right (elsewhere it is outside the player). */
+    menuOnPicture: Boolean = false,
+) {
     val s by graph.hub.state.collectAsStateWithLifecycle()
     val subtitleStyle by Settings.subtitles.collectAsStateWithLifecycle()
     // The quality button shows and hides together with the player's own controls.
     var controlsShown by remember { mutableStateOf(false) }
     val elsewhere = s.shownElsewhere()
+    val lit = MaterialTheme.colorScheme.primary.toArgb()
+    val shuffleLabel = S.shuffle
+    val repeatLabel = when (s.repeat) { RepeatMode.OFF -> S.repeatOff; RepeatMode.ALL -> S.repeatAll; RepeatMode.ONE -> S.repeatOne }
     Box(modifier.background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -571,27 +736,55 @@ fun PhonePlayer(graph: AppGraph, modifier: Modifier, showControls: Boolean, onFu
                 PlayerView(ctx).apply {
                     setShowNextButton(false); setShowPreviousButton(false); setShowSubtitleButton(true)
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controlsShown = v == android.view.View.VISIBLE })
+                    tag = BarButtons.addTo(this, onShuffle = graph.hub::toggleShuffle, onRepeat = graph.hub::cycleRepeat)
                 }
             },
             update = { view ->
                 SubtitleStyling.apply(view.subtitleView, subtitleStyle)
                 view.useController = showControls && !s.drivingLocked
+                // Previous / next go to the hub's queue (a live stream playing alone has none).
+                view.setShowPreviousButton(queueButtons && !s.soloLive)
+                view.setShowNextButton(queueButtons && !s.soloLive)
+                (view.tag as? BarButtons)?.show(
+                    queueButtons && !s.soloLive, s.shuffle, s.repeat, lit, shuffleLabel, repeatLabel,
+                )
+                // Full screen is the player's own bottom-bar button, beside the subtitles and settings.
+                if (onFullscreen != null) {
+                    view.setFullscreenButtonClickListener { onFullscreen() }
+                    view.setFullscreenButtonState(isFullscreen)
+                } else view.setFullscreenButtonClickListener(null)
                 // Don't let the phone screen time out mid-video.
                 view.keepScreenOn = s.wantsToPlay && !elsewhere
-                val wanted = if (elsewhere) null else graph.hub.player
+                val wanted = if (elsewhere) null else graph.hub.viewPlayer
                 if (view.player !== wanted) view.player = wanted
             },
             onRelease = { it.player = null },
         )
-        if (showControls && controlsShown && !s.drivingLocked && !elsewhere && hasQualityChoice(s.current)) {
+        // Switching items: the next one's cover and a spinner, not the last frame of the previous video.
+        val loadingItem = s.current.takeIf { s.loading && !elsewhere && !s.drivingLocked }
+        if (loadingItem != null) {
+            val cover by produceState(graph.thumbnails.cached(loadingItem), loadingItem) { value = graph.thumbnails.load(loadingItem, 600) }
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                cover?.let {
+                    androidx.compose.foundation.Image(
+                        it.asImageBitmap(), null, Modifier.fillMaxSize(), alpha = 0.5f,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    )
+                }
+                CircularProgressIndicator(color = Color.White)
+            }
+        }
+        // A live room with its own menu shows that instead (in the page header; on the picture in full screen).
+        val liveOptions = s.liveOptions
+        if (liveOptions != null && menuOnPicture && showControls && controlsShown && !s.drivingLocked && !elsewhere) {
+            Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { LiveOptionChips(graph, liveOptions, onPicture = true) }
+        }
+        if (liveOptions == null && showControls && controlsShown && !s.drivingLocked && !elsewhere && hasQualityChoice(s.current)) {
             Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { QualityButton(graph, onVideo = true) }
         }
-        // Full screen sits on the picture (with the player's own controls) rather than in the button row below.
-        if (onFullscreen != null && showControls && controlsShown && !s.drivingLocked && !elsewhere) {
-            IconButton(
-                onClick = onFullscreen,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f)),
-            ) { Icon(painterResource(R.drawable.ic_fullscreen), S.fullScreen, tint = Color.White) }
+        // Full screen has no space outside the picture: the ⋮ menu sits on it, top right, with the controls.
+        if (menuOnPicture && showControls && controlsShown && !s.drivingLocked && !elsewhere) {
+            Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { PlayerMenuButton(graph, s, queue = true, onCreator = null, onPicture = true) }
         }
         // On a car screen (Automotive OS / head unit) video is hidden while moving.
         if (s.drivingLocked && !elsewhere) {
@@ -771,6 +964,7 @@ internal fun SourceTab(
                 if (feed?.key == FOLLOWED_WORKS_FEED) savedCreators.filter { it.source == source.id } else null,
             ),
             view = view,
+            playlist = q == null && (cat ?: feed)?.let(source::isPlaylistFeed) == true,
             page = { cursor ->
                 when {
                     q != null -> source.searchPage(q, cursor, searchPicked)

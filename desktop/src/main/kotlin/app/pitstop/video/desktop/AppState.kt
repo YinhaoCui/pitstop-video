@@ -1,5 +1,6 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.core.Blocklist
 import java.io.File
 import app.pitstop.video.core.AudioFiles
 import androidx.compose.runtime.getValue
@@ -141,7 +142,14 @@ class AppState(val graph: DesktopGraph) {
             }
             else -> {
                 val playable = list.filterNot { it.id.startsWith(PagedList.OFFLINE_PREFIX) }
-                player.play(playable, playable.indexOf(item))
+                // Discovery lists (feeds that aren't collections, searches, creator pages) queue the
+                // platform's recommendations; collections, folders and playlists play in their order.
+                val discovery = when (val page = tab?.let { stack(it).lastOrNull() }) {
+                    is Page.FeedPg -> !page.source.isPlaylistFeed(page.feed)
+                    is Page.SearchPg, is Page.CreatorPg -> true
+                    else -> false
+                }
+                if (discovery) player.playBrowsed(playable, playable.indexOf(item)) else player.play(playable, playable.indexOf(item))
                 if (!item.source.music) watching = true
             }
         }
@@ -191,6 +199,17 @@ class AppState(val graph: DesktopGraph) {
     }
 
     fun creatorOf(item: VideoItem): Creator? = graph.source(item.source).followTarget(item)
+
+    /** Blocks [creator]: their items leave feeds, searches, recommendations and the waiting queue. */
+    fun block(creator: Creator) {
+        player.blockCreator(creator)
+        toast(I18n.s.blockedName(creator.name))
+    }
+
+    fun unblock(creator: Creator) {
+        Blocklist.unblock(creator)
+        toast(I18n.s.unblockedName(creator.name))
+    }
 
     fun toggleFollow(creator: Creator) {
         val was = graph.creators.isSaved(creator.source, creator.id)

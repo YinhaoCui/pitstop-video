@@ -20,6 +20,12 @@ object DataDirs {
     }
     val prefs: File get() = File(root, "prefs").apply { mkdirs() }
     val cache: File get() = File(root, "cache").apply { mkdirs() }
+
+    /** Streamed media ([MediaDiskCache]): on Windows in Local, not Roaming, AppData (it can be large). */
+    val mediaCache: File by lazy {
+        val local = System.getenv("LOCALAPPDATA")?.let { File(it, "PitstopVideo") }
+        File(local ?: root, "media-cache").apply { mkdirs() }
+    }
 }
 
 /**

@@ -118,6 +118,15 @@ class BiliApi(
         return FeedPage(items, (page + 1).toString().takeIf { items.isNotEmpty() && !d.optBoolean("no_more") })
     }
 
+    /** Bilibili's "related videos" (相关推荐) for a video, as shown beside its player. */
+    suspend fun related(bvid: String, source: SourceId): List<VideoItem> {
+        ensureDeviceId()
+        val json = raw("https://api.bilibili.com/x/web-interface/archive/related?bvid=$bvid", referer = "https://www.bilibili.com/video/$bvid")
+        val code = json.optInt("code")
+        if (code != 0) throw BiliException(code, json.optString("message"))
+        return json.optJSONArray("data").objects().filter { it.optString("bvid").isNotEmpty() }.map { archiveToItem(it, source) }
+    }
+
     suspend fun recommended(): List<VideoItem> = recommendedPage(1).items
 
     /** Homepage recommendations: an endless stream, each "refresh" index gives a new batch. */

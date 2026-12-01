@@ -66,10 +66,12 @@ class PlaybackService : MediaSessionService() {
 
 /**
  * The hub plays one item at a time and keeps the queue itself, so next / previous from the
- * notification, lock screen or headset are routed to the hub. Play respects the driving lock.
+ * notification, lock screen, headset or the phone's video controls are routed to the hub. Play
+ * respects the driving lock. [forSession]: the media session (no ±10 s, see [hidden]); false for the
+ * phone's PlayerView, whose rewind / fast-forward buttons stay.
  */
 @OptIn(UnstableApi::class)
-private class HubPlayer(private val hub: PlaybackHub) : ForwardingPlayer(hub.player) {
+internal class HubPlayer(private val hub: PlaybackHub, private val forSession: Boolean = true) : ForwardingPlayer(hub.player) {
     private val extra = Player.Commands.Builder()
         .addAll(
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
@@ -81,11 +83,13 @@ private class HubPlayer(private val hub: PlaybackHub) : ForwardingPlayer(hub.pla
      * whenever seeking back / forward is offered, so it isn't: those buttons switch songs and videos.
      * Seeking within an item stays on the phone and car player screens.
      */
-    private val hidden = Player.Commands.Builder().addAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD).build()
+    private val hidden = if (!forSession) Player.Commands.EMPTY
+    else Player.Commands.Builder().addAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD).build()
 
     override fun getAvailableCommands(): Player.Commands =
-        super.getAvailableCommands().buildUpon().addAll(extra)
-            .removeAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD).build()
+        super.getAvailableCommands().buildUpon().addAll(extra).apply {
+            if (forSession) removeAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
+        }.build()
 
     override fun isCommandAvailable(command: Int): Boolean =
         !hidden.contains(command) && (extra.contains(command) || super.isCommandAvailable(command))
@@ -117,6 +121,15 @@ private class HubPlayer(private val hub: PlaybackHub) : ForwardingPlayer(hub.pla
 
     override fun play() {
         if (hub.playAllowed()) super.play()
+    }
+
+    /**
+     * While the hub fetches the next item's stream the player is stopped but still holds the previous
+     * item. A play button (PlayerView, notification) prepares an idle player, which played that old
+     * item again; then the press only marks "play", and the new item starts when it is ready.
+     */
+    override fun prepare() {
+        if (!hub.state.value.loading) super.prepare()
     }
 
     override fun setPlayWhenReady(playWhenReady: Boolean) {

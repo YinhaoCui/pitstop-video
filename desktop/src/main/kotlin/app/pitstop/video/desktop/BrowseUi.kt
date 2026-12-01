@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -93,6 +94,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pitstop.video.core.Category
 import app.pitstop.video.core.S
+import app.pitstop.video.core.Blocklist
+import app.pitstop.video.core.BlockMatcher
+import app.pitstop.video.core.blockTarget
+import app.pitstop.video.core.isBlocked
 import app.pitstop.video.core.SAVED_CREATORS_FEED
 import app.pitstop.video.core.Creator
 import app.pitstop.video.core.COLLECTION_PREFIX
@@ -225,7 +230,8 @@ private fun PageContent(app: AppState, tab: Tab, page: Page) {
                 is Page.FolderPg -> { { PlayAllRow(app, list) } }
                 else -> null
             }
-            ItemGrid(app, tab, list, header)
+            // Folders are the user's own or a platform playlist: they keep everything; other pages hide blocked creators.
+            ItemGrid(app, tab, list, header, hideBlocked = page !is Page.FolderPg)
         }
     }
 }
@@ -240,6 +246,10 @@ private fun CreatorHeader(app: AppState, page: Page.CreatorPg) {
         Spacer(Modifier.width(16.dp))
         if (isFollowed) OutlinedButton(onClick = { app.toggleFollow(creator) }) { Text(S.savedCreator) }
         else Button(onClick = { app.toggleFollow(creator) }) { Text(S.saveCreator) }
+        Spacer(Modifier.width(8.dp))
+        val blocked by Blocklist.creators.collectAsState()
+        if (blocked.any { BlockMatcher.same(it, creator) }) OutlinedButton(onClick = { app.unblock(creator) }) { Text(S.unblock) }
+        else TextButton(onClick = { app.block(creator) }) { Icon(Icons.Default.Block, null); Spacer(Modifier.width(6.dp)); Text(S.blockCreator) }
     }
 }
 
@@ -292,6 +302,8 @@ fun ItemGrid(
     extraMenu: (@Composable (VideoItem, Int, () -> Unit) -> Unit)? = null,
     selectionActions: (@Composable (List<VideoItem>, Set<Int>, () -> Unit) -> Unit)? = null,
     onMove: ((Int, Int) -> Unit)? = null,
+    /** Leave out blocked creators (feeds, searches, creator pages; not the user's own lists). */
+    hideBlocked: Boolean = false,
 ) {
     val state by list.state.collectAsState()
     val grid = rememberLazyGridState()
@@ -299,7 +311,10 @@ fun ItemGrid(
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index to grid.layoutInfo.totalItemsCount }
             .collect { (last, total) -> if (last != null && last >= total - 6) list.loadMore() }
     }
-    val items = state.items
+    val blocked by Blocklist.creators.collectAsState()
+    val items = remember(state.items, blocked, hideBlocked) {
+        if (!hideBlocked) state.items else state.items.filterNot { app.graph.source(it.source).isBlocked(it) }
+    }
     val keys = items.map(::itemKey)
     // Selection by key, so it survives the list being reordered or reloaded.
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -524,6 +539,9 @@ fun ItemMenu(app: AppState, tab: Tab?, item: VideoItem, close: () -> Unit) {
         val followed by app.graph.creators.creators.collectAsState()
         val isFollowed = followed.any { it.source == c.source && it.id == c.id }
         DropdownMenuItem(text = { Text(if (isFollowed) S.unfollow else S.follow) }, onClick = { close(); app.toggleFollow(c) })
+    }
+    source.blockTarget(item)?.let { c ->
+        DropdownMenuItem(text = { Text(S.blockCreator) }, leadingIcon = { Icon(Icons.Default.Block, null) }, onClick = { close(); app.block(c) })
     }
     if (playlists) AddToPlaylistDialog(app, listOf(item)) { playlists = false; close() }
 }

@@ -38,6 +38,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.pitstop.video.R
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.isBlocked
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
@@ -273,7 +274,10 @@ class SourceScreen(carContext: CarContext, private val hub: PlaybackHub, private
                                 source.following(carContext.graph.creators).filter { it.live }.mapNotNull { it.item }
                             }
                         )
-                        else screenManager.push(ResultsScreen(carContext, hub, "$name · ${feed.title}") { source.loadFeed(feed) })
+                        // Collections (favourites, charts ...) play in their order; discovery feeds queue recommendations.
+                        else screenManager.push(
+                            ResultsScreen(carContext, hub, "$name · ${feed.title}", browsed = !source.isPlaylistFeed(feed)) { source.loadFeed(feed) }
+                        )
                     }.build()
             )
         }
@@ -323,7 +327,10 @@ class ResultsScreen(
     carContext: CarContext,
     private val hub: PlaybackHub,
     private val title: String,
-    /** A browse list (feed, search): a live stream picked from it plays alone. False for the user's playlists. */
+    /**
+     * A discovery list (feed, search): picking plays the item with recommendations after it (a live
+     * stream alone). False for playlists and collections, which become the queue as they are.
+     */
     private val browsed: Boolean = true,
     private val loader: suspend () -> List<VideoItem>,
 ) : Screen(carContext) {
@@ -335,7 +342,8 @@ class ResultsScreen(
         refreshOn(hub) { it.wantsToPlay }
         lifecycleScope.launch {
             try {
-                items = loader()
+                // Blocked creators never show in feeds and searches (the user's playlists keep everything).
+                items = loader().let { list -> if (browsed) list.filterNot { carContext.graph.source(it.source).isBlocked(it) } else list }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

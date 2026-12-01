@@ -1,5 +1,6 @@
 package app.pitstop.video
 
+import app.pitstop.video.core.Blocklist
 import app.pitstop.video.core.LaterStore
 import app.pitstop.video.core.followTarget
 import app.pitstop.video.core.creatorsOf
@@ -96,6 +97,7 @@ class AppGraph(app: Application) {
     val playlists = PlaylistStore(File(app.filesDir, "playlists.json"))
     val updater = AppUpdater(app, http)
     val creators = CreatorStore(File(app.filesDir, "creators.json"))
+        .also { Blocklist.init(File(app.filesDir, "blocked.json")) }
     /** Watch later / Listen later: a section of its own, not a playlist. */
     val later = LaterStore(File(app.filesDir, "later.json"))
     /** Timed lyrics for the KTV view on the car screen. */

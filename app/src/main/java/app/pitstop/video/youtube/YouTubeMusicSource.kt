@@ -7,6 +7,7 @@ import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.categoryKey
 import app.pitstop.video.newpipe.CategoryKeys
 import app.pitstop.video.newpipe.NewPipePager
+import app.pitstop.video.newpipe.StreamInfoCache
 import org.schabi.newpipe.extractor.InfoItem
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.PlayableStream
@@ -116,13 +117,34 @@ class YouTubeMusicSource(private val account: YouTubeAccount) : VideoSource {
     }
 
     override suspend fun resolve(item: VideoItem): PlayableStream = withContext(Dispatchers.IO) {
-        val info = StreamInfo.getInfo(ServiceList.YouTube, item.id)
+        val info = StreamInfoCache.fetch(ServiceList.YouTube, item.id)
         val audio = info.audioStreams
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             // averageBitrate is in kbps; StreamSelector works in bits/s.
             .map { StreamSelector.AudioTrack(it.content, it.averageBitrate.toLong() * 1000, it.codec.orEmpty()) }
         val a = StreamSelector.pickAudio(audio, app.pitstop.video.core.StreamPolicy.audioMaxBps) ?: throw UserFacingException("No audio stream for this song")
         PlayableStream(a.url, headers = mapOf("User-Agent" to NewPipeDownloader.USER_AGENT))
+    }
+
+    /** Liked music, the account's playlists and the global chart keep their order. */
+    override fun isPlaylistFeed(feed: Feed) = feed.key in setOf(FEED_LIKED, FEED_PLAYLISTS, FEED_TOP)
+
+    override val supportsRelated get() = true
+
+    /**
+     * The song's radio (the "RDAMVM" mix YouTube Music plays after it); the watch page's related
+     * videos when the mix can't be read.
+     */
+    override suspend fun related(item: VideoItem): List<VideoItem> = withContext(Dispatchers.IO) {
+        val videoId = Regex("[?&]v=([\\w-]{6,})").find(item.id)?.groupValues?.get(1)
+        val mix = videoId?.let { id ->
+            runCatching {
+                val ex = ServiceList.YouTube.getPlaylistExtractor("${YouTubeSource.watchUrl(id)}&list=RDAMVM$id")
+                ex.fetchPage()
+                ex.initialPage.items.mapNotNull(::toSong)
+            }.getOrNull()
+        }.orEmpty()
+        mix.ifEmpty { StreamInfoCache.cached(ServiceList.YouTube, item.id).relatedItems.mapNotNull(::toSong) }
     }
 
     /** music.youtube.com links -> www.youtube.com/watch (same video id, what the stream extractor expects). */

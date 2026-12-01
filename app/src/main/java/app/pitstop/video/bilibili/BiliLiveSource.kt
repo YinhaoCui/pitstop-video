@@ -8,6 +8,8 @@ import app.pitstop.video.core.DESKTOP_UA
 import app.pitstop.video.core.Feed
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.LiveOption
+import app.pitstop.video.core.LiveOptions
 import app.pitstop.video.core.PlayableStream
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.StreamPolicy
@@ -160,22 +162,31 @@ class BiliLiveSource(private val http: OkHttpClient, private val cookies: BiliCo
         ensureDeviceId()
         val audioOnly = StreamPolicy.audioOnly
         val maxHeight = StreamPolicy.maxHeight
-        val wanted = BiliLiveParse.pickQn(BiliLiveParse.STANDARD_QNS, maxHeight, audioOnly)
-        var choices = BiliLiveParse.streamChoices(playInfo(item.id, wanted))
+        // A quality picked in the room's menu (its qn), else the best that fits the quality setting.
+        val picked = StreamPolicy.liveQuality?.toIntOrNull()
+        val wanted = picked ?: BiliLiveParse.pickQn(BiliLiveParse.STANDARD_QNS, maxHeight, audioOnly)
+        var info = playInfo(item.id, wanted)
+        var choices = BiliLiveParse.streamChoices(info)
         val first = choices.firstOrNull() ?: throw UserFacingException(I18n.s.liveUnavailable)
         // The first answer tells which qualities this room (and this viewer) may get; ask again if a better fit exists.
-        val fit = BiliLiveParse.pickQn(first.acceptQn, maxHeight, audioOnly)
+        val fit = picked?.takeIf { it in first.acceptQn } ?: BiliLiveParse.pickQn(first.acceptQn, maxHeight, audioOnly)
         if (fit != first.qn && fit in first.acceptQn) {
-            runCatching { playInfo(item.id, fit) }.getOrNull()
-                ?.let(BiliLiveParse::streamChoices)?.takeIf { it.isNotEmpty() }?.let { choices = it }
+            runCatching { playInfo(item.id, fit) }.getOrNull()?.let { again ->
+                BiliLiveParse.streamChoices(again).takeIf { it.isNotEmpty() }?.let { choices = it; info = again }
+            }
         }
-        val (choice, url) = firstAnswering(choices) ?: throw UserFacingException(I18n.s.liveUnavailable)
+        // A line picked in the menu: that server of the best stream, without checking it first.
+        val main = choices.first()
+        val line = StreamPolicy.liveLine
+        val (choice, url) = main.urls.firstOrNull { line != null && BiliLiveParse.lineKey(it) == line }?.let { main to it }
+            ?: firstAnswering(choices) ?: throw UserFacingException(I18n.s.liveUnavailable)
         return PlayableStream(
             videoUri = url,
             headers = PLAY_HEADERS,
             kind = if (choice.hls) PlayableStream.Kind.HLS else PlayableStream.Kind.PROGRESSIVE,
             audioOnly = audioOnly,
             live = true,
+            liveOptions = BiliLiveParse.options(info, choice, url, I18n.s::liveLine),
         )
     }
 
@@ -290,6 +301,27 @@ object BiliLiveParse {
     }
 
     data class StreamChoice(val hls: Boolean, val qn: Int, val acceptQn: List<Int>, val urls: List<String>)
+
+    /** The room's own names for its qualities (`g_qn_desc`: 10000 → 原画, 400 → 蓝光 ...). */
+    fun qualityNames(data: JSONObject): Map<Int, String> =
+        data.optJSONObject("playurl_info")?.optJSONObject("playurl")?.optJSONArray("g_qn_desc").objects()
+            .mapNotNull { o -> o.optInt("qn").takeIf { it > 0 }?.let { it to o.optString("desc") } }
+            .filter { it.second.isNotBlank() }.toMap()
+
+    /** A line is one CDN server (host) of a stream, as Bilibili's player lists them. */
+    fun lineKey(url: String): String = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
+
+    /**
+     * The room's menu: its qualities (best first, by Bilibili's names) and the servers of the stream
+     * playing ([choice], numbered like the site's 线路 1, 2 ...), with what plays now ([url]) marked.
+     */
+    fun options(data: JSONObject, choice: StreamChoice, url: String, lineName: (Int) -> String): LiveOptions {
+        val names = qualityNames(data)
+        val qualities = choice.acceptQn.sortedDescending().map { LiveOption(it.toString(), names[it] ?: "${qnHeight(it)}P") }
+        val lines = choice.urls.map(::lineKey).filter { it.isNotEmpty() }.distinct()
+            .mapIndexed { i, host -> LiveOption(host, lineName(i + 1)) }
+        return LiveOptions(qualities, choice.qn.toString(), lines, lineKey(url))
+    }
 
     /** The best of [streamChoices], or null when there is nothing playable. */
     fun chooseStream(data: JSONObject): StreamChoice? = streamChoices(data).firstOrNull()

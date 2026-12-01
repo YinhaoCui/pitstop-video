@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pitstop.video.AppGraph
 import app.pitstop.video.R
 import app.pitstop.video.core.Creator
+import app.pitstop.video.core.Blocklist
+import app.pitstop.video.core.BlockMatcher
 import app.pitstop.video.core.ListView
 import app.pitstop.video.core.Picked
 import app.pitstop.video.core.S
@@ -88,6 +91,13 @@ fun CreatorPage(graph: AppGraph, source: VideoSource, id: String, name: String, 
             val toggle = { graph.creators.toggle(Creator(source.id, id, name)) }
             if (isSaved) FilledTonalButton(onClick = toggle) { Text(S.savedCreator) }
             else OutlinedButton(onClick = toggle) { Text(S.saveCreator) }
+            // Block (拉黑) / unblock this creator.
+            val blocked by Blocklist.creators.collectAsStateWithLifecycle()
+            val me = Creator(source.id, id, name)
+            var asking by remember { mutableStateOf(false) }
+            if (asking) BlockDialog(graph, me) { asking = false }
+            if (blocked.any { BlockMatcher.same(it, me) }) TextButton(onClick = { Blocklist.unblock(me) }) { Text(S.unblock) }
+            else IconButton(onClick = { asking = true }) { Icon(painterResource(R.drawable.ic_close), S.blockCreator) }
         }
         Box(Modifier.padding(horizontal = 12.dp)) {
             SortFilterChip(active = picked.isNotEmpty() || !view.isDefault) { showSortFilter = true }
