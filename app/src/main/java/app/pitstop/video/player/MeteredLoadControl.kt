@@ -20,8 +20,22 @@ class MeteredLoadControl : DefaultLoadControl(
     /* backBufferDurationMs = */ 30_000,
     /* retainBackBufferFromKeyframe = */ true,
 ) {
+    /**
+     * Songs (and videos fetched as sound only) start after 0.5 s of data instead of 1.5 s: audio needs
+     * little to play smoothly, and the wait is what makes "next" feel slow. Not after a stall.
+     */
+    @Volatile var fastStart = false
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =
+        super.shouldStartPlayback(parameters) ||
+            (fastStart && !parameters.rebuffering && parameters.bufferedDurationUs >= FAST_START_US)
+
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         val wants = super.shouldContinueLoading(parameters)
         return wants && parameters.bufferedDurationUs < StreamPolicy.maxBufferAheadMs * 1000
+    }
+
+    private companion object {
+        const val FAST_START_US = 500_000L
     }
 }

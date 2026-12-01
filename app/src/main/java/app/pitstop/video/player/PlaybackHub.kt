@@ -11,7 +11,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -125,6 +127,8 @@ class PlaybackHub(
     private val _state = MutableStateFlow(HubState())
     val state: StateFlow<HubState> = _state.asStateFlow()
     private var resolveJob: Job? = null
+    private val mediaCache = MediaCache(context)
+    private val loadControl = MeteredLoadControl()
 
     // Decoder fallback: if a device's preferred (often hardware) decoder fails to start, try the next
     // one – helps cheap head units and older phones with flaky codecs.
@@ -133,7 +137,7 @@ class PlaybackHub(
             // Keep 30-120 s ahead (streaming-app style) so short network dips don't stall; start fast,
             // but after a stall wait for 4 s of data so it doesn't stutter straight away again.
             // On mobile data it stops at StreamPolicy.maxBufferAheadMs, so a skipped video wastes little.
-            MeteredLoadControl()
+            loadControl
         )
         .build().apply {
         setAudioAttributes(
@@ -171,6 +175,13 @@ class PlaybackHub(
                         _state.value.repeat == RepeatMode.ONE -> { player.seekTo(0); player.play() }
                         else -> next()
                     }
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // The song appended for gapless playback is now playing.
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && queued != null && player.currentMediaItemIndex == 1) {
+                    advanceToQueued(ended = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 }
             }
 
@@ -212,6 +223,18 @@ class PlaybackHub(
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
                 )
                 val s = _state.value
+                // The song appended for gapless playback failed (reported once the current one ended):
+                // play it the normal way, with a freshly fetched link.
+                val failedPeriod = (error as? ExoPlaybackException)?.mediaPeriodId?.periodUid
+                val timeline = player.currentTimeline
+                if (queued != null && failedPeriod != null && player.currentMediaItemIndex == 0 &&
+                    timeline.periodCount > 1 && failedPeriod == timeline.getUidOfPeriod(1)
+                ) {
+                    dropQueued()
+                    prefetched = null
+                    playAt(s.queue, s.index + 1)
+                    return
+                }
                 val cur = s.current
                 val key = cur?.let { "${it.source}:${it.id}:${it.part}" }
                 // A content:// file Android no longer lets us read (e.g. over the 512 file-grant limit).
@@ -388,12 +411,15 @@ class PlaybackHub(
     private fun applyQueue(r: QueueOps.Result) {
         _state.update { it.copy(queue = r.queue, index = r.index) }
         // What plays next may have changed.
+        dropQueuedUnlessNext()
         prefetched = null
         prefetchNext()
     }
 
     private fun stopAll() {
         resolveJob?.cancel()
+        precacheJob?.cancel()
+        dropQueued()
         player.stop()
         player.clearMediaItems()
         unshuffled = emptyList()
@@ -425,6 +451,7 @@ class PlaybackHub(
                 if (at < 0) it.copy(shuffle = false) else it.copy(shuffle = false, queue = original, index = at)
             }
         }
+        dropQueuedUnlessNext()
         prefetched = null
         prefetchNext()
     }
@@ -434,6 +461,8 @@ class PlaybackHub(
         _state.update {
             it.copy(repeat = when (it.repeat) { RepeatMode.OFF -> RepeatMode.ALL; RepeatMode.ALL -> RepeatMode.ONE; RepeatMode.ONE -> RepeatMode.OFF })
         }
+        // Repeat one: the song must replay, not run on into the next one.
+        if (_state.value.repeat == RepeatMode.ONE) dropQueued()
         prefetchNext()
     }
 
@@ -451,6 +480,9 @@ class PlaybackHub(
 
     private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false) {
         resolveJob?.cancel()
+        // The player reads this item itself now; a half-written head would only be fetched twice.
+        precacheJob?.cancel()
+        dropQueued()
         if (!keepError) {
             reconnectJob?.cancel()
             reconnectAttempts = 0
@@ -503,6 +535,7 @@ class PlaybackHub(
                     StreamPolicy.safe = false
                 }
                 resolvedQuality = if (item.source.music || item.source == SourceId.LOCAL) null else StreamPolicy.quality
+                loadControl.fastStart = item.source.music || stream.audioOnly
                 _state.update { it.copy(noPicture = stream.audioOnly) }
                 applyVideoTrack()
                 // Adaptive streams (live HLS): never pick a rendition above the quality the user allows.
@@ -644,18 +677,24 @@ class PlaybackHub(
         }
     }
 
-    /** Resolve the next item's stream while this one plays, so "next" starts almost instantly. */
+    /**
+     * While this item plays, get the next one ready so "next" starts almost instantly: look its stream
+     * up, write its first seconds into the disk cache, and (songs) append it to the player so it follows
+     * without a gap.
+     */
     private fun prefetchNext() {
         val s = _state.value
         val next = s.queue.getOrNull(s.index + 1) ?: return
-        if (next.id.startsWith(COLLECTION_PREFIX) || next.source == SourceId.LOCAL || next.source == SourceId.LOCAL_MUSIC) return
+        if (next.id.startsWith(COLLECTION_PREFIX) || next.source == SourceId.LOCAL) return
         // Live links expire quickly and radio streams never end: nothing useful to prefetch.
         if (next.source.live || next.source == SourceId.RADIO) return
         applyNetworkPolicy()
         // Data saver: on mobile data, look the next stream up only when it is actually played.
-        if (StreamPolicy.metered) return
+        // Songs on the phone cost no data: they are still lined up for gapless playback.
+        if (StreamPolicy.metered && next.source != SourceId.LOCAL_MUSIC) return
         val key = prefetchKey(next)
-        if (prefetched?.first == key || prefetchJob?.isActive == true) return
+        prefetched?.takeIf { it.first == key }?.let { queueGapless(next, it.third); return }
+        if (prefetchJob?.isActive == true) return
         prefetchJob = scope.launch {
             val source = sources[next.source] ?: return@launch
             // Multi-part videos get expanded at play time; only single items are prefetched.
@@ -664,7 +703,103 @@ class PlaybackHub(
             }
             val stream = runCatching { withContext(Dispatchers.IO) { source.resolve(next) } }.getOrNull() ?: return@launch
             prefetched = Triple(key, android.os.SystemClock.elapsedRealtime(), stream)
+            precache(next, stream)
+            queueGapless(next, stream)
         }
+    }
+
+    private var precacheJob: Job? = null
+
+    /**
+     * Writes the start of [item]'s stream into the disk cache, so it plays from storage at once and the
+     * rest streams in behind it. Adaptive streams (HLS / DASH) carry expiring links inside their
+     * manifests, so they aren't cached: their server is only contacted, to have the connection ready.
+     */
+    private fun precache(item: VideoItem, stream: PlayableStream) {
+        if (stream.live || !stream.videoUri.startsWith("http")) return
+        precacheJob?.cancel()
+        precacheJob = scope.launch {
+            runCatching {
+                if (stream.kind != PlayableStream.Kind.PROGRESSIVE) {
+                    warmUp(stream)
+                    return@runCatching
+                }
+                val factory = mediaCache.factory(httpFactory(stream), keyOf(item))
+                val song = item.source.music || stream.audioOnly
+                mediaCache.precache(factory, stream.videoUri, if (song) MediaCache.SONG_HEAD_BYTES else MediaCache.VIDEO_HEAD_BYTES)
+                stream.audioUri?.let {
+                    mediaCache.precache(factory, it, if (song) MediaCache.SONG_HEAD_BYTES else MediaCache.VIDEO_AUDIO_HEAD_BYTES)
+                }
+            }
+        }
+    }
+
+    /** Opens a connection to the stream's server (DNS, TLS), which OkHttp keeps for the real request. */
+    private suspend fun warmUp(stream: PlayableStream) = withContext(Dispatchers.IO) {
+        val request = okhttp3.Request.Builder().url(stream.videoUri).head()
+            .header("User-Agent", stream.headers["User-Agent"] ?: DESKTOP_UA)
+            .apply { (stream.headers - "User-Agent").forEach { (k, v) -> header(k, v) } }
+            .build()
+        http.newCall(request).execute().close()
+    }
+
+    /** The song appended to the player for gapless playback ([keyOf]), and its stream. */
+    private var queued: String? = null
+    private var queuedStream: PlayableStream? = null
+
+    /**
+     * Songs only: appends the next one to the player, which then loads it near the end of this one and
+     * plays it without a gap. Videos keep starting one by one (quality, picture and the driving lock are
+     * settled per video).
+     */
+    private fun queueGapless(next: VideoItem, stream: PlayableStream) {
+        val s = _state.value
+        val cur = s.current ?: return
+        if (s.loading || queued != null || player.mediaItemCount != 1 || s.repeat == RepeatMode.ONE) return
+        if (!cur.source.music || !next.source.music || stream.live || s.noPicture != stream.audioOnly) return
+        if (s.queue.getOrNull(s.index + 1)?.let(::keyOf) != keyOf(next)) return
+        queued = keyOf(next)
+        queuedStream = stream
+        player.addMediaSource(buildMediaSource(stream, next))
+    }
+
+    /** The appended song started (on its own at the end, or by a seek): it becomes the current item. */
+    private fun advanceToQueued(ended: Boolean) {
+        val s = _state.value
+        val stream = queuedStream
+        val key = queued
+        queued = null
+        queuedStream = null
+        player.removeMediaItem(0)
+        val i = s.index + 1
+        if (stream == null || s.queue.getOrNull(i)?.let(::keyOf) != key) {
+            // Shouldn't happen (queue edits drop the appended song); start the right item the normal way.
+            next()
+            return
+        }
+        if (ended) LaterLists.completes(s.queue, s.index)?.let(onFinished)
+        reconnectJob?.cancel()
+        reconnectAttempts = 0
+        stalls.reset()
+        resolvedQuality = null
+        prefetched = null
+        loadControl.fastStart = true
+        _state.update { it.copy(index = i, error = null, noPicture = stream.audioOnly) }
+        pokeInfo()
+        prefetchNext()
+    }
+
+    /** Takes the appended song out of the player again (the queue or repeat mode changed). */
+    private fun dropQueued() {
+        if (queued == null) return
+        queued = null
+        queuedStream = null
+        if (player.mediaItemCount > 1) player.removeMediaItems(1, player.mediaItemCount)
+    }
+
+    private fun dropQueuedUnlessNext() {
+        val s = _state.value
+        if (queued != s.queue.getOrNull(s.index + 1)?.let(::keyOf)) dropQueued()
     }
 
     /** Subtitles on (preferred language, else the first track) / off. */
@@ -832,11 +967,17 @@ class PlaybackHub(
         applyVideoTrack()
     }
 
+    private fun httpFactory(stream: PlayableStream): DataSource.Factory = OkHttpDataSource.Factory(http)
+        .setUserAgent(stream.headers["User-Agent"] ?: DESKTOP_UA)
+        .setDefaultRequestProperties(stream.headers - "User-Agent")
+
     private fun buildMediaSource(stream: PlayableStream, item: VideoItem): MediaSource {
-        val httpFactory = OkHttpDataSource.Factory(http)
-            .setUserAgent(stream.headers["User-Agent"] ?: DESKTOP_UA)
-            .setDefaultRequestProperties(stream.headers - "User-Agent")
-        val dataSource = DefaultDataSource.Factory(context, httpFactory)
+        // Single files (songs, most videos, podcast episodes) go through the disk cache. Live streams,
+        // radio and adaptive manifests (expiring links inside) are always fetched fresh.
+        val cacheable = !stream.live && !item.source.live && item.source != SourceId.RADIO &&
+            stream.kind == PlayableStream.Kind.PROGRESSIVE
+        val network = httpFactory(stream).let { if (cacheable) mediaCache.factory(it, keyOf(item)) else it }
+        val dataSource = DefaultDataSource.Factory(context, network)
         val subtitles = stream.subtitles.map {
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.uri))
                 .setMimeType(MimeTypes.TEXT_VTT)

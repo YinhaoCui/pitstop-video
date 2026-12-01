@@ -12,6 +12,10 @@ Car App Library 1.7 for the car. See README.md for the architecture overview.
 
 ## Rules
 
+- Media cache: single-file (progressive) streams go through `player/MediaCache` (512 MB disk LRU), keyed
+  by item + file path (`MediaCacheKeys`, since links are re-signed on every resolve). Live, radio and
+  HLS/DASH never are. `prefetchNext` writes the next item's first MB ahead; the next *song* is also appended
+  to ExoPlayer for gapless play (`queueGapless`), and any queue / repeat edit must `dropQueued()` it.
 - `PlaybackHub` owns the only ExoPlayer. Phone and car views attach/detach their surface; the car wins
   while `HubState.carActive` is true.
 - The parked-only lock (`DrivingMonitor` → `HubState.drivingLocked`) must stay mandatory: never add a
