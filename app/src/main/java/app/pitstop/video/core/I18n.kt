@@ -506,6 +506,8 @@ class Strings(val language: AppLanguage) {
     fun followedName(name: String) = t("Following $name", "已关注 $name")
     fun unfollowedName(name: String) = t("Unfollowed $name", "已取消关注 $name")
     val creatorPage get() = t("Creator's page", "作者主页")
+    fun openIn(platform: String) = t("Open in $platform", "在 $platform 打开")
+    val cantOpenLink get() = t("No app here can open this link.", "这台设备上没有能打开这个链接的应用。")
     val liveLines get() = t("Line", "线路")
     fun liveLine(n: Int) = t("Line $n", "线路$n")
     val liveAuto get() = t("Auto", "自动")

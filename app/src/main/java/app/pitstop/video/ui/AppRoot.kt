@@ -11,6 +11,7 @@ import app.pitstop.video.core.Settings
 import app.pitstop.video.core.PlayerStyle
 import app.pitstop.video.core.S
 import app.pitstop.video.core.Creator
+import app.pitstop.video.core.SourceLinks
 import app.pitstop.video.core.LiveOption
 import app.pitstop.video.core.LiveOptions
 import app.pitstop.video.core.blockTarget
@@ -516,6 +517,11 @@ private fun playerActions(graph: AppGraph, s: HubState, queue: Boolean, queueOnB
             if (onCreator != null && cur?.authorId != null && creatorSource != null) add(PlayerAction(R.drawable.ic_person, S.creatorPage, menuOnly = true) {
                 onCreator(Creator(cur.source, cur.authorId, cur.author?.trim().orEmpty().ifEmpty { cur.title }))
             })
+            // The item's page on its platform (in the platform's app when installed, else the browser).
+            val link = cur?.let(SourceLinks::webUrl)
+            if (cur != null && link != null) add(PlayerAction(R.drawable.ic_open_in_new, S.openIn(S.sourceName(cur.source)), menuOnly = true) {
+                openLink(context, link)
+            })
             if (cur != null) add(PlayerAction(R.drawable.ic_playlist_add, S.addToPlaylist, menuOnly = true) { adding = cur })
             if (cur != null && graph.downloads.canDownload(cur)) add(PlayerAction(R.drawable.ic_download, S.download, menuOnly = true) { downloading = cur })
             if (blockTarget != null) add(PlayerAction(R.drawable.ic_close, S.blockCreator, menuOnly = true) { blocking = blockTarget })
@@ -564,6 +570,17 @@ private fun LiveOptionChip(choices: List<LiveOption>, current: String?, fallback
                 )
             }
         }
+    }
+}
+
+/** Opens [url] with whatever handles it (the platform's app, else the browser); a toast when nothing can. */
+internal fun openLink(context: android.content.Context, url: String) {
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (e: android.content.ActivityNotFoundException) {
+        android.widget.Toast.makeText(context, I18n.s.cantOpenLink, android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 

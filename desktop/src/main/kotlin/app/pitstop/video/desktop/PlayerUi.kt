@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pitstop.video.core.S
+import app.pitstop.video.core.SourceLinks
 import app.pitstop.video.core.blockTarget
 import app.pitstop.video.core.Settings
 import app.pitstop.video.core.VideoQuality
@@ -147,6 +148,9 @@ private fun NowPlayingInfo(app: AppState, s: PlayerState, expandable: Boolean, l
                 }
                 val blockTarget = app.graph.source(item.source).blockTarget(item)
                 if (large && blockTarget != null) TextButton(onClick = { app.block(blockTarget) }) { Text(S.blockCreator) }
+                if (large && SourceLinks.webUrl(item) != null) TextButton(onClick = { app.openInBrowser(item) }) {
+                    Text(S.openIn(S.sourceName(item.source)))
+                }
             }
         }
         if (expandable) IconButton(onClick = { app.watching = true }) { Icon(Icons.Default.OpenInFull, S.nowPlaying) }

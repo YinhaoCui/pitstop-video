@@ -11,6 +11,7 @@ import app.pitstop.video.core.COLLECTION_PREFIX
 import app.pitstop.video.core.Creator
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.SourceLinks
 import app.pitstop.video.core.SAVED_CREATORS_FEED
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.VideoItem
@@ -199,6 +200,18 @@ class AppState(val graph: DesktopGraph) {
     }
 
     fun creatorOf(item: VideoItem): Creator? = graph.source(item.source).followTarget(item)
+
+    /** Opens [item]'s page on its platform in the system browser ([SourceLinks]); false when it has none. */
+    fun openInBrowser(item: VideoItem): Boolean {
+        val url = SourceLinks.webUrl(item) ?: return false
+        val ok = runCatching {
+            val desktop = java.awt.Desktop.getDesktop()
+            if (!desktop.isSupported(java.awt.Desktop.Action.BROWSE)) error("no browser")
+            desktop.browse(java.net.URI(url))
+        }.isSuccess
+        if (!ok) toast(I18n.s.cantOpenLink)
+        return ok
+    }
 
     /** Blocks [creator]: their items leave feeds, searches, recommendations and the waiting queue. */
     fun block(creator: Creator) {

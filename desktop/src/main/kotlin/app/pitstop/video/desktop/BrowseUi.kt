@@ -49,6 +49,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -94,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pitstop.video.core.Category
 import app.pitstop.video.core.S
+import app.pitstop.video.core.SourceLinks
 import app.pitstop.video.core.Blocklist
 import app.pitstop.video.core.BlockMatcher
 import app.pitstop.video.core.blockTarget
@@ -540,6 +542,11 @@ fun ItemMenu(app: AppState, tab: Tab?, item: VideoItem, close: () -> Unit) {
         val isFollowed = followed.any { it.source == c.source && it.id == c.id }
         DropdownMenuItem(text = { Text(if (isFollowed) S.unfollow else S.follow) }, onClick = { close(); app.toggleFollow(c) })
     }
+    if (SourceLinks.webUrl(item) != null) DropdownMenuItem(
+        text = { Text(S.openIn(S.sourceName(item.source))) },
+        leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
+        onClick = { close(); app.openInBrowser(item) },
+    )
     source.blockTarget(item)?.let { c ->
         DropdownMenuItem(text = { Text(S.blockCreator) }, leadingIcon = { Icon(Icons.Default.Block, null) }, onClick = { close(); app.block(c) })
     }
