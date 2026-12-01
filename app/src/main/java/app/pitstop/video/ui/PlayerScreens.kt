@@ -202,7 +202,8 @@ private fun ColumnScope.LiveBelowPlayer(graph: AppGraph, live: VideoItem, liveNo
     var tab by rememberSaveable { mutableStateOf(0) }
     var settings by rememberSaveable { mutableStateOf(false) }
     if (settings) ChatSettingsDialog(onDismiss = { settings = false })
-    NowPlayingCard(graph, onFullscreen = onFullscreen)
+    // The page header already shows the room's quality / line menu and the ⋮ menu: not a second row here.
+    NowPlayingCard(graph, onFullscreen = onFullscreen, menuInHeader = true)
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
             listOf(S.liveChat, S.liveFollowingTab).forEachIndexed { i, label ->

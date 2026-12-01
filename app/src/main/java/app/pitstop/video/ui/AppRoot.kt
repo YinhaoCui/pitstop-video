@@ -750,7 +750,9 @@ fun PhonePlayer(
                 )
                 // Full screen is the player's own bottom-bar button, beside the subtitles and settings.
                 if (onFullscreen != null) {
-                    view.setFullscreenButtonClickListener { onFullscreen() }
+                    // setFullscreenButtonState also reports the new state to this listener (media3 1.8):
+                    // only a press that asks for the other state may switch, or full screen left right away.
+                    view.setFullscreenButtonClickListener { wantsFull -> if (wantsFull != isFullscreen) onFullscreen() }
                     view.setFullscreenButtonState(isFullscreen)
                 } else view.setFullscreenButtonClickListener(null)
                 // Don't let the phone screen time out mid-video.
