@@ -107,6 +107,8 @@ data class HubState(
     val loadingMore: Boolean = false,
     /** The playing live room's own qualities and lines (its platform's menu); null when it has none. */
     val liveOptions: LiveOptions? = null,
+    /** The picture's shape (width / height) once the video reports its size; the last video's until then. */
+    val videoAspect: Float? = null,
 ) {
     val current: VideoItem? get() = queue.getOrNull(index)
     /**
@@ -199,6 +201,11 @@ class PlaybackHub(
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) lastSeekAt = android.os.SystemClock.elapsedRealtime()
+            }
+
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                val aspect = VideoFit.aspect(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio) ?: return
+                _state.update { it.copy(videoAspect = aspect) }
             }
 
             override fun onTracksChanged(tracks: Tracks) {

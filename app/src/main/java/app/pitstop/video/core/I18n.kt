@@ -595,6 +595,8 @@ class Strings(val language: AppLanguage) {
     val carLayout get() = t("Car layout", "车机布局")
     val fullScreen get() = t("Full screen", "全屏")
     val exitFullScreen get() = t("Exit full screen", "退出全屏")
+    val zoomFill get() = t("Fill screen", "填满屏幕")
+    val zoomFit get() = t("Fit to screen", "适应屏幕")
     val allowLocalText get() = t("Allow access to videos stored on this device to play them offline.", "允许访问本机视频以便离线播放。")
     val allowVideoAccess get() = t("Allow video access", "允许访问视频")
     val allowVideoAccessHint get() = t("Allow video access in Pitstop Video (On this device tab)", "请在 Pitstop Video 的“本机视频”页允许访问视频")

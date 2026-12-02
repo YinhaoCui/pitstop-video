@@ -1,5 +1,8 @@
 package app.pitstop.video.ui
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.media3.ui.AspectRatioFrameLayout
+import app.pitstop.video.player.VideoFit
 import app.pitstop.video.core.I18n
 import androidx.compose.material3.LocalContentColor
 import app.pitstop.video.core.followTarget
@@ -437,7 +440,8 @@ internal fun NowPlayingCard(
         } else {
             if (s.isMusic) MusicStage(graph, Modifier.fillMaxWidth())
             else PhonePlayer(
-                graph, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large), showControls = true,
+                // The video's own shape (a tall clip gets a square box, not a strip with black sides).
+                graph, Modifier.fillMaxWidth().aspectRatio(VideoFit.inline(s.videoAspect)).clip(MaterialTheme.shapes.large), showControls = true,
                 onFullscreen = onFullscreen, queueButtons = true,
             )
         }
@@ -746,6 +750,13 @@ fun PhonePlayer(
     val lit = MaterialTheme.colorScheme.primary.toArgb()
     val shuffleLabel = S.shuffle
     val repeatLabel = when (s.repeat) { RepeatMode.OFF -> S.repeatOff; RepeatMode.ALL -> S.repeatAll; RepeatMode.ONE -> S.repeatOne }
+    // Full screen: a pinch fills the screen (edges cropped, no black bars on a tall phone) or fits it again.
+    var zoomed by rememberSaveable { mutableStateOf(false) }
+    var zoomHint by remember { mutableStateOf<String?>(null) }
+    val pinchable by rememberUpdatedState(isFullscreen && !s.drivingLocked)
+    val fillLabel = S.zoomFill
+    val fitLabel = S.zoomFit
+    LaunchedEffect(zoomHint) { if (zoomHint != null) { kotlinx.coroutines.delay(1200); zoomHint = null } }
     Box(modifier.background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -754,10 +765,29 @@ fun PhonePlayer(
                     setShowNextButton(false); setShowPreviousButton(false); setShowSubtitleButton(true)
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controlsShown = v == android.view.View.VISIBLE })
                     tag = BarButtons.addTo(this, onShuffle = graph.hub::toggleShuffle, onRepeat = graph.hub::cycleRepeat)
+                    var pinchScale = 1f
+                    var pinched = false
+                    val pinch = android.view.ScaleGestureDetector(ctx, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        override fun onScaleBegin(d: android.view.ScaleGestureDetector): Boolean { pinchScale = 1f; pinched = true; return pinchable }
+                        override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+                            pinchScale *= d.scaleFactor
+                            VideoFit.afterPinch(zoomed, pinchScale)?.let { z -> zoomed = z; zoomHint = if (z) fillLabel else fitLabel }
+                            return true
+                        }
+                    })
+                    // Two fingers belong to the pinch; the lift that ends it must not also toggle the controls.
+                    setOnTouchListener { _, e ->
+                        if (!pinchable) return@setOnTouchListener false
+                        pinch.onTouchEvent(e)
+                        val consume = pinched || e.pointerCount > 1
+                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) pinched = false
+                        consume
+                    }
                 }
             },
             update = { view ->
                 SubtitleStyling.apply(view.subtitleView, subtitleStyle)
+                view.resizeMode = if (isFullscreen && zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 view.useController = showControls && !s.drivingLocked
                 // Previous / next go to the hub's queue (a live stream playing alone has none).
                 view.setShowPreviousButton(queueButtons && !s.soloLive)
@@ -792,6 +822,13 @@ fun PhonePlayer(
                 }
                 CircularProgressIndicator(color = Color.White)
             }
+        }
+        zoomHint?.let { hint ->
+            Text(
+                hint, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.medium)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                color = Color.White, style = MaterialTheme.typography.titleSmall,
+            )
         }
         // A live room with its own menu shows that instead (in the page header; on the picture in full screen).
         val liveOptions = s.liveOptions

@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import app.pitstop.video.player.VideoFit
 import kotlinx.coroutines.flow.first
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.pm.PackageManager
@@ -76,18 +77,26 @@ open class MainActivity : ComponentActivity() {
                 ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        // Full screen moving on to a video of the other shape (a Short after a film) turns with it.
+        if (!carInstance) lifecycleScope.launch {
+            graph.hub.state.map { VideoFit.isPortrait(it.videoAspect) }.distinctUntilChanged().collect {
+                if (fullscreen.value) requestedOrientation = fullscreenOrientation(graph.hub.state.value.videoAspect)
+            }
+        }
         // Android 12+: swipe home while a video plays -> smooth automatic picture-in-picture.
         if (Build.VERSION.SDK_INT >= 31) {
             lifecycleScope.launch {
                 // Songs keep playing in the background: a picture-in-picture window would only show a cover.
-                graph.hub.state.map { it.isPlaying && !it.isMusic && !it.carActive && !it.onCarDisplay && !carInstance }.distinctUntilChanged().collect { auto ->
-                    runCatching {
-                        setPictureInPictureParams(
-                            PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-                                .setAutoEnterEnabled(auto).setSeamlessResizeEnabled(true).build()
-                        )
+                graph.hub.state.map { (it.isPlaying && !it.isMusic && !it.carActive && !it.onCarDisplay && !carInstance) to it.videoAspect }
+                    .distinctUntilChanged().collect { (auto, aspect) ->
+                        runCatching {
+                            // The window takes the video's shape (an upright clip gets an upright window).
+                            setPictureInPictureParams(
+                                PictureInPictureParams.Builder().setAspectRatio(pipRatio(aspect))
+                                    .setAutoEnterEnabled(auto).setSeamlessResizeEnabled(true).build()
+                            )
+                        }
                     }
-                }
             }
         }
     }
@@ -124,10 +133,17 @@ open class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    /** Phone full-screen: landscape + hidden system bars. */
+    private fun pipRatio(aspect: Float?): Rational = VideoFit.pip(aspect).let { (w, h) -> Rational(w, h) }
+
+    /** Full screen turns sideways for a wide picture and stays upright for a tall one (Shorts, phone clips). */
+    private fun fullscreenOrientation(aspect: Float?): Int =
+        if (VideoFit.isPortrait(aspect)) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
+    /** Phone full-screen: the video's orientation + hidden system bars. */
     private fun setFullscreen(on: Boolean) {
         fullscreen.value = on
-        requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        requestedOrientation = if (on) fullscreenOrientation(graph.hub.state.value.videoAspect) else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (on) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -142,7 +158,7 @@ open class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         val s = graph.hub.state.value
         if (Build.VERSION.SDK_INT < 31 && graph.hub.player.isPlaying && !s.isMusic && !s.carActive && !s.onCarDisplay && !carInstance) {
-            enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+            enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(pipRatio(s.videoAspect)).build())
         }
     }
 
