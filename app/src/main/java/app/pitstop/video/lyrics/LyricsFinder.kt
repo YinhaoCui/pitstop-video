@@ -9,6 +9,7 @@ import app.pitstop.video.core.getString
 import app.pitstop.video.importer.TrackMatcher
 import app.pitstop.video.importer.TrackMeta
 import app.pitstop.video.netease.NeteaseApi
+import app.pitstop.video.netease.NeteaseException
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -123,13 +124,19 @@ class LyricsFinder(private val http: OkHttpClient, private val netease: NeteaseA
         return best.item.id.toLongOrNull()?.let { neteaseLyrics(it) }
     }
 
-    /** NetEase's plain lyric endpoint: line-timed LRC plus a translation for foreign songs. */
+    /**
+     * NetEase's plain lyric endpoint: line-timed LRC plus a translation for foreign songs. An error
+     * answer (HTTP 200 with a "code" other than 200: risk control, rate limit) throws, so it isn't
+     * taken for "no lyrics".
+     */
     private suspend fun neteaseLyrics(id: Long): Lyrics? {
         val url = "https://music.163.com/api/song/lyric/v1".toHttpUrl().newBuilder()
             .addQueryParameter("id", id.toString())
             .addQueryParameter("lv", "0").addQueryParameter("tv", "0").addQueryParameter("kv", "0")
             .build()
         val json = JSONObject(http.getString(Request.Builder().url(url).header("User-Agent", DESKTOP_UA).header("Referer", "https://music.163.com/").build()))
+        val code = json.optInt("code", 200)
+        if (code != 200) throw NeteaseException(code, json.optString("message", json.optString("msg")))
         val lrc = json.optJSONObject("lrc")?.optString("lyric").orEmpty()
         val lines = LyricsParser.lrc(lrc)
         if (lines.count { it.text.isNotBlank() } < 2) return null

@@ -72,6 +72,25 @@ class LyricsFinderTest {
         assertEquals(listOf("one", "two"), lyrics!!.lines.map { it.text })
     }
 
+    /** Answers for a song nobody has lyrics for. */
+    private fun notFound(req: Request): String = when {
+        req.url.encodedPath.endsWith("/api/get") -> "404"
+        req.url.encodedPath.endsWith("/api/search") -> "[]"
+        else -> """{"code":200,"result":{"songs":[],"songCount":0}}"""
+    }
+
+    @Test fun aNeteaseErrorAnswerIsNotRememberedAsNoLyrics() = runBlocking {
+        val web = FakeWeb { req ->
+            if (req.url.encodedPath.contains("/song/lyric")) """{"code":-460,"message":"Cheating"}""" else notFound(req)
+        }
+        val finder = web.finder()
+        val neteaseSong = song.copy(source = SourceId.NETEASE, id = "123")
+        assertNull(finder.find(neteaseSong))
+        val first = web.calls
+        assertNull(finder.find(neteaseSong))
+        assertEquals("asked again", first * 2, web.calls)
+    }
+
     /** SharedPreferences in memory (android.jar's are stubs in JVM tests). */
     private class MemoryPrefs : SharedPreferences {
         val map = mutableMapOf<String, Any?>()
