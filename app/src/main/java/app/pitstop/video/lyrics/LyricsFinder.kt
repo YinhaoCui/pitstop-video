@@ -25,17 +25,17 @@ object LyricsQuery {
         """(官方|高清|完整版|正式版|无损|动态歌词|歌词版|字幕版|中字|超清|蓝光|Hi-?Res|\bMV\b|\bM/V\b|\bofficial\b|\bmusic video\b|\blyrics?\b|\bvideo\b|\baudio\b|\b4K\b|\bHD\b|\bHQ\b)""",
         RegexOption.IGNORE_CASE,
     )
-    private val BOOK = Regex("""《([^》]+)》""")
+    private val VERSION = Regex("""remaster|live|version|ver\.|edit""", RegexOption.IGNORE_CASE)
     private val DASH = Regex("""\s*[-–—|｜]\s*""")
 
     fun guess(title: String, author: String?, durationSec: Long?): TrackMeta {
         val artists = mutableListOf<String>()
         author?.takeIf { it.isNotBlank() }?.let(artists::add)
         // 《song》 is the song name in Chinese titles; what's before it is usually the singer.
-        BOOK.find(title)?.let { m ->
-            val before = clean(title.substring(0, m.range.first))
+        book(title)?.let { (open, close) ->
+            val before = clean(title.substring(0, open))
             if (before.isNotEmpty() && before.length <= 20) artists.add(0, before)
-            return TrackMeta(m.groupValues[1].trim(), artists.distinct(), durationSec = durationSec)
+            return TrackMeta(title.substring(open + 1, close).trim(), artists.distinct(), durationSec = durationSec)
         }
         var name = clean(title)
         val parts = name.split(DASH).map { it.trim() }.filter { it.isNotEmpty() }
@@ -52,9 +52,23 @@ object LyricsQuery {
         return TrackMeta(name.ifEmpty { TrackMatcher.cleanTitle(title) }, artists.distinct(), durationSec = durationSec)
     }
 
-    private fun clean(s: String) = TrackMatcher.cleanTitle(s)
-        .replace(Regex("""[【\[][^】\]]*[】\]]"""), " ")
-        .replace(Regex("""[(（][^)）]*(remaster|live|version|ver\.|edit)[^)）]*[)）]""", RegexOption.IGNORE_CASE), " ")
+    /**
+     * Where the first "《song》" is (what `《([^》]+)》` finds, without that regex's quadratic time
+     * on a run of 《): the positions of 《 and 》.
+     */
+    private fun book(title: String): Pair<Int, Int>? {
+        var open = title.indexOf('《')
+        while (open >= 0) {
+            val close = title.indexOf('》', open + 1)
+            if (close < 0) return null
+            if (close > open + 1) return open to close
+            open = title.indexOf('《', open + 1)
+        }
+        return null
+    }
+
+    private fun clean(s: String) = TrackMatcher.replaceBracketed(TrackMatcher.cleanTitle(s), "【[", "】]")
+        .let { TrackMatcher.replaceBracketed(it, "(（", ")）") { inside -> VERSION.containsMatchIn(inside) } }
         .replace(NOISE, " ")
         .replace(Regex("""\s+"""), " ")
         .trim(' ', '-', '–', '—', '|', '｜', '·')

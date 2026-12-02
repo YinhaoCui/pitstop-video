@@ -93,16 +93,51 @@ object TrackMatcher {
 
     private val VERSION_TAGS = listOf("live", "cover", "karaoke", "伴奏", "翻唱", "现场", "remix", "instrumental", "钢琴版", "dj", "piano version", "music box", "8-bit", "lullaby")
 
+    private const val OPENERS = "([【《「（"
+    private const val CLOSERS = ")]】》」）"
+    private val EXTRAS = Regex("""official|mv|lyric|audio|video|hd|4k|官方|歌词|高清|完整版""", RegexOption.IGNORE_CASE)
+    // Possessive, and only from the start of a whitespace run: linear even on a title of spaces.
+    private val REMASTER = Regex("""(?<!\s)\s++-\s++(\d{4}\s++)?remaster(ed)?.*$""", RegexOption.IGNORE_CASE)
+    private val FEAT = Regex("""(?<!\s)\s*+[(\[（]?\s*+(feat\.?|ft\.?)\s+[^)\]）]*[)\]）]?""", RegexOption.IGNORE_CASE)
+
     /** Drops "(Official Video)", "【MV】", "- Remastered 2011", "feat. X" ... so titles compare on the song name. */
-    fun cleanTitle(title: String): String = title
-        .replace(Regex("""[(\[【《「（][^)\]】》」）]*(official|mv|lyric|audio|video|hd|4k|官方|歌词|高清|完整版)[^)\]】》」）]*[)\]】》」）]""", RegexOption.IGNORE_CASE), " ")
-        .replace(Regex("""\s+-\s+(\d{4}\s+)?remaster(ed)?.*$""", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("""\s*[(\[（]?\s*(feat\.?|ft\.?)\s+[^)\]）]*[)\]）]?""", RegexOption.IGNORE_CASE), " ")
-        .trim()
+    fun cleanTitle(title: String): String =
+        replaceBracketed(title, OPENERS, CLOSERS) { EXTRAS.containsMatchIn(it) }
+            .replace(REMASTER, "")
+            .replace(FEAT, " ")
+            .trim()
 
     /** [cleanTitle] without any bracketed part: the bare song name. */
     fun coreTitle(title: String): String =
-        cleanTitle(title).replace(Regex("""[(\[【《「（][^)\]】》」）]*[)\]】》」）]"""), " ").trim().ifEmpty { cleanTitle(title) }
+        replaceBracketed(cleanTitle(title), OPENERS, CLOSERS).trim().ifEmpty { cleanTitle(title) }
+
+    /**
+     * Replaces with " " each bracketed part whose inside passes [drop]: what the regex
+     * `[openers][^closers]*[closers]` (with [drop] on the inside) replaces, in one linear pass; the
+     * regex takes quadratic time on a long run of openers ("((((...").
+     */
+    fun replaceBracketed(s: String, openers: String, closers: String, drop: (CharSequence) -> Boolean = { true }): String {
+        val out = StringBuilder(s.length)
+        var copied = 0
+        var from = 0
+        while (from < s.length) {
+            // The regex's matches end at the next closer and start at the first opener before it
+            // (a later opener's inside is a part of that one's, so it can't pass where that one failed).
+            var open = -1
+            var close = from
+            while (close < s.length && s[close] !in closers) {
+                if (open < 0 && s[close] in openers) open = close
+                close++
+            }
+            if (close == s.length) break
+            if (open >= 0 && drop(s.subSequence(open + 1, close))) {
+                out.append(s, copied, open).append(' ')
+                copied = close + 1
+            }
+            from = close + 1
+        }
+        return out.append(s, copied, s.length).toString()
+    }
 
     /** Lower case, accents and full-width forms folded, punctuation and spaces removed. */
     fun normalize(s: String): String =

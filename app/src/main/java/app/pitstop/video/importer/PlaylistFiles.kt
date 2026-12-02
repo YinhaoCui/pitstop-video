@@ -12,6 +12,8 @@ import org.json.JSONObject
 object PlaylistFiles {
     const val FORMAT = "pitstop-playlists"
     const val VERSION = 1
+    /** Longest title / artist / album kept from a pasted or imported line (no song name is longer). */
+    const val MAX_FIELD = 500
 
     /** Pitstop file: `{"format":"pitstop-playlists","version":1,"playlists":[...]}`. */
     fun toPitstop(playlists: List<Playlist>): String =
@@ -47,7 +49,7 @@ object PlaylistFiles {
      * the matcher, since it searches both words); blank lines and numbering ("1. ", "01 ") are skipped.
      */
     fun parseText(text: String): List<TrackMeta> = text.lines()
-        .map { it.trim().replace(Regex("""^\d{1,4}[.)、:\s]\s*"""), "") }
+        .map { it.trim().take(MAX_FIELD).replace(Regex("""^\d{1,4}[.)、:\s]\s*"""), "") }
         .filter { it.isNotBlank() && !it.startsWith("#") }
         .map { line ->
             val parts = line.split(Regex("""\s+[-–—]\s+"""), limit = 2)
@@ -73,11 +75,12 @@ object PlaylistFiles {
         val dur = if (hasHeader && durMs == null) col("duration", "length", "时长") else null
         val isrc = if (hasHeader) col("isrc") else null
         return rows.drop(if (hasHeader) 1 else 0).mapNotNull { r ->
-            val name = r.getOrNull(t)?.trim().orEmpty().ifEmpty { return@mapNotNull null }
+            fun cell(i: Int) = r.getOrNull(i)?.take(MAX_FIELD)
+            val name = cell(t)?.trim().orEmpty().ifEmpty { return@mapNotNull null }
             TrackMeta(
                 title = name,
-                artists = artist?.let { r.getOrNull(it) }?.let(::splitArtists).orEmpty(),
-                album = album?.let { r.getOrNull(it)?.trim() }?.ifEmpty { null },
+                artists = artist?.let(::cell)?.let(::splitArtists).orEmpty(),
+                album = album?.let { cell(it)?.trim() }?.ifEmpty { null },
                 durationSec = durMs?.let { r.getOrNull(it)?.trim()?.toLongOrNull()?.div(1000) }
                     ?: dur?.let { r.getOrNull(it)?.trim()?.let(::parseDuration) },
                 isrc = isrc?.let { r.getOrNull(it)?.trim() }?.ifEmpty { null },
