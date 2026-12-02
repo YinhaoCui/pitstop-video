@@ -177,13 +177,21 @@ object DouyuStt {
 
     fun heartbeat() = packet("type@=mrkl/")
 
-    /** Splits [buffer] into packet bodies; returns them and the unfinished bytes left over. */
+    /** Douyu's packets are a few KB; a length beyond this is garbage, not a packet to wait for. */
+    const val MAX_PACKET = 1 shl 20
+
+    /**
+     * Splits [buffer] into packet bodies; returns them and the unfinished bytes left over. A length
+     * that can't be right (under 8, or over [MAX_PACKET]) throws [ChatProtocolException]: nothing
+     * after it could be read, so the connection is made again.
+     */
     fun split(buffer: ByteArray): Pair<List<String>, ByteArray> {
         val bodies = mutableListOf<String>()
         var i = 0
         while (buffer.size - i >= 12) {
             val len = ByteBuffer.wrap(buffer, i, 4).order(ByteOrder.LITTLE_ENDIAN).int
-            if (len < 8 || buffer.size - i < len + 4) break
+            if (len < 8 || len > MAX_PACKET) throw ChatProtocolException("bad Douyu packet length $len")
+            if (buffer.size - i < len + 4) break
             bodies += String(buffer, i + 12, len - 8).trimEnd('\u0000')
             i += len + 4
         }

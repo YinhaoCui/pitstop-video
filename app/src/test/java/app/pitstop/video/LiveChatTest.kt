@@ -89,4 +89,16 @@ class LiveChatTest {
         // A packet cut off at the end of the frame is still just left out.
         assertEquals(emptyList<ChatMessage>(), BiliChatCodec.decode(biliPacket(0, 5, "{}".toByteArray()).copyOf(17)))
     }
+
+    @Test fun douyuCorruptLengthIsAProtocolErrorNotAStall() {
+        fun header(len: Int) = ByteBuffer.allocate(12).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(len).putInt(len).putShort(690).put(0).put(0).array()
+        val good = DouyuStt.packet("type@=chatmsg/nn@=a/txt@=hi/")
+        for (len in listOf(0, 4, Int.MAX_VALUE, DouyuStt.MAX_PACKET + 1)) {
+            try { DouyuStt.split(good + header(len) + good); throw AssertionError("expected a protocol error for $len") } catch (_: ChatProtocolException) {}
+        }
+        // A packet still arriving is kept for the next frame.
+        val (bodies, rest) = DouyuStt.split(good + good.copyOf(20))
+        assertEquals(1, bodies.size)
+        assertEquals(20, rest.size)
+    }
 }
