@@ -2,6 +2,7 @@ package app.pitstop.video.live
 
 import app.pitstop.video.bilibili.BiliApi
 import app.pitstop.video.core.BiliChatCodec
+import app.pitstop.video.core.ChatBackoff
 import app.pitstop.video.core.ChatMessage
 import app.pitstop.video.core.ChatProtocolException
 import app.pitstop.video.core.DESKTOP_UA
@@ -47,14 +48,16 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
     fun supports(item: VideoItem) = item.source in setOf(SourceId.BILI_LIVE, SourceId.TWITCH, SourceId.DOUYU)
 
     fun events(item: VideoItem): Flow<ChatEvent> = flow {
-        var pause = 2_000L
+        val backoff = ChatBackoff()
         var attempt = 0
         while (true) {
             emit(ChatEvent.Connecting)
-            var gotAny = false
+            var openedAt = 0L
+            var gotMessage = false
             try {
                 connect(item, attempt++).collect { e ->
-                    if (e is ChatEvent.Connected) gotAny = true
+                    if (e is ChatEvent.Connected) openedAt = System.nanoTime()
+                    if (e is ChatEvent.Message) gotMessage = true
                     emit(e)
                 }
             } catch (e: CancellationException) {
@@ -62,9 +65,9 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
             } catch (_: Exception) {
             }
             emit(ChatEvent.Retrying)
-            if (gotAny) pause = 2_000L
-            delay(pause)
-            pause = (pause * 2).coerceAtMost(60_000L)
+            // An open socket alone proves nothing (Bilibili opens it before checking the token).
+            val openMs = if (openedAt == 0L) 0L else (System.nanoTime() - openedAt) / 1_000_000
+            delay(backoff.next(ChatBackoff.proved(gotMessage, openMs)))
         }
     }
 

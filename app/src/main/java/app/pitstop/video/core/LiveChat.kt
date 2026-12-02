@@ -41,6 +41,28 @@ object ChatFilter {
 class ChatProtocolException(message: String) : java.io.IOException(message)
 
 /**
+ * The pause before reconnecting to a chat server: 2 s, doubling up to a minute. It starts over only
+ * after a connection that proved itself ([proved]); a server that accepts the socket and then drops
+ * it (rejected token, risk control, rate limit) keeps backing off.
+ */
+class ChatBackoff(private val first: Long = 2_000L, private val max: Long = 60_000L) {
+    private var pause = first
+
+    /** The pause before the next try, after a connection that [proved] itself or not. */
+    fun next(proved: Boolean): Long {
+        if (proved) pause = first
+        return pause.also { pause = (pause * 2).coerceAtMost(max) }
+    }
+
+    companion object {
+        const val PROVEN_MS = 30_000L
+
+        /** A connection worked if a chat message came through or it stayed open [PROVEN_MS] (a quiet room). */
+        fun proved(gotMessage: Boolean, openMs: Long) = gotMessage || openMs >= PROVEN_MS
+    }
+}
+
+/**
  * Bilibili live danmaku: binary packets (16-byte big-endian header: length, header length,
  * protocol version, operation, sequence) carrying JSON; version 2 bodies are zlib batches of packets.
  */

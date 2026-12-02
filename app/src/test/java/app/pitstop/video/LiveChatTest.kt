@@ -1,6 +1,7 @@
 package app.pitstop.video
 
 import app.pitstop.video.core.BiliChatCodec
+import app.pitstop.video.core.ChatBackoff
 import app.pitstop.video.core.ChatMessage
 import app.pitstop.video.core.ChatProtocolException
 import app.pitstop.video.core.DouyuStt
@@ -100,5 +101,15 @@ class LiveChatTest {
         val (bodies, rest) = DouyuStt.split(good + good.copyOf(20))
         assertEquals(1, bodies.size)
         assertEquals(20, rest.size)
+    }
+
+    @Test fun chatBackoffOnlyStartsOverAfterAConnectionThatWorked() {
+        val b = ChatBackoff()
+        // Accepted then dropped at once, again and again: keeps growing up to a minute.
+        val dropped = (1..8).map { b.next(ChatBackoff.proved(gotMessage = false, openMs = 1_500)) }
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 60_000L, 60_000L, 60_000L), dropped)
+        assertEquals(2_000L, b.next(ChatBackoff.proved(gotMessage = true, openMs = 0)))
+        assertEquals(4_000L, b.next(false))
+        assertEquals(2_000L, b.next(ChatBackoff.proved(gotMessage = false, openMs = ChatBackoff.PROVEN_MS)))
     }
 }
