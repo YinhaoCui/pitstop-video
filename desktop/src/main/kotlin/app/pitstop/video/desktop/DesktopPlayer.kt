@@ -424,12 +424,25 @@ class DesktopPlayer(private val graph: DesktopGraph) {
      */
     private fun onRefused(host: String) {
         val s = _state.value
-        if (!RefusedHosts.mark(host) || s.index < 0) return
+        val cur = s.current ?: return
+        val key = "${cur.source}:${cur.id}:${cur.part}"
+        if (key != refusalKey) { refusalKey = key; refusalRetries = 0 }
+        // Only sources with several mirrors per file, only a link fetched minutes ago (an old one may just
+        // have expired), and at most three moves per item.
+        if (cur.source !in FAILOVER_SOURCES || System.currentTimeMillis() - resolvedAt > 10 * 60_000 ||
+            refusalRetries >= 3 || !RefusedHosts.mark(host)
+        ) return
+        refusalRetries++
         System.err.println("Pitstop: $host refused ${s.current?.source} ${s.current?.id}; trying another server")
         refusedReloadAt = System.currentTimeMillis()
         prefetched = null
         load(s.index, resumeAtMs = if (s.live) 0 else s.positionMs)
     }
+
+    private var refusalKey: String? = null
+    private var refusalRetries = 0
+    /** When the playing item's link was fetched. */
+    private var resolvedAt = 0L
 
     private fun reloadingAfterRefusal() = System.currentTimeMillis() - refusedReloadAt < 3_000
 
@@ -508,7 +521,8 @@ class DesktopPlayer(private val graph: DesktopGraph) {
                 StreamPolicy.quality = Settings.quality(false)
                 // A live room: the quality / line last picked on this platform's menu.
                 val picked = if (item.source.live) liveChoice[item.source] else null
-                StreamPolicy.liveQuality = picked?.first
+                // The data saver's audio only beats a quality picked in the room's menu.
+                StreamPolicy.liveQuality = picked?.first?.takeIf { !StreamPolicy.audioOnly }
                 StreamPolicy.liveLine = picked?.second
                 val stream = try {
                     ready ?: withContext(Dispatchers.IO) { graph.source(item.source).resolve(item) }
@@ -552,6 +566,7 @@ class DesktopPlayer(private val graph: DesktopGraph) {
             if (resumeAtMs > 0 && !stream.live) add(":start-time=${resumeAtMs / 1000.0}")
         }
         started = false
+        resolvedAt = System.currentTimeMillis()
         _state.value = _state.value.copy(live = stream.live, audioOnly = audioOnly)
         mp.media().play(url(stream.videoUri), *options.toTypedArray())
         mp.audio().setVolume(_state.value.volume)
@@ -570,6 +585,8 @@ class DesktopPlayer(private val graph: DesktopGraph) {
     }
 
     private companion object {
+        /** Sources whose items list several mirrors per file, so a refusing one can be left ([RefusedHosts]). */
+        val FAILOVER_SOURCES = setOf(SourceId.BILIBILI, SourceId.BILI_MUSIC, SourceId.BILI_LIVE)
         /** Recommendations added to a related queue at a time. */
         const val RELATED_COUNT = 10
         /** Items asked for recommendations, at most, before a load gives up (none had anything new). */

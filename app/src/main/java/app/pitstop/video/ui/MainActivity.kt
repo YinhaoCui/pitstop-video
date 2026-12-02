@@ -45,23 +45,31 @@ open class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val fullscreen = mutableStateOf(false)
 
+    /**
+     * Everything sized in dp / sp scales with the screen ([UiScale]): same proportions on every phone.
+     * Done through the configuration's density, so dialogs, menus and the player's own (View) controls
+     * scale too, not only the Compose pages.
+     */
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase)
+        val config = newBase.resources.configuration
+        val k = UiScale.factor(config.smallestScreenWidthDp)
+        if (k != 1f) applyOverrideConfiguration(
+            android.content.res.Configuration().apply {
+                // Only the density: sizes in dp follow from it, and rotating (handled here, not by
+                // recreating the activity) keeps updating the screen's width and height.
+                densityDpi = (newBase.resources.displayMetrics.densityDpi * k).toInt()
+            }
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val language by I18n.language.collectAsState()
-            // Everything sized in dp / sp scales with the screen ([UiScale]): same proportions on every phone.
-            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
-            val shortSide = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp
-            val scaled = androidx.compose.runtime.remember(baseDensity, shortSide) {
-                val k = UiScale.factor(shortSide)
-                androidx.compose.ui.unit.Density(baseDensity.density * k, baseDensity.fontScale)
-            }
-            CompositionLocalProvider(
-                LocalStrings provides Strings(language), LocalCarInstance provides carInstance,
-                androidx.compose.ui.platform.LocalDensity provides scaled,
-            ) {
+            CompositionLocalProvider(LocalStrings provides Strings(language), LocalCarInstance provides carInstance) {
             PitstopTheme {
                 androidx.compose.foundation.layout.Box {
                     AppRoot(

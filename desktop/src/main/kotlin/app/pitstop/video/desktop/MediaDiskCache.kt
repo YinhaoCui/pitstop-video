@@ -33,11 +33,16 @@ class MediaDiskCache(private val dir: File, private val maxBytes: Long) {
         Meta(lines[0].toLong(), lines.getOrNull(1)?.ifEmpty { null })
     }.getOrNull()
 
-    fun setMeta(key: String, meta: Meta) {
+    /** False when the stored start belongs to a file of another size and can't be removed (in use): don't cache then. */
+    fun setMeta(key: String, meta: Meta): Boolean {
         val old = meta(key)
         // A different size means a different file under the same key: start over.
-        if (old != null && old.total != meta.total) data(key).delete()
+        if (old != null && old.total != meta.total) {
+            val f = data(key)
+            if (f.exists() && !f.delete()) return false
+        }
         metaFile(key).writeText("${meta.total}\n${meta.contentType.orEmpty()}")
+        return true
     }
 
     /** Bytes stored from the start of the file. */

@@ -754,8 +754,6 @@ fun PhonePlayer(
     var zoomed by rememberSaveable { mutableStateOf(false) }
     var zoomHint by remember { mutableStateOf<String?>(null) }
     val pinchable by rememberUpdatedState(isFullscreen && !s.drivingLocked)
-    val fillLabel = S.zoomFill
-    val fitLabel = S.zoomFit
     LaunchedEffect(zoomHint) { if (zoomHint != null) { kotlinx.coroutines.delay(1200); zoomHint = null } }
     Box(modifier.background(Color.Black)) {
         AndroidView(
@@ -771,7 +769,7 @@ fun PhonePlayer(
                         override fun onScaleBegin(d: android.view.ScaleGestureDetector): Boolean { pinchScale = 1f; pinched = true; return pinchable }
                         override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                             pinchScale *= d.scaleFactor
-                            VideoFit.afterPinch(zoomed, pinchScale)?.let { z -> zoomed = z; zoomHint = if (z) fillLabel else fitLabel }
+                            VideoFit.afterPinch(zoomed, pinchScale)?.let { z -> zoomed = z; zoomHint = if (z) I18n.s.zoomFill else I18n.s.zoomFit }
                             return true
                         }
                     })
@@ -779,6 +777,8 @@ fun PhonePlayer(
                     setOnTouchListener { _, e ->
                         if (!pinchable) return@setOnTouchListener false
                         pinch.onTouchEvent(e)
+                        // A second finger makes it a pinch, even one too small to change the zoom.
+                        if (e.actionMasked == android.view.MotionEvent.ACTION_POINTER_DOWN) pinched = true
                         val consume = pinched || e.pointerCount > 1
                         if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) pinched = false
                         consume

@@ -12,7 +12,9 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -30,6 +32,16 @@ class MediaCache(context: Context) {
         StandaloneDatabaseProvider(context),
     )
 
+    /**
+     * Reads [upstream] through the cache, except the links in [uncached] (side-loaded subtitles: their
+     * links differ only in the query, which the cache key leaves out, so every language would share one file).
+     */
+    fun factory(upstream: DataSource.Factory, itemKey: String, uncached: Set<String>): DataSource.Factory {
+        val cached = factory(upstream, itemKey)
+        if (uncached.isEmpty()) return cached
+        return DataSource.Factory { BypassDataSource(cached.createDataSource(), upstream.createDataSource(), uncached) }
+    }
+
     /** Reads [upstream] through the cache, with keys that survive link refreshes ([MediaCacheKeys]). */
     fun factory(upstream: DataSource.Factory, itemKey: String): CacheDataSource.Factory =
         CacheDataSource.Factory()
@@ -46,11 +58,14 @@ class MediaCache(context: Context) {
     suspend fun precache(factory: CacheDataSource.Factory, url: String, bytes: Long?) = withContext(Dispatchers.IO) {
         val spec = DataSpec.Builder().setUri(url).setLength(bytes ?: C.LENGTH_UNSET.toLong()).build()
         val writer = CacheWriter(factory.createDataSource(), spec, null, null)
-        val handle = coroutineContext[Job]?.invokeOnCompletion { writer.cancel() }
-        try {
-            writer.cache()
-        } finally {
-            handle?.dispose()
+        coroutineScope {
+            // writer.cache() blocks this thread; a sibling waits for cancellation and stops the download.
+            val stopper = launch { try { awaitCancellation() } finally { writer.cancel() } }
+            try {
+                writer.cache()
+            } finally {
+                stopper.cancel()
+            }
         }
     }
 
@@ -61,5 +76,33 @@ class MediaCache(context: Context) {
         /** Start of the next video's picture (a few seconds at 1080p) and of its sound. */
         const val VIDEO_HEAD_BYTES = 3L * 1024 * 1024
         const val VIDEO_AUDIO_HEAD_BYTES = 512L * 1024
+    }
+}
+
+/** Opens each link through [cached], or through [direct] when it is one of [bypass]. */
+@OptIn(UnstableApi::class)
+private class BypassDataSource(
+    private val cached: DataSource,
+    private val direct: DataSource,
+    private val bypass: Set<String>,
+) : DataSource {
+    private var current: DataSource? = null
+
+    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+        cached.addTransferListener(transferListener)
+        direct.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val source = if (dataSpec.uri.toString() in bypass) direct else cached
+        current = source
+        return source.open(dataSpec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = current!!.read(buffer, offset, length)
+    override fun getUri(): android.net.Uri? = current?.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = current?.responseHeaders ?: emptyMap()
+    override fun close() {
+        try { current?.close() } finally { current = null }
     }
 }

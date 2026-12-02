@@ -171,9 +171,10 @@ internal fun PagedVideoList(
             Button(onClick = { reload++ }) { Text(S.retry) }
         }
         is LoadState.Loaded -> {
-          // Blocked creators never show (playlists the user made aren't paged lists: they keep theirs).
+          // Blocked creators never show in discovery lists; the user's own collections (favourites, liked,
+          // playlists: [playlist]) keep everything they saved.
           val blocked by Blocklist.creators.collectAsStateWithLifecycle()
-          val visible = remember(l.items, blocked) { source.withoutBlocked(l.items) }
+          val visible = remember(l.items, blocked, playlist) { if (playlist) l.items else source.withoutBlocked(l.items) }
           val shown = remember(visible, view) { view.apply(visible, source::isFolder) }
           // Long-press any video / song to select several (folders open their own menu instead).
           val selection = rememberItemSelection(loadKey, view)

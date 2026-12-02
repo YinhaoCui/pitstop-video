@@ -143,7 +143,7 @@ class StreamProxy(
         }
         if (resp.code == 200 && asked != null && MediaDiskCache.requestRange(asked)?.first != 0L) return null
         if (total == null || total <= 0) return null
-        cache.setMeta(key, MediaDiskCache.Meta(total, resp.header("Content-Type")))
+        if (!cache.setMeta(key, MediaDiskCache.Meta(total, resp.header("Content-Type")))) return null
         return cache.writer(key, first)
     }
 

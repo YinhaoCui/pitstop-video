@@ -1,5 +1,6 @@
 package app.pitstop.video.bilibili
 
+import app.pitstop.video.core.RefusedHosts
 import app.pitstop.video.core.Category
 import app.pitstop.video.core.Creator
 import app.pitstop.video.core.FollowedRoom
@@ -178,7 +179,10 @@ class BiliLiveSource(private val http: OkHttpClient, private val cookies: BiliCo
         // A line picked in the menu: that server of the best stream, without checking it first.
         val main = choices.first()
         val line = StreamPolicy.liveLine
-        val (choice, url) = main.urls.firstOrNull { line != null && BiliLiveParse.lineKey(it) == line }?.let { main to it }
+        val (choice, url) = main.urls.firstOrNull {
+            line != null && BiliLiveParse.lineKey(it) == line &&
+                !RefusedHosts.isRefused(it.substringAfter("://").substringBefore('/').substringBefore(':'))
+        }?.let { main to it }
             ?: firstAnswering(choices) ?: throw UserFacingException(I18n.s.liveUnavailable)
         return PlayableStream(
             videoUri = url,

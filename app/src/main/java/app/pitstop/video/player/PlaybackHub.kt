@@ -272,11 +272,15 @@ class PlaybackHub(
                     android.util.Log.w("PlaybackHub", "HTTP $status for ${cur.source}:${cur.id} from ${uri.host}${uri.path}")
                     when (httpFailure(status)) {
                         HttpFailure.REFRESH -> {
-                            // A mirror that refuses gets avoided next time; a server not refused before
-                            // earns another resolve, so a video tries each of its mirrors once.
-                            val newRefusal = uri.host?.let { RefusedHosts.mark(it) } == true
-                            // Tokens (Google Drive) and signed links expire: fetch a fresh one once, quietly.
                             val now = android.os.SystemClock.elapsedRealtime()
+                            // A Bilibili mirror refusing a link fetched minutes ago is avoided from now on
+                            // (an old link may just have expired: that says nothing about the server), and
+                            // the item tries another mirror, up to MAX_REFUSAL_RETRIES times.
+                            if (refreshedFor != key) refusalRetries = 0
+                            val newRefusal = cur.source in FAILOVER_SOURCES && now - resolvedAt < 10 * 60_000 &&
+                                refusalRetries < MAX_REFUSAL_RETRIES && uri.host?.let { RefusedHosts.mark(it) } == true
+                            if (newRefusal) refusalRetries++
+                            // Tokens (Google Drive) and signed links expire: fetch a fresh one once, quietly.
                             if (refreshedFor != key || now - refreshedAt > 10 * 60_000 || newRefusal) {
                                 refreshedFor = key
                                 refreshedAt = now
@@ -591,11 +595,16 @@ class PlaybackHub(
     /** The item whose link was last fetched again after an HTTP 401 / 403 / 410, and when. */
     private var refreshedFor: String? = null
     private var refreshedAt = 0L
+    /** When the playing item's link was fetched, and how often it moved to another mirror after a refusal. */
+    private var resolvedAt = 0L
+    private var refusalRetries = 0
 
     private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false) {
         resolveJob?.cancel()
         // The player reads this item itself now; a half-written head would only be fetched twice.
         precacheJob?.cancel()
+        // A lookup for the old "next" would finish after the jump and block the real next one.
+        prefetchJob?.cancel()
         dropQueued()
         if (!keepError) {
             reconnectJob?.cancel()
@@ -641,13 +650,18 @@ class PlaybackHub(
                 StreamPolicy.safe = safeNext
                 val useSafe = safeNext
                 safeNext = false
-                val ready = prefetched?.takeIf { (k, at, _) ->
+                val readyEntry = prefetched?.takeIf { (k, at, _) ->
                     !useSafe && k == prefetchKey(item) && android.os.SystemClock.elapsedRealtime() - at < 20 * 60_000
-                }?.third
+                }
+                val ready = readyEntry?.third
                 prefetched = null
                 // A live room: the quality / line last picked on this platform's menu.
                 val picked = if (item.source.live) liveChoice[item.source] else null
-                StreamPolicy.liveQuality = picked?.quality
+                // A picked quality only holds on the kind of network it was picked on, not with the
+                // data saver's audio only, and not once stalls lowered the quality cap.
+                StreamPolicy.liveQuality = picked?.takeIf {
+                    !StreamPolicy.audioOnly && it.metered == metered.value && StreamPolicy.capHeight >= QualityLadder.steps.first()
+                }?.quality
                 StreamPolicy.liveLine = picked?.line
                 val stream = try {
                     ready ?: withContext(Dispatchers.IO) { source.resolve(item) }
@@ -656,6 +670,7 @@ class PlaybackHub(
                     StreamPolicy.liveQuality = null
                     StreamPolicy.liveLine = null
                 }
+                resolvedAt = readyEntry?.second ?: android.os.SystemClock.elapsedRealtime()
                 resolvedQuality = if (item.source.music || item.source == SourceId.LOCAL) null else StreamPolicy.quality
                 loadControl.fastStart = item.source.music || stream.audioOnly
                 _state.update { it.copy(noPicture = stream.audioOnly, liveOptions = stream.liveOptions?.takeIf { o -> o.hasChoice }) }
@@ -694,11 +709,11 @@ class PlaybackHub(
     private fun keyOf(item: VideoItem) = "${item.source}:${item.id}:${item.part}"
 
     /** A quality and line picked in a live room's menu; kept per platform, like its own app does. */
-    private data class LiveChoice(val quality: String? = null, val line: String? = null)
+    private data class LiveChoice(val quality: String? = null, val line: String? = null, val metered: Boolean = false)
     private val liveChoice = HashMap<SourceId, LiveChoice>()
 
     /** Plays the live room at the quality [key] from its menu ([HubState.liveOptions]). */
-    fun setLiveQuality(key: String) = pickLive { it.copy(quality = key) }
+    fun setLiveQuality(key: String) = pickLive { it.copy(quality = key, metered = metered.value) }
 
     /** Plays the live room from the line (CDN server) [key] from its menu. */
     fun setLiveLine(key: String) = pickLive { it.copy(line = key) }
@@ -1117,7 +1132,9 @@ class PlaybackHub(
         // radio and adaptive manifests (expiring links inside) are always fetched fresh.
         val cacheable = !stream.live && !item.source.live && item.source != SourceId.RADIO &&
             stream.kind == PlayableStream.Kind.PROGRESSIVE
-        val network = httpFactory(stream).let { if (cacheable) mediaCache.factory(it, keyOf(item)) else it }
+        // Subtitles never come from the cache (their links differ only in the query: see MediaCache.factory).
+        val subtitleLinks = stream.subtitles.map { it.uri }.toSet()
+        val network = httpFactory(stream).let { if (cacheable) mediaCache.factory(it, keyOf(item), subtitleLinks) else it }
         val dataSource = DefaultDataSource.Factory(context, network)
         val subtitles = stream.subtitles.map {
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.uri))
@@ -1155,6 +1172,9 @@ class PlaybackHub(
     }
 
     private companion object {
+        /** Sources whose items list several mirrors per file, so a refusing one can be left ([RefusedHosts]). */
+        val FAILOVER_SOURCES = setOf(SourceId.BILIBILI, SourceId.BILI_MUSIC, SourceId.BILI_LIVE)
+        const val MAX_REFUSAL_RETRIES = 3
         /** Recommendations added to a related queue at a time. */
         const val RELATED_COUNT = 10
         /** Items asked for recommendations, at most, before a load gives up (none had anything new). */
