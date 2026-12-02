@@ -3,6 +3,7 @@ package app.pitstop.video.live
 import app.pitstop.video.bilibili.BiliApi
 import app.pitstop.video.core.BiliChatCodec
 import app.pitstop.video.core.ChatMessage
+import app.pitstop.video.core.ChatProtocolException
 import app.pitstop.video.core.DESKTOP_UA
 import app.pitstop.video.core.DouyuStt
 import app.pitstop.video.core.SourceId
@@ -123,11 +124,14 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
                     while (isActive) { delay(heartbeatMs); runCatching { heartbeat(webSocket) } }
                 }
             }
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                runCatching { onText(webSocket, text) }.getOrNull()?.forEach { trySendBlocking(ChatEvent.Message(it)) }
-            }
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                runCatching { onBinary(webSocket, bytes.toByteArray()) }.getOrNull()?.forEach { trySendBlocking(ChatEvent.Message(it)) }
+            override fun onMessage(webSocket: WebSocket, text: String) = deliver(webSocket) { onText(webSocket, text) }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = deliver(webSocket) { onBinary(webSocket, bytes.toByteArray()) }
+            /** A message that can't be read is skipped; a broken stream ([ChatProtocolException]) reconnects. */
+            private fun deliver(webSocket: WebSocket, read: () -> List<ChatMessage>) {
+                val messages = try { read() } catch (e: ChatProtocolException) {
+                    webSocket.cancel(); close(e); return
+                } catch (_: Exception) { return }
+                messages.forEach { trySendBlocking(ChatEvent.Message(it)) }
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { close() }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }

@@ -37,6 +37,9 @@ object ChatFilter {
     fun prepare(words: Collection<String>): List<String> = words.map(::normalize).filter { it.isNotEmpty() }.distinct()
 }
 
+/** The chat server sent bytes that can't be a packet: the connection is dropped and made again. */
+class ChatProtocolException(message: String) : java.io.IOException(message)
+
 /**
  * Bilibili live danmaku: binary packets (16-byte big-endian header: length, header length,
  * protocol version, operation, sequence) carrying JSON; version 2 bodies are zlib batches of packets.
@@ -61,7 +64,11 @@ object BiliChatCodec {
 
     fun heartbeat(): ByteArray = packet(OP_HEARTBEAT, "[object Object]")
 
-    /** Chat lines in one WebSocket frame (several packets, possibly a zlib batch of more). */
+    /**
+     * Chat lines in one WebSocket frame (several packets, possibly a zlib batch of more). A header
+     * shorter than 16 bytes can't be skipped safely (a length of 0 would loop forever): it throws
+     * [ChatProtocolException].
+     */
     fun decode(frame: ByteArray): List<ChatMessage> {
         val out = mutableListOf<ChatMessage>()
         val buf = ByteBuffer.wrap(frame).order(ByteOrder.BIG_ENDIAN)
@@ -72,7 +79,8 @@ object BiliChatCodec {
             val ver = buf.getShort().toInt()
             val op = buf.getInt()
             buf.getInt()
-            if (len < headerLen || start + len > frame.size) break
+            if (len < 16 || headerLen < 16 || len < headerLen) throw ChatProtocolException("bad danmaku header: length $len, header $headerLen")
+            if (start + len > frame.size) break
             val body = frame.copyOfRange(start + headerLen, start + len)
             if (op == OP_MESSAGE) {
                 if (ver == 2) out += decode(inflate(body))

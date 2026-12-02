@@ -2,6 +2,7 @@ package app.pitstop.video
 
 import app.pitstop.video.core.BiliChatCodec
 import app.pitstop.video.core.ChatMessage
+import app.pitstop.video.core.ChatProtocolException
 import app.pitstop.video.core.DouyuStt
 import app.pitstop.video.core.TwitchIrc
 import org.junit.Assert.assertEquals
@@ -77,5 +78,15 @@ class LiveChatTest {
         assertEquals(7, rest.size)
         assertEquals(ChatMessage("若若", "a/b@c"), DouyuStt.message(bodies[0]))
         assertNull(DouyuStt.message(bodies[1]))
+    }
+
+    @Test(timeout = 5_000) fun biliZeroLengthHeaderIsAProtocolErrorNotAnEndlessLoop() {
+        val zero = ByteArray(16)
+        val bad = listOf(zero, ByteBuffer.allocate(16).putInt(8).putShort(8).putShort(0).putInt(5).putInt(0).array())
+        for (frame in bad) {
+            try { BiliChatCodec.decode(frame); throw AssertionError("expected a protocol error") } catch (_: ChatProtocolException) {}
+        }
+        // A packet cut off at the end of the frame is still just left out.
+        assertEquals(emptyList<ChatMessage>(), BiliChatCodec.decode(biliPacket(0, 5, "{}".toByteArray()).copyOf(17)))
     }
 }
