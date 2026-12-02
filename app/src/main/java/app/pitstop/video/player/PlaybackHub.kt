@@ -32,6 +32,7 @@ import app.pitstop.video.core.QualityLadder
 import app.pitstop.video.core.StallTracker
 import app.pitstop.video.core.HttpFailure
 import app.pitstop.video.core.httpFailure
+import app.pitstop.video.core.RefusedHosts
 import app.pitstop.video.core.isNetworkErrorCode
 import app.pitstop.video.core.isPermissionLoss
 import app.pitstop.video.core.retryDelayMs
@@ -271,9 +272,12 @@ class PlaybackHub(
                     android.util.Log.w("PlaybackHub", "HTTP $status for ${cur.source}:${cur.id} from ${uri.host}${uri.path}")
                     when (httpFailure(status)) {
                         HttpFailure.REFRESH -> {
+                            // A mirror that refuses gets avoided next time; a server not refused before
+                            // earns another resolve, so a video tries each of its mirrors once.
+                            val newRefusal = uri.host?.let { RefusedHosts.mark(it) } == true
                             // Tokens (Google Drive) and signed links expire: fetch a fresh one once, quietly.
                             val now = android.os.SystemClock.elapsedRealtime()
-                            if (refreshedFor != key || now - refreshedAt > 10 * 60_000) {
+                            if (refreshedFor != key || now - refreshedAt > 10 * 60_000 || newRefusal) {
                                 refreshedFor = key
                                 refreshedAt = now
                                 prefetched = null

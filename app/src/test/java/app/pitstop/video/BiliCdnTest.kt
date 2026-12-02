@@ -35,4 +35,26 @@ class BiliCdnTest {
         assertEquals(listOf(akamai), BiliCdn.speedTestCandidates(listOf(upos, akamai), overseas = true, max = 1))
         assertEquals(emptyList<String>(), BiliCdn.speedTestCandidates(listOf(pcdn, ip), overseas = true))
     }
+
+    @Test fun refusedMirrorGoesLastAndSkipsTheSpeedTest() {
+        app.pitstop.video.core.RefusedHosts.clear()
+        try {
+            assertEquals(true, app.pitstop.video.core.RefusedHosts.mark("upos-hz-mirrorakam.akamaized.net"))
+            assertEquals(false, app.pitstop.video.core.RefusedHosts.mark("upos-hz-mirrorakam.akamaized.net"))
+            assertEquals(upos, BiliCdn.choose(listOf(akamai, upos), overseas = true))
+            assertEquals(listOf(upos), BiliCdn.speedTestCandidates(listOf(akamai, upos), overseas = true))
+            // Nothing else left: the refused one is still tried.
+            assertEquals(akamai, BiliCdn.choose(listOf(akamai), overseas = true))
+        } finally {
+            app.pitstop.video.core.RefusedHosts.clear()
+        }
+    }
+
+    @Test fun refusalsExpire() {
+        val r = app.pitstop.video.core.RefusedHosts
+        r.clear()
+        r.mark("a.example", nowMs = 0)
+        assertEquals(true, r.isRefused("a.example", nowMs = r.TTL_MS))
+        assertEquals(false, r.isRefused("a.example", nowMs = r.TTL_MS + 1))
+    }
 }
