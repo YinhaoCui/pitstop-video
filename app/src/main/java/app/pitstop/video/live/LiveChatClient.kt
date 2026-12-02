@@ -5,6 +5,7 @@ import app.pitstop.video.core.BiliChatCodec
 import app.pitstop.video.core.ChatBackoff
 import app.pitstop.video.core.ChatMessage
 import app.pitstop.video.core.ChatProtocolException
+import app.pitstop.video.core.ChatWatchdog
 import app.pitstop.video.core.DESKTOP_UA
 import app.pitstop.video.core.DouyuStt
 import app.pitstop.video.core.SourceId
@@ -27,6 +28,7 @@ import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -44,7 +46,7 @@ sealed interface ChatEvent {
  * Twitch's IRC, Douyu's STT server. Reconnects (with a growing pause) until the collector stops.
  */
 class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
-    // Chat sockets stay open; no read timeout (the heartbeats keep them alive, `idleMs` notices a dead one).
+    // Chat sockets stay open; no read timeout (the heartbeats keep them alive, a `watchdog` notices a dead one).
     private val ws = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(0, TimeUnit.SECONDS).build()
 
     fun supports(item: VideoItem) = item.source in setOf(SourceId.BILI_LIVE, SourceId.TWITCH, SourceId.DOUYU)
@@ -83,8 +85,10 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
                 onBinary = { _, bytes -> BiliChatCodec.decode(bytes) },
             )
         }
-        // Twitch only PINGs about every 5 minutes; silence beyond that is a dead (half-open) socket.
-        SourceId.TWITCH -> socket("wss://irc-ws.chat.twitch.tv:443", origin = null, heartbeatMs = 0, idleMs = 6 * 60_000L,
+        // Twitch only PINGs about every 5 minutes: after 4 quiet ones we ping it, and drop a socket
+        // (half-open after sleep or a network change) that doesn't answer within a minute.
+        SourceId.TWITCH -> socket("wss://irc-ws.chat.twitch.tv:443", origin = null, heartbeatMs = 0,
+            watchdog = ChatWatchdog(probeAfterMs = 4 * 60_000L, graceMs = 60_000L), probe = { it.send(TwitchIrc.PING) },
             onOpen = { s -> TwitchIrc.login(item.id).forEach(s::send) },
             onText = { s, text ->
                 text.split("\r\n").mapNotNull { line ->
@@ -116,14 +120,16 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
         url: String,
         origin: String?,
         heartbeatMs: Long,
-        /** Reconnect when nothing arrives for this long (0 = never). */
-        idleMs: Long = 0,
+        /** Pings ([probe]) a silent socket and drops it when that gets no answer; null = never. */
+        watchdog: ChatWatchdog? = null,
+        probe: (WebSocket) -> Unit = {},
         onOpen: (WebSocket) -> Unit,
         heartbeat: (WebSocket) -> Unit = {},
         onText: (WebSocket, String) -> List<ChatMessage> = { _, _ -> emptyList() },
         onBinary: (WebSocket, ByteArray) -> List<ChatMessage> = { _, _ -> emptyList() },
     ): Flow<ChatEvent> = callbackFlow {
         val lastHeard = AtomicLong(System.nanoTime())
+        val probed = AtomicBoolean(false)
         val req = Request.Builder().url(url).header("User-Agent", DESKTOP_UA).apply { origin?.let { header("Origin", it) } }.build()
         val socket = ws.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -133,12 +139,17 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
                     while (isActive) { delay(heartbeatMs); runCatching { heartbeat(webSocket) } }
                 }
                 lastHeard.set(System.nanoTime())
-                if (idleMs > 0) launch {
+                if (watchdog != null) launch {
                     while (isActive) {
-                        delay(idleMs / 6)
-                        if ((System.nanoTime() - lastHeard.get()) / 1_000_000 >= idleMs) {
-                            webSocket.cancel()
-                            close(SocketTimeoutException("no chat data for ${idleMs / 1000} s"))
+                        delay(15_000)
+                        val silentMs = (System.nanoTime() - lastHeard.get()) / 1_000_000
+                        when (watchdog.action(silentMs, probed.get())) {
+                            ChatWatchdog.Action.WAIT -> {}
+                            ChatWatchdog.Action.PROBE -> { probed.set(true); runCatching { probe(webSocket) } }
+                            ChatWatchdog.Action.DROP -> {
+                                webSocket.cancel()
+                                close(SocketTimeoutException("no chat data for ${silentMs / 1000} s"))
+                            }
                         }
                     }
                 }
@@ -148,6 +159,7 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
             /** A message that can't be read is skipped; a broken stream ([ChatProtocolException]) reconnects. */
             private fun deliver(webSocket: WebSocket, read: () -> List<ChatMessage>) {
                 lastHeard.set(System.nanoTime())
+                probed.set(false)
                 val messages = try { read() } catch (e: ChatProtocolException) {
                     webSocket.cancel(); close(e); return
                 } catch (_: Exception) { return }

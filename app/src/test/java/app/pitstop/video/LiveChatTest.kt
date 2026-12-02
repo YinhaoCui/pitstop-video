@@ -4,6 +4,7 @@ import app.pitstop.video.core.BiliChatCodec
 import app.pitstop.video.core.ChatBackoff
 import app.pitstop.video.core.ChatMessage
 import app.pitstop.video.core.ChatProtocolException
+import app.pitstop.video.core.ChatWatchdog
 import app.pitstop.video.core.DouyuStt
 import app.pitstop.video.core.TwitchIrc
 import org.junit.Assert.assertEquals
@@ -111,5 +112,15 @@ class LiveChatTest {
         assertEquals(2_000L, b.next(ChatBackoff.proved(gotMessage = true, openMs = 0)))
         assertEquals(4_000L, b.next(false))
         assertEquals(2_000L, b.next(ChatBackoff.proved(gotMessage = false, openMs = ChatBackoff.PROVEN_MS)))
+    }
+
+    @Test fun chatWatchdogPingsASilentSocketBeforeDroppingIt() {
+        val w = ChatWatchdog(probeAfterMs = 240_000, graceMs = 60_000)
+        assertEquals(ChatWatchdog.Action.WAIT, w.action(239_000, probed = false))
+        assertEquals(ChatWatchdog.Action.PROBE, w.action(240_000, probed = false))
+        assertEquals(ChatWatchdog.Action.WAIT, w.action(270_000, probed = true))
+        assertEquals(ChatWatchdog.Action.DROP, w.action(300_000, probed = true))
+        // Twitch's own ~5-minute PING comes well before a drop.
+        assertEquals(ChatWatchdog.Action.WAIT, w.action(299_000, probed = true))
     }
 }

@@ -63,6 +63,21 @@ class ChatBackoff(private val first: Long = 2_000L, private val max: Long = 60_0
 }
 
 /**
+ * Notices a dead (half-open) chat socket: after [probeAfterMs] of silence it asks the server for a
+ * sign of life (a ping); if nothing at all arrives [graceMs] after that, the socket is dropped.
+ */
+class ChatWatchdog(private val probeAfterMs: Long, private val graceMs: Long) {
+    enum class Action { WAIT, PROBE, DROP }
+
+    /** What to do after [silentMs] without data; [probed] = a ping went out since the last data. */
+    fun action(silentMs: Long, probed: Boolean): Action = when {
+        silentMs >= probeAfterMs + graceMs -> Action.DROP
+        silentMs >= probeAfterMs && !probed -> Action.PROBE
+        else -> Action.WAIT
+    }
+}
+
+/**
  * Bilibili live danmaku: binary packets (16-byte big-endian header: length, header length,
  * protocol version, operation, sequence) carrying JSON; version 2 bodies are zlib batches of packets.
  */
@@ -153,6 +168,9 @@ object BiliChatCodec {
 
 /** Twitch chat is IRC over WebSocket; an anonymous "justinfan" login can read any channel. */
 object TwitchIrc {
+    /** A client ping; the server answers with PONG. */
+    const val PING = "PING :tmi.twitch.tv"
+
     fun login(channel: String) = listOf(
         "CAP REQ :twitch.tv/tags", "PASS SCHMOOPIIE", "NICK justinfan${(10_000..99_999).random()}", "JOIN #${channel.lowercase()}",
     )
