@@ -60,4 +60,27 @@ class LiveOptionsTest {
             TwitchParse.variants(master),
         )
     }
+
+    /** Usher's playlists since late 2026: no `#EXT-X-MEDIA` lines, the names sit on the STREAM-INF line itself. */
+    @Test
+    fun twitchVariantsFromStableVariantIds() {
+        val master = """
+            #EXTM3U
+            #EXT-X-SESSION-DATA:DATA-ID="NODE",VALUE="x"
+            #EXT-X-STREAM-INF:BANDWIDTH=8459164,RESOLUTION=1920x1080,CODECS="avc1.4D402A,mp4a.40.2",FRAME-RATE=60.000,STABLE-VARIANT-ID="1080p60",IVS-NAME="1080p60",IVS-VARIANT-SOURCE="source"
+            https://use23.playlist.ttvnw.net/v1/playlist/a.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2373000,RESOLUTION=1280x720,CODECS="avc1.4D401F,mp4a.40.2",FRAME-RATE=30.000,STABLE-VARIANT-ID="720p30",IVS-NAME="720p",IVS-VARIANT-SOURCE="transcode"
+            https://use23.playlist.ttvnw.net/v1/playlist/b.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS="mp4a.40.2",STABLE-VARIANT-ID="audio_only",IVS-NAME="audio_only",IVS-VARIANT-SOURCE="transcode"
+            https://use23.playlist.ttvnw.net/v1/playlist/c.m3u8
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                "1080p60 (source)" to "https://use23.playlist.ttvnw.net/v1/playlist/a.m3u8",
+                "720p" to "https://use23.playlist.ttvnw.net/v1/playlist/b.m3u8",
+            ),
+            TwitchParse.variants(master),
+        )
+        assertEquals("https://use23.playlist.ttvnw.net/v1/playlist/c.m3u8", TwitchParse.audioOnlyVariant(master))
+    }
 }
