@@ -91,6 +91,16 @@ class LyricsFinderTest {
         assertEquals("asked again", first * 2, web.calls)
     }
 
+    @Test fun aFailedExactLrclibLookupIsNotRememberedAsNoLyrics() = runBlocking {
+        // The exact lookup times out, the search and NetEase find nothing.
+        val web = FakeWeb { req -> if (req.url.encodedPath.endsWith("/api/get")) null else notFound(req) }
+        val finder = web.finder()
+        assertNull(finder.find(song))
+        val first = web.calls
+        assertNull(finder.find(song))
+        assertEquals("asked again", first * 2, web.calls)
+    }
+
     /** SharedPreferences in memory (android.jar's are stubs in JVM tests). */
     private class MemoryPrefs : SharedPreferences {
         val map = mutableMapOf<String, Any?>()

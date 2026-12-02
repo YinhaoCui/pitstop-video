@@ -10,11 +10,14 @@ import app.pitstop.video.importer.TrackMatcher
 import app.pitstop.video.importer.TrackMeta
 import app.pitstop.video.netease.NeteaseApi
 import app.pitstop.video.netease.NeteaseException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -147,13 +150,24 @@ class LyricsFinder(private val http: OkHttpClient, private val netease: NeteaseA
     private suspend fun fromLrclib(track: TrackMeta): Lyrics? {
         val artist = track.artists.firstOrNull().orEmpty()
         // The exact lookup first (needs the length), then a search scored like a playlist import.
+        // If the exact one failed (not a 404) and the search finds nothing, that's still a failure.
+        var exactError: Exception? = null
         if (artist.isNotEmpty() && track.durationSec != null) {
-            val exact = runCatching {
-                JSONObject(lrclib("get", "track_name" to track.title, "artist_name" to artist, "duration" to track.durationSec.toString()))
-            }.getOrNull()
+            val exact = try {
+                lrclib("get", "track_name" to track.title, "artist_name" to artist, "duration" to track.durationSec.toString())
+                    ?.let(::JSONObject)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                exactError = e; null
+            }
             exact?.let(::lrclibLyrics)?.let { return it }
         }
-        val found = JSONArray(lrclib("search", "q" to TrackMatcher.query(track)))
+        return fromLrclibSearch(track) ?: exactError?.let { throw it }
+    }
+
+    private suspend fun fromLrclibSearch(track: TrackMeta): Lyrics? {
+        val found = JSONArray(lrclib("search", "q" to TrackMatcher.query(track)) ?: return null)
         val candidates = (0 until found.length()).map { found.getJSONObject(it) }.filter { !it.optString("syncedLyrics").isNullOrBlank() || it.optBoolean("hasWordSync") }
         val best = candidates.maxByOrNull { o ->
             TrackMatcher.score(track, VideoItem(SourceId.LOCAL_MUSIC, o.optString("id"), o.optString("trackName"), author = o.optString("artistName"), durationSec = o.optDouble("duration").toLong()))
@@ -172,9 +186,16 @@ class LyricsFinder(private val http: OkHttpClient, private val netease: NeteaseA
         return LyricsParser.lrc(synced).takeIf { it.size >= 2 }?.let { Lyrics(it) }
     }
 
-    private suspend fun lrclib(path: String, vararg params: Pair<String, String>): String {
+    /** An LRCLIB answer; null for 404 (LRCLIB's "no such track"). Other failures throw. */
+    private suspend fun lrclib(path: String, vararg params: Pair<String, String>): String? = withContext(Dispatchers.IO) {
         val url = "https://lrclib.net/api/$path".toHttpUrl().newBuilder().apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
         // LRCLIB asks clients to name themselves.
-        return http.getString(Request.Builder().url(url).header("User-Agent", "PitstopVideo").build())
+        http.newCall(Request.Builder().url(url).header("User-Agent", "PitstopVideo").build()).execute().use { resp ->
+            when {
+                resp.code == 404 -> null
+                !resp.isSuccessful -> throw IOException("HTTP ${resp.code} for ${url.encodedPath}")
+                else -> resp.body?.string() ?: throw IOException("Empty body")
+            }
+        }
     }
 }
