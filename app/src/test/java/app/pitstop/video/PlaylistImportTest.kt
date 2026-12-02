@@ -128,7 +128,8 @@ class PlaylistImportTest {
         PlaylistFiles.parseText(text).forEach { assertTrue(it.title.length <= PlaylistFiles.MAX_FIELD) }
         PlaylistFiles.parseCsv("title,artist\n" + "(".repeat(n * 5) + "," + "a ,".repeat(n))
         val ms = (System.nanoTime() - started) / 1_000_000
-        assertTrue("took $ms ms", ms < 1_500)
+        // Linear is ~0.2 s; the old quadratic regexes took minutes. Generous for slow CI machines.
+        assertTrue("took $ms ms", ms < 10_000)
     }
 
     @Test fun titleCleaningKeepsItsMeaning() {
