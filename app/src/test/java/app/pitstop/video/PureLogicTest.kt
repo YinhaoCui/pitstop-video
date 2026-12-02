@@ -99,4 +99,21 @@ class TextAndTimeTest {
         assertEquals("2:05", formatDuration(125))
         assertEquals("", formatDuration(null))
     }
+
+    @Test fun audioPrefersTheOriginalTrackOverDubs() {
+        val dubbed = listOf(
+            AudioTrack("de-dub", 160_000, "mp4a", "de-DE", original = false),
+            AudioTrack("en-orig", 128_000, "mp4a", "en-US", original = true),
+            AudioTrack("fr-dub", 160_000, "mp4a", "fr", original = false),
+            AudioTrack("en-orig-low", 48_000, "mp4a", "en-US", original = true),
+        )
+        assertEquals("en-orig", StreamSelector.pickAudio(dubbed, language = "fr")!!.url)
+        assertEquals("en-orig-low", StreamSelector.pickAudio(dubbed, 64_000, "de")!!.url)
+        // Nothing marked original: the device's language, then any.
+        val unmarked = dubbed.map { it.copy(original = null) }.filter { it.url.endsWith("dub") }
+        assertEquals("fr-dub", StreamSelector.pickAudio(unmarked, language = "fr")!!.url)
+        assertEquals("de-dub", StreamSelector.pickAudio(unmarked, language = "ja")!!.url)
+        // A single track: unchanged.
+        assertEquals("a", StreamSelector.pickAudio(listOf(AudioTrack("a", 1, "opus")), language = "fr")!!.url)
+    }
 }

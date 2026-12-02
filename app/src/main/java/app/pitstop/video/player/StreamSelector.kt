@@ -12,7 +12,15 @@ object StreamSelector {
         val width: Int = 0,
     )
 
-    data class AudioTrack(val url: String, val bandwidth: Long, val codec: String = "")
+    data class AudioTrack(
+        val url: String,
+        val bandwidth: Long,
+        val codec: String = "",
+        /** BCP 47 language tag of a video with several audio tracks (dubs), when known. */
+        val language: String? = null,
+        /** True for the original track, false for a dubbed / described / secondary one, null when unknown. */
+        val original: Boolean? = null,
+    )
 
     /** Codec preference: AVC plays everywhere, HEVC/AV1 are hardware-decoded on recent phones. */
     private fun codecRank(codec: String): Int = when {
@@ -44,17 +52,25 @@ object StreamSelector {
     }
 
     /**
-     * Prefer AAC (mp4a) for compatibility, then highest bitrate. With [maxBandwidth] (bits/s, data
-     * saver) the best track not above it wins; if every track is above it, the smallest one.
+     * With several audio tracks (dubs) the original one, else one in [language] (the device's), else
+     * any. Among those, prefer AAC (mp4a) for compatibility, then highest bitrate. With
+     * [maxBandwidth] (bits/s, data saver) the best track not above it wins; if every track is above
+     * it, the smallest one.
      */
-    fun pickAudio(tracks: List<AudioTrack>, maxBandwidth: Long = Long.MAX_VALUE): AudioTrack? {
-        val allowed = tracks.filter { it.bandwidth <= maxBandwidth }
-        if (allowed.isEmpty()) return tracks.minByOrNull { it.bandwidth }
+    fun pickAudio(tracks: List<AudioTrack>, maxBandwidth: Long = Long.MAX_VALUE, language: String? = null): AudioTrack? {
+        val wanted = language?.let(::primaryLanguage)
+        val pool = tracks.filter { it.original == true }.ifEmpty {
+            tracks.filter { wanted != null && it.language?.let(::primaryLanguage) == wanted }
+        }.ifEmpty { tracks }
+        val allowed = pool.filter { it.bandwidth <= maxBandwidth }
+        if (allowed.isEmpty()) return pool.minByOrNull { it.bandwidth }
         return allowed.sortedWith(
             compareBy<AudioTrack> { if (it.codec.startsWith("mp4a") || it.codec.isEmpty()) 0 else 1 }
                 .thenByDescending { it.bandwidth }
         ).firstOrNull()
     }
+
+    private fun primaryLanguage(tag: String) = tag.substringBefore('-').substringBefore('_').lowercase()
 
     /** Bilibili quality id -> nominal height. */
     fun biliQnHeight(qn: Int): Int = when (qn) {
