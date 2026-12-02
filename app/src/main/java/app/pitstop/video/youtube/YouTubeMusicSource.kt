@@ -123,7 +123,7 @@ class YouTubeMusicSource(private val account: YouTubeAccount) : VideoSource {
         val audio = info.audioStreams
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .map { it.toTrack() }
-        val a = StreamSelector.pickAudio(audio, app.pitstop.video.core.StreamPolicy.audioMaxBps, Locale.getDefault().language) ?: throw UserFacingException("No audio stream for this song")
+        val a = StreamSelector.pickAudio(audio, app.pitstop.video.core.StreamPolicy.audioMaxBps, Locale.getDefault().language) ?: throw UserFacingException(I18n.s.noAudioStream)
         PlayableStream(a.url, headers = mapOf("User-Agent" to NewPipeDownloader.USER_AGENT))
     }
 
