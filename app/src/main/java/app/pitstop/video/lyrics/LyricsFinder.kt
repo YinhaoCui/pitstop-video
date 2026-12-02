@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The song name and artist hidden in a video-site title: "【MV】周杰伦 - 稻香 官方高清", "周杰伦《稻香》",
@@ -63,7 +64,8 @@ object LyricsQuery {
  * Timed lyrics for a song, for the KTV view on the car screen. NetEase songs use their own lyrics;
  * other songs are looked up by title, artist and length on NetEase (best for Chinese songs) and
  * LRCLIB (lrclib.net, often word-timed, best for the rest). Untimed lyrics are no use for KTV and are
- * skipped. Results (also "none") are kept for the session.
+ * skipped. Results (also "none") are kept for the session; a lookup that failed (network error)
+ * isn't, so the next try asks again.
  */
 class LyricsFinder(private val http: OkHttpClient, private val netease: NeteaseApi) {
     private val cache = object : LinkedHashMap<String, Lyrics?>(32, 0.75f, true) {
@@ -77,17 +79,26 @@ class LyricsFinder(private val http: OkHttpClient, private val netease: NeteaseA
         if (!hasLyrics(item)) return null
         val key = "${item.source}:${item.id}:${item.part}"
         synchronized(cache) { if (cache.containsKey(key)) return cache[key] }
-        val found = runCatching { lookUp(item) }.getOrNull()?.takeIf { it.lines.any { l -> l.text.isNotBlank() } }
-        synchronized(cache) { cache[key] = found }
+        var failed = false
+        val found = lookUp(item) { failed = true }?.takeIf { it.lines.any { l -> l.text.isNotBlank() } }
+        if (found != null || !failed) synchronized(cache) { cache[key] = found }
         return found
     }
 
-    private suspend fun lookUp(item: VideoItem): Lyrics? {
-        if (item.source == SourceId.NETEASE) item.id.toLongOrNull()?.let { neteaseLyrics(it) }?.let { return it }
+    /** Tries each place in turn; one that fails ([onError]) doesn't stop the others. */
+    private suspend fun lookUp(item: VideoItem, onError: () -> Unit): Lyrics? {
+        suspend fun attempt(find: suspend () -> Lyrics?): Lyrics? = try {
+            find()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            onError(); null
+        }
+        if (item.source == SourceId.NETEASE) item.id.toLongOrNull()?.let { attempt { neteaseLyrics(it) } }?.let { return it }
         val track = LyricsQuery.guess(item.title, item.author, item.durationSec)
         val chinese = (item.title + " " + item.author.orEmpty()).any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
         val order: List<suspend (TrackMeta) -> Lyrics?> = if (chinese) listOf(::fromNetease, ::fromLrclib) else listOf(::fromLrclib, ::fromNetease)
-        for (find in order) runCatching { find(track) }.getOrNull()?.let { return it }
+        for (find in order) attempt { find(track) }?.let { return it }
         return null
     }
 
