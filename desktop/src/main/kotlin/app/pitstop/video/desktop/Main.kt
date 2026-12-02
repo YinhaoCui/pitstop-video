@@ -204,6 +204,7 @@ private fun Root(app: AppState, titleBar: @Composable () -> Unit) {
         }
     }
 
+    BlockHost(app)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.dragData() is DragData.FilesList }, target = dropTarget)) {
             if (full) {

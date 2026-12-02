@@ -67,6 +67,11 @@ data class VideoItem(
     val part: Int? = null,
     /** The creator's id in this source (YouTube channel URL, Bilibili mid), for "more from this creator". */
     val authorId: String? = null,
+    /**
+     * The platform's category of this item when the list says it (Bilibili zone, live area, Twitch game);
+     * [Category.group] is its parent where known. Used to block categories ([Blocklist]).
+     */
+    val category: Category? = null,
 )
 
 /** A sideloaded subtitle track (WebVTT). */
@@ -152,6 +157,15 @@ interface VideoSource {
      * button. Picking one calls [loadPage] with `category.asFeed()` (key = [CATEGORY_FEED_PREFIX] + key).
      */
     suspend fun categories(): List<Category> = emptyList()
+
+    /** Items of this platform carry their category ([VideoItem.category]), so categories can be blocked. */
+    val blocksCategories: Boolean get() = false
+
+    /** What blocking [category] (one of [categories]) blocks: a parent also covers what is under it. */
+    suspend fun categoryBlock(category: Category): BlockedCategory = BlockedCategory.of(id, category)
+
+    /** The categories offered when blocking [item]'s: its own, then its parent where there is one. */
+    suspend fun blockableCategories(item: VideoItem): List<Category> = listOfNotNull(item.category)
 
     /** Endless search: [cursor] null for the first page, then the previous page's [FeedPage.next]. */
     suspend fun searchPage(query: String, cursor: String?): FeedPage =

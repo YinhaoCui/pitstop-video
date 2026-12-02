@@ -18,6 +18,7 @@ import app.pitstop.video.core.SourceLinks
 import app.pitstop.video.core.LiveOption
 import app.pitstop.video.core.LiveOptions
 import app.pitstop.video.core.blockTarget
+import app.pitstop.video.core.blockedVideo
 import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -481,9 +482,9 @@ internal fun NowPlayingCard(
  */
 @Composable
 private fun playerActions(graph: AppGraph, s: HubState, queue: Boolean, queueOnBar: Boolean, onCreator: ((Creator) -> Unit)? = null): List<PlayerAction> {
-    var blocking by remember { mutableStateOf<Creator?>(null) }
-    blocking?.let { BlockDialog(graph, it) { blocking = null } }
-    val blockTarget = s.current?.let { graph.source(it.source).blockTarget(it) }
+    var blocking by remember { mutableStateOf<VideoItem?>(null) }
+    blocking?.let { BlockDialog(graph, item = it) { blocking = null } }
+    val blockable = s.current?.takeIf { blockedVideo(it) != null }
     var adding by remember { mutableStateOf<VideoItem?>(null) }
     adding?.let { AddToPlaylistDialog(graph, it) { adding = null } }
     var downloading by remember { mutableStateOf<VideoItem?>(null) }
@@ -528,7 +529,7 @@ private fun playerActions(graph: AppGraph, s: HubState, queue: Boolean, queueOnB
             })
             if (cur != null) add(PlayerAction(R.drawable.ic_playlist_add, S.addToPlaylist, menuOnly = true) { adding = cur })
             if (cur != null && graph.downloads.canDownload(cur)) add(PlayerAction(R.drawable.ic_download, S.download, menuOnly = true) { downloading = cur })
-            if (blockTarget != null) add(PlayerAction(R.drawable.ic_close, S.blockCreator, menuOnly = true) { blocking = blockTarget })
+            if (blockable != null) add(PlayerAction(R.drawable.ic_close, S.block, menuOnly = true) { blocking = blockable })
             // Full screen is a button on the picture itself (PhonePlayer).
     }
 }
@@ -586,25 +587,6 @@ internal fun openLink(context: android.content.Context, url: String) {
     } catch (e: android.content.ActivityNotFoundException) {
         android.widget.Toast.makeText(context, I18n.s.cantOpenLink, android.widget.Toast.LENGTH_SHORT).show()
     }
-}
-
-/** Asks before blocking [creator]; then their items leave feeds, searches and the waiting queue. */
-@Composable
-internal fun BlockDialog(graph: AppGraph, creator: Creator, onDismiss: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.blockTitle(creator.name)) },
-        text = { Text(S.blockText) },
-        confirmButton = {
-            TextButton(onClick = {
-                graph.hub.blockCreator(creator)
-                android.widget.Toast.makeText(context, I18n.s.blockedName(creator.name), android.widget.Toast.LENGTH_SHORT).show()
-                onDismiss()
-            }) { Text(S.blockCreator) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
-    )
 }
 
 /**

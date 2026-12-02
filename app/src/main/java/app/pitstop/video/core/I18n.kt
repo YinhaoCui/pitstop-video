@@ -521,6 +521,23 @@ class Strings(val language: AppLanguage) {
         "TA 的视频和歌曲将不再出现在推荐、热门、搜索和推荐队列里，队列中待播的也会移除。可以在设置里取消拉黑。",
     )
     fun blockedName(name: String) = t("Blocked $name", "已拉黑 $name")
+    val block get() = t("Block…", "拉黑…")
+    val blockWhat get() = t("Block what?", "拉黑什么？")
+    fun blockCreatorNamed(name: String) = t("Creator: $name", "作者：$name")
+    val blockThisVideo get() = t("This video", "这个视频")
+    fun blockCategoryNamed(name: String) = t("Category: $name", "分类：$name")
+    val blockMoreCategories get() = t("Choose categories…", "选择分类…")
+    val blockItemText get() = t(
+        "Blocked videos, creators and categories won't show up in feeds, searches or recommendations any more, and what's waiting in the queue is removed. Your own favourites and playlists keep everything. Unblock in Settings → Platforms.",
+        "被拉黑的视频、作者和分类不会再出现在推荐、热门、搜索和推荐队列里，队列中待播的也会移除。你自己的收藏和播放列表不受影响。可以在 设置 → 平台 里取消拉黑。",
+    )
+    val blockAction get() = t("Block", "拉黑")
+    fun blockCategoriesOf(platform: String) = t("Block categories: $platform", "拉黑分类：$platform")
+    val blockCategoriesHint get() = t("Ticked categories are hidden everywhere on this platform.", "打勾的分类在这个平台上全部隐藏。")
+    val blockCategoriesButton get() = t("Block categories", "拉黑分类")
+    val blockedCreatorsHeading get() = t("Creators", "作者")
+    val blockedVideosHeading get() = t("Videos", "视频")
+    val blockedCategoriesHeading get() = t("Categories", "分类")
     fun unblockedName(name: String) = t("Unblocked $name", "已取消拉黑 $name")
 
     // Common

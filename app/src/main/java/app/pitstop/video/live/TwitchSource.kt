@@ -81,6 +81,8 @@ class TwitchSource(private val http: OkHttpClient) : VideoSource {
     override suspend fun categories(): List<Category> =
         TwitchParse.categories(gql(TwitchParse.categoriesQuery()).optJSONObject("games"))
 
+    override val blocksCategories: Boolean get() = true
+
     /**
      * One page of a category: page 0 = its top streams, page n = its top streams in language n.
      * Languages with nothing new are skipped (a few per call) so the list doesn't stall.
@@ -214,7 +216,7 @@ class TwitchSource(private val http: OkHttpClient) : VideoSource {
 /** Pure GQL query building / parsing for Twitch (no Android types; unit-tested). */
 object TwitchParse {
     private const val STREAM_FIELDS =
-        "title viewersCount previewImageURL(width:440,height:248) broadcaster{login displayName}"
+        "title viewersCount previewImageURL(width:440,height:248) game{name displayName} broadcaster{login displayName}"
 
     private fun query(text: String, variables: JSONObject = JSONObject()) =
         JSONObject().put("query", text).put("variables", variables)
@@ -259,7 +261,7 @@ object TwitchParse {
     fun searchQuery(text: String, cursor: String? = null, limit: Int = 50) = query(
         "query(\$q:String!,\$c:String!,\$n:Int!){searchFor(userQuery:\$q,platform:\"web\"," +
             "target:{index:CHANNEL,cursor:\$c,limit:\$n}){channels{cursor pageInfo{hasNextPage} edges{item{... on User{" +
-            "login displayName stream{title viewersCount previewImageURL(width:440,height:248)}}}}}}}",
+            "login displayName stream{title viewersCount previewImageURL(width:440,height:248) game{name displayName}}}}}}}}",
         JSONObject().put("q", text).put("c", cursor ?: "").put("n", limit),
     )
 
@@ -277,7 +279,7 @@ object TwitchParse {
 
     /** Several channels by login, each with its stream when it is live. */
     fun usersQuery(logins: List<String>) = query(
-        "query(\$l:[String!]){users(logins:\$l){login displayName stream{title viewersCount previewImageURL(width:440,height:248)}}}",
+        "query(\$l:[String!]){users(logins:\$l){login displayName stream{title viewersCount previewImageURL(width:440,height:248) game{name displayName}}}}",
         JSONObject().put("l", JSONArray(logins.map { it.lowercase() })),
     )
 
@@ -344,6 +346,8 @@ object TwitchParse {
             thumbnailUrl = stream.str("previewImageURL"),
             durationSec = null,
             authorId = login,
+            // Keyed like [categories]: the game's name.
+            category = stream.optJSONObject("game")?.let { g -> g.str("name")?.let { Category(it, g.str("displayName") ?: it) } },
         )
     }
 

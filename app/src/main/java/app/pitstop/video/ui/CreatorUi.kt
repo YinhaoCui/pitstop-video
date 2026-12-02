@@ -95,7 +95,7 @@ fun CreatorPage(graph: AppGraph, source: VideoSource, id: String, name: String, 
             val blocked by Blocklist.creators.collectAsStateWithLifecycle()
             val me = Creator(source.id, id, name)
             var asking by remember { mutableStateOf(false) }
-            if (asking) BlockDialog(graph, me) { asking = false }
+            if (asking) BlockDialog(graph, creator = me) { asking = false }
             if (blocked.any { BlockMatcher.same(it, me) }) TextButton(onClick = { Blocklist.unblock(me) }) { Text(S.unblock) }
             else IconButton(onClick = { asking = true }) { Icon(painterResource(R.drawable.ic_close), S.blockCreator) }
         }

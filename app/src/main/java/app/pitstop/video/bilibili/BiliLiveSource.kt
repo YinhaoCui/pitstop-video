@@ -1,5 +1,7 @@
 package app.pitstop.video.bilibili
 
+import app.pitstop.video.core.groupBlock
+import app.pitstop.video.core.BlockedCategory
 import app.pitstop.video.core.RefusedHosts
 import app.pitstop.video.core.Category
 import app.pitstop.video.core.Creator
@@ -121,6 +123,21 @@ class BiliLiveSource(private val http: OkHttpClient, private val cookies: BiliCo
     override suspend fun categories(): List<Category> = areaLock.withLock {
         areaCache ?: BiliLiveParse.areas(dataArray("$LIVE_API/room/v1/Area/getList?need_entrance=1&parent_id=0"))
             .also { if (it.isNotEmpty()) areaCache = it }
+    }
+
+    override val blocksCategories: Boolean get() = true
+
+    /** A parent area's "all" entry (area id 0) blocks every area under it. */
+    override suspend fun categoryBlock(category: Category): BlockedCategory =
+        groupBlock(id, category, runCatching { categories() }.getOrDefault(emptyList()), isAll = category.key.endsWith(":0"))
+
+    /** The room's area, then its whole parent area. */
+    override suspend fun blockableCategories(item: VideoItem): List<Category> {
+        val own = item.category ?: return emptyList()
+        val parent = own.key.substringBefore(':')
+        val all = runCatching { categories() }.getOrDefault(emptyList())
+        val whole = all.firstOrNull { it.key == "$parent:0" } ?: own.group?.let { Category("$parent:0", it, it) }
+        return listOfNotNull(own, whole?.copy(title = own.group ?: whole.title, group = own.group ?: whole.group))
     }
 
     private val areaLock = Mutex()
@@ -381,7 +398,17 @@ object BiliLiveParse {
             authorId = o.optLong("uid").takeIf { it > 0 }?.toString() ?: room.toString(),
             thumbnailUrl = BiliText.thumb(o.optString("user_cover").ifEmpty { o.optString("cover") }),
             durationSec = null,
+            category = area(o),
         )
+    }
+
+    /** A room's area, keyed like [areas] ("parent:area"), with its parent area as the group. */
+    fun area(o: JSONObject): Category? {
+        val id = o.optString("area_v2_id").ifEmpty { o.optString("area_id") }.takeIf { it.isNotEmpty() && it != "0" } ?: return null
+        val parent = o.optString("area_v2_parent_id").ifEmpty { o.optString("parent_id") }.ifEmpty { "0" }
+        val name = o.optString("area_v2_name").ifEmpty { o.optString("area_name") }
+        val group = o.optString("area_v2_parent_name").ifEmpty { o.optString("parent_name") }.ifEmpty { null }
+        return Category("$parent:$id", name, group)
     }
 
     /** room/v1/Area/getList `data`: parent areas with their `list` of areas (ids are strings; `pic` is the icon). */

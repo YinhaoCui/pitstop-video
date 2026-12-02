@@ -1,5 +1,7 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.core.BlockedCategory
+import app.pitstop.video.core.BlockedVideo
 import app.pitstop.video.core.Blocklist
 import java.io.File
 import app.pitstop.video.core.AudioFiles
@@ -211,6 +213,21 @@ class AppState(val graph: DesktopGraph) {
         }.isSuccess
         if (!ok) toast(I18n.s.cantOpenLink)
         return ok
+    }
+
+    /** The item whose block dialog (creator / video / category) is open. */
+    var blocking by mutableStateOf<VideoItem?>(null)
+    /** The platform whose category list is open to block categories. */
+    var pickingCategories by mutableStateOf<VideoSource?>(null)
+
+    fun blockVideo(video: BlockedVideo) {
+        player.blockVideo(video)
+        toast(I18n.s.blockedName(video.title))
+    }
+
+    fun blockCategory(category: BlockedCategory, quiet: Boolean = false) {
+        player.blockCategory(category)
+        if (!quiet) toast(I18n.s.blockedName(category.title))
     }
 
     /** Blocks [creator]: their items leave feeds, searches, recommendations and the waiting queue. */

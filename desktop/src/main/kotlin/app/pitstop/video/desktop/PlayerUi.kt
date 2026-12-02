@@ -1,5 +1,6 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.core.blockedVideo
 import app.pitstop.video.player.VideoFit
 import app.pitstop.video.core.I18n
 import androidx.compose.material.icons.filled.AspectRatio
@@ -152,8 +153,7 @@ private fun NowPlayingInfo(app: AppState, s: PlayerState, expandable: Boolean, l
                     Spacer(Modifier.width(12.dp))
                     TextButton(onClick = { app.toggleFollow(creator) }) { Text(if (isFollowed) S.savedCreator else S.saveCreator) }
                 }
-                val blockTarget = app.graph.source(item.source).blockTarget(item)
-                if (large && blockTarget != null) TextButton(onClick = { app.block(blockTarget) }) { Text(S.blockCreator) }
+                if (large && blockedVideo(item) != null) TextButton(onClick = { app.blocking = item }) { Text(S.block) }
                 if (large && SourceLinks.webUrl(item) != null) TextButton(onClick = { app.openInBrowser(item) }) {
                     Text(S.openIn(S.sourceName(item.source)))
                 }

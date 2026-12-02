@@ -1,5 +1,7 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.core.BlockedCategory
+import app.pitstop.video.core.BlockedVideo
 import app.pitstop.video.player.VideoFit
 import app.pitstop.video.core.RefusedHosts
 import app.pitstop.video.core.Reorder
@@ -252,6 +254,23 @@ class DesktopPlayer(private val graph: DesktopGraph) {
      */
     fun blockCreator(creator: Creator) {
         Blocklist.block(creator)
+        dropBlocked()
+    }
+
+    /** Blocks one video; like [blockCreator] it leaves the waiting queue. */
+    fun blockVideo(video: BlockedVideo) {
+        Blocklist.block(video)
+        dropBlocked()
+    }
+
+    /** Blocks a category; its items waiting in the queue go. */
+    fun blockCategory(category: BlockedCategory) {
+        Blocklist.block(category)
+        dropBlocked()
+    }
+
+    /** Removes blocked items from the playing one onwards (the playing one too: the next starts). */
+    fun dropBlocked() {
         val s = _state.value
         val blocked = { i: VideoItem -> graph.source(i.source).isBlocked(i) }
         val currentBlocked = s.current?.let(blocked) == true

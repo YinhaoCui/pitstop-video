@@ -1,5 +1,7 @@
 package app.pitstop.video.bilibili
 
+import app.pitstop.video.core.Category
+import app.pitstop.video.core.BlockedCategory
 import kotlinx.coroutines.CancellationException
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.FeedPage
@@ -575,6 +577,7 @@ class BiliApi(
         thumbnailUrl = BiliText.thumb(o.optString("pic")),
         durationSec = o.optLong("duration").takeIf { it > 0 },
         extra = o.optLong("cid").takeIf { it > 0 }?.toString(),
+        category = BiliZones.category(o),
     )
 
     companion object {
@@ -597,6 +600,34 @@ private fun JSONArray?.objects(): List<JSONObject> =
 /** Pure parsing for zones, zone feeds, search / uploader pages and suggestions (no Android types; unit-tested). */
 object BiliZones {
     data class Zone(val tid: Int, val name: String, val route: String, val subs: List<Zone> = emptyList())
+
+    /**
+     * An archive's zone: the current zone ids (tidv2 / tnamev2, the ones [parseZones] lists) when present,
+     * else the older tid / tname, or a search result's typeid / typename. Null when the list gives none.
+     */
+    fun category(o: JSONObject): Category? {
+        val (id, name) = when {
+            o.optInt("tidv2") > 0 -> o.optInt("tidv2") to o.optString("tnamev2")
+            o.optInt("tid") > 0 -> o.optInt("tid") to o.optString("tname")
+            o.optInt("typeid") > 0 -> o.optInt("typeid") to o.optString("typename")
+            else -> return null
+        }
+        return Category(id.toString(), name.trim())
+    }
+
+    /** The zone with [tid], or the one [tid] is a sub-zone of, with that sub-zone (null when it is the zone itself). */
+    fun locate(zones: List<Zone>, tid: Int): Pair<Zone, Zone?>? {
+        zones.firstOrNull { it.tid == tid }?.let { return it to null }
+        for (z in zones) z.subs.firstOrNull { it.tid == tid }?.let { return z to it }
+        return null
+    }
+
+    /** Blocking a zone blocks its sub-zones too. */
+    fun block(source: SourceId, zone: Zone): BlockedCategory = BlockedCategory(
+        source, zone.tid.toString(), zone.name,
+        keys = zone.subs.mapTo(HashSet()) { it.tid.toString() } + zone.tid.toString(),
+        names = zone.subs.mapTo(HashSet()) { it.name }.filter { it.isNotBlank() }.toSet() + zone.name,
+    )
 
     /** What the zone feed answers once it has nothing more to give. */
     const val NO_MORE = 62013
@@ -639,6 +670,7 @@ object BiliZones {
                 thumbnailUrl = BiliText.thumb(o.optString("cover")),
                 durationSec = o.optLong("duration").takeIf { it > 0 },
                 extra = o.optLong("cid").takeIf { it > 0 }?.toString(),
+                category = category(o),
             )
         }
         return FeedPage(items, (index + 1).toString().takeIf { items.isNotEmpty() })
@@ -655,6 +687,7 @@ object BiliZones {
                 authorId = it.optLong("mid").takeIf { m -> m > 0 }?.toString(),
                 thumbnailUrl = BiliText.thumb(it.optString("pic")),
                 durationSec = parseClock(it.optString("duration")),
+                category = category(it),
             )
         }
         return FeedPage(items, (page + 1).toString().takeIf { items.isNotEmpty() && page < d.optInt("numPages") })
@@ -676,6 +709,7 @@ object BiliZones {
                 thumbnailUrl = BiliText.thumb(it.optString("pic")),
                 durationSec = parseClock(it.optString("length")),
                 authorId = mid,
+                category = category(it),
             )
         }
         val count = d.optJSONObject("page")?.optInt("count") ?: 0

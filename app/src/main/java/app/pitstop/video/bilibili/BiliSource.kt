@@ -1,5 +1,6 @@
 package app.pitstop.video.bilibili
 
+import app.pitstop.video.core.BlockedCategory
 import app.pitstop.video.core.Category
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.Feed
@@ -55,6 +56,23 @@ class BiliSource(private val api: BiliApi, private val cookies: BiliCookieJar) :
 
     /** Bilibili's video zones (分区). Only top-level zones have a working video list, so sub-zones are not offered. */
     override suspend fun categories(): List<Category> = api.zones().map { Category(it.tid.toString(), it.name) }
+
+    override val blocksCategories: Boolean get() = true
+
+    /** A zone also blocks its sub-zones (items carry the sub-zone). */
+    override suspend fun categoryBlock(category: Category): BlockedCategory {
+        val zones = runCatching { api.zones() }.getOrDefault(emptyList())
+        val (zone, sub) = category.key.toIntOrNull()?.let { BiliZones.locate(zones, it) } ?: return BlockedCategory.of(id, category)
+        return if (sub == null) BiliZones.block(id, zone) else BlockedCategory.of(id, Category(sub.tid.toString(), sub.name))
+    }
+
+    /** The item's sub-zone, then the zone it belongs to. */
+    override suspend fun blockableCategories(item: VideoItem): List<Category> {
+        val own = item.category ?: return emptyList()
+        val zones = runCatching { api.zones() }.getOrDefault(emptyList())
+        val (zone, sub) = own.key.toIntOrNull()?.let { BiliZones.locate(zones, it) } ?: return listOfNotNull(own.takeIf { it.title.isNotBlank() })
+        return listOfNotNull(sub?.let { Category(it.tid.toString(), it.name.ifBlank { own.title }) }, Category(zone.tid.toString(), zone.name))
+    }
 
     /** Endless search; the cursor is the next page number. */
     override suspend fun searchPage(query: String, cursor: String?): FeedPage =

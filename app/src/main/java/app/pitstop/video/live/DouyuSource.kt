@@ -1,5 +1,7 @@
 package app.pitstop.video.live
 
+import app.pitstop.video.core.groupBlock
+import app.pitstop.video.core.BlockedCategory
 import android.content.Context
 import app.pitstop.video.core.Category
 import app.pitstop.video.core.Creator
@@ -45,6 +47,24 @@ class DouyuSource(private val context: Context, private val http: OkHttpClient) 
 
     override suspend fun categories(): List<Category> =
         DouyuParse.parseCategories(get("$MOBILE/api/cate/list", "$MOBILE/"), I18n.s::douyuAllOf)
+
+    override val blocksCategories: Boolean get() = true
+
+    /** A parent area's "all of" entry (1_<id>) blocks every category under it. */
+    override suspend fun categoryBlock(category: Category): BlockedCategory {
+        val all = runCatching { categories() }.getOrDefault(emptyList())
+        // Items carry the category's name only from some lists; names of the group cover them too.
+        return groupBlock(id, category, all, isAll = category.key.startsWith("1_"))
+    }
+
+    /** The room's category, then its whole parent area. */
+    override suspend fun blockableCategories(item: VideoItem): List<Category> {
+        val own = item.category ?: return emptyList()
+        val all = runCatching { categories() }.getOrDefault(emptyList())
+        val mine = all.firstOrNull { it.key == own.key } ?: own
+        val parent = mine.group?.let { g -> all.firstOrNull { it.group == g && it.key.startsWith("1_") } }
+        return listOfNotNull(mine, parent?.copy(title = mine.group ?: parent.title))
+    }
 
     override suspend fun loadPage(feed: Feed, cursor: String?): FeedPage {
         val page = cursor?.toIntOrNull() ?: 1
@@ -167,6 +187,7 @@ class DouyuSource(private val context: Context, private val http: OkHttpClient) 
         thumbnailUrl = r.cover,
         durationSec = null,
         authorId = r.rid,
+        category = r.category,
     )
 
     companion object {

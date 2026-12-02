@@ -1,5 +1,6 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.core.blockedVideo
 import app.pitstop.video.core.Selection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.input.key.type
@@ -547,8 +548,8 @@ fun ItemMenu(app: AppState, tab: Tab?, item: VideoItem, close: () -> Unit) {
         leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
         onClick = { close(); app.openInBrowser(item) },
     )
-    source.blockTarget(item)?.let { c ->
-        DropdownMenuItem(text = { Text(S.blockCreator) }, leadingIcon = { Icon(Icons.Default.Block, null) }, onClick = { close(); app.block(c) })
+    if (blockedVideo(item) != null) {
+        DropdownMenuItem(text = { Text(S.block) }, leadingIcon = { Icon(Icons.Default.Block, null) }, onClick = { close(); app.blocking = item })
     }
     if (playlists) AddToPlaylistDialog(app, listOf(item)) { playlists = false; close() }
 }

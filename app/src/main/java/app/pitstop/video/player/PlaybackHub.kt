@@ -1,5 +1,7 @@
 package app.pitstop.video.player
 
+import app.pitstop.video.core.BlockedCategory
+import app.pitstop.video.core.BlockedVideo
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -510,6 +512,23 @@ class PlaybackHub(
      */
     fun blockCreator(creator: Creator) {
         Blocklist.block(creator)
+        dropBlocked()
+    }
+
+    /** Blocks one video ([BlockedVideo]); like [blockCreator] it leaves the waiting queue. */
+    fun blockVideo(video: BlockedVideo) {
+        Blocklist.block(video)
+        dropBlocked()
+    }
+
+    /** Blocks a category; its items waiting in the queue go. */
+    fun blockCategory(category: BlockedCategory) {
+        Blocklist.block(category)
+        dropBlocked()
+    }
+
+    /** Removes blocked items from the playing one onwards (the playing one too: the next starts). */
+    fun dropBlocked() {
         val s = _state.value
         val gone = s.queue.indices.filterTo(HashSet()) { i ->
             i >= s.index && sources[s.queue[i].source]?.isBlocked(s.queue[i]) == true

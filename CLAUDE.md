@@ -20,8 +20,10 @@ Car App Library 1.7 for the car. See README.md for the architecture overview.
   pages) plays the item + 10 of `VideoSource.related`, topped up endlessly (`exploreMore`: when the last
   starts or the queue list is scrolled to its end; seeds = newest item not asked yet). Ordered collections
   (`VideoSource.isPlaylistFeed`, folders, app playlists) use `playQueue` and keep their order.
-- Blocked creators (`core/Blocklist`, shared with desktop) are filtered from feeds, searches, creator
-  pages and recommendations (`withoutBlocked` / `isBlocked`), never from the user's own playlists,
+- Blocklist (`core/Blocklist`, shared with desktop): creators, single videos and categories
+  (`VideoItem.category`, filled by Bilibili, Bili live, Douyu and Twitch lists; `VideoSource.blocksCategories`,
+  `categoryBlock` expands a zone / parent area to what is under it). Filtered from feeds, searches, creator
+  pages and recommendations (`withoutBlocked` / `isBlocked`), never from the user's own playlists, favourites,
   Watch later or folders. New discovery lists must filter them too.
 - `PlaybackHub` owns the only ExoPlayer. Phone and car views attach/detach their surface; the car wins
   while `HubState.carActive` is true.

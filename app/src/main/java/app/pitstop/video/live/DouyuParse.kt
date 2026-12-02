@@ -13,6 +13,8 @@ data class DouyuRoom(
     val streamer: String,
     val viewers: Long?,
     val cover: String?,
+    /** Its category, keyed like [DouyuParse.parseCategories] ("2_<cid2>"); null when the list gives none. */
+    val category: Category? = null,
 )
 
 /** A room page's state: the room as a list entry and whether it is broadcasting now. */
@@ -71,6 +73,7 @@ object DouyuParse {
                 streamer = o.optString("nn"),
                 viewers = o.optLong("ol", -1).takeIf { it >= 0 },
                 cover = httpsUrl(o.optString("rs16").ifEmpty { o.optString("rs1") }),
+                category = o.optInt("cid2", 0).takeIf { it > 0 }?.let { Category("2_$it", o.optString("c2name").trim()) },
             )
         }
     }
