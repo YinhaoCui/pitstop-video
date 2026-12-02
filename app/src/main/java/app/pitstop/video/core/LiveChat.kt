@@ -57,8 +57,13 @@ class ChatBackoff(private val first: Long = 2_000L, private val max: Long = 60_0
     companion object {
         const val PROVEN_MS = 30_000L
 
-        /** A connection worked if a chat message came through or it stayed open [PROVEN_MS] (a quiet room). */
-        fun proved(gotMessage: Boolean, openMs: Long) = gotMessage || openMs >= PROVEN_MS
+        /**
+         * A connection worked if a chat message came through or it stayed open [PROVEN_MS] (a quiet
+         * room), and it didn't end on a [ChatProtocolException] (a server repeating a corrupt packet
+         * would otherwise be reconnected to every 2 s).
+         */
+        fun proved(gotMessage: Boolean, openMs: Long, protocolError: Boolean = false) =
+            !protocolError && (gotMessage || openMs >= PROVEN_MS)
     }
 }
 
@@ -104,7 +109,7 @@ object BiliChatCodec {
     /**
      * Chat lines in one WebSocket frame (several packets, possibly a zlib batch of more). A header
      * shorter than 16 bytes can't be skipped safely (a length of 0 would loop forever): it throws
-     * [ChatProtocolException].
+     * [ChatProtocolException]. A body that can't be read (a broken zlib batch) is skipped.
      */
     fun decode(frame: ByteArray): List<ChatMessage> {
         val out = mutableListOf<ChatMessage>()
@@ -120,7 +125,7 @@ object BiliChatCodec {
             if (start + len > frame.size) break
             val body = frame.copyOfRange(start + headerLen, start + len)
             if (op == OP_MESSAGE) {
-                if (ver == 2) out += decode(inflate(body))
+                if (ver == 2) out += runCatching { decode(inflate(body)) }.getOrDefault(emptyList())
                 else runCatching { message(JSONObject(String(body))) }.getOrNull()?.let(out::add)
             }
             buf.position(start + len)

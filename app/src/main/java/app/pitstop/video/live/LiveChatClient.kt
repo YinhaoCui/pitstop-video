@@ -58,6 +58,7 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
             emit(ChatEvent.Connecting)
             var openedAt = 0L
             var gotMessage = false
+            var protocolError = false
             try {
                 connect(item, attempt++).collect { e ->
                     if (e is ChatEvent.Connected) openedAt = System.nanoTime()
@@ -66,12 +67,14 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: ChatProtocolException) {
+                protocolError = true
             } catch (_: Exception) {
             }
             emit(ChatEvent.Retrying)
             // An open socket alone proves nothing (Bilibili opens it before checking the token).
             val openMs = if (openedAt == 0L) 0L else (System.nanoTime() - openedAt) / 1_000_000
-            delay(backoff.next(ChatBackoff.proved(gotMessage, openMs)))
+            delay(backoff.next(ChatBackoff.proved(gotMessage, openMs, protocolError)))
         }
     }
 

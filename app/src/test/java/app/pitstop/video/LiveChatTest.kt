@@ -123,4 +123,21 @@ class LiveChatTest {
         // Twitch's own ~5-minute PING comes well before a drop.
         assertEquals(ChatWatchdog.Action.WAIT, w.action(299_000, probed = true))
     }
+
+    @Test fun aConnectionEndingOnAProtocolErrorDidNotProveItself() {
+        assertEquals(false, ChatBackoff.proved(gotMessage = true, openMs = 60_000, protocolError = true))
+        val b = ChatBackoff()
+        val repeats = (1..4).map { b.next(ChatBackoff.proved(gotMessage = true, openMs = 500, protocolError = true)) }
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L), repeats)
+    }
+
+    @Test fun biliBrokenZlibBatchIsSkippedNotADroppedConnection() {
+        val danmu = """{"cmd":"DANMU_MSG","info":[[0,1,25,0],"hi",[1,"a"]]}"""
+        // A batch whose inside has a zero-length header, a batch that isn't zlib, then a good packet.
+        val zeroInside = ByteArray(64).let { buf ->
+            val d = Deflater(); d.setInput(ByteArray(16)); d.finish(); val n = d.deflate(buf); d.end(); buf.copyOf(n)
+        }
+        val frame = biliPacket(2, 5, zeroInside) + biliPacket(2, 5, byteArrayOf(1, 2, 3, 4)) + biliPacket(0, 5, danmu.toByteArray())
+        assertEquals(listOf("hi"), BiliChatCodec.decode(frame).map { it.text })
+    }
 }
