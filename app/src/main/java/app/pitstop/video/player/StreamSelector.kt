@@ -58,16 +58,21 @@ object StreamSelector {
      * it, the smallest one.
      */
     fun pickAudio(tracks: List<AudioTrack>, maxBandwidth: Long = Long.MAX_VALUE, language: String? = null): AudioTrack? {
-        val wanted = language?.let(::primaryLanguage)
-        val pool = tracks.filter { it.original == true }.ifEmpty {
-            tracks.filter { wanted != null && it.language?.let(::primaryLanguage) == wanted }
-        }.ifEmpty { tracks }
+        val pool = preferredAudio(tracks, language)
         val allowed = pool.filter { it.bandwidth <= maxBandwidth }
         if (allowed.isEmpty()) return pool.minByOrNull { it.bandwidth }
         return allowed.sortedWith(
             compareBy<AudioTrack> { if (it.codec.startsWith("mp4a") || it.codec.isEmpty()) 0 else 1 }
                 .thenByDescending { it.bandwidth }
         ).firstOrNull()
+    }
+
+    /** Of several audio tracks (dubs): the original ones, else those in [language], else all, in order. */
+    fun preferredAudio(tracks: List<AudioTrack>, language: String?): List<AudioTrack> {
+        val wanted = language?.let(::primaryLanguage)
+        return tracks.filter { it.original == true }.ifEmpty {
+            tracks.filter { wanted != null && it.language?.let(::primaryLanguage) == wanted }
+        }.ifEmpty { tracks }
     }
 
     private fun primaryLanguage(tag: String) = tag.substringBefore('-').substringBefore('_').lowercase()

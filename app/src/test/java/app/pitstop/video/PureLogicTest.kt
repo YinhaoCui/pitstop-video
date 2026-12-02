@@ -116,4 +116,16 @@ class TextAndTimeTest {
         // A single track: unchanged.
         assertEquals("a", StreamSelector.pickAudio(listOf(AudioTrack("a", 1, "opus")), language = "fr")!!.url)
     }
+
+    @Test fun preferredAudioKeepsOrderWithinTheOriginalOrLanguageTracks() {
+        val hls = listOf(
+            AudioTrack("es", 0, language = "es", original = false),
+            AudioTrack("ja-a", 0, language = "ja", original = true),
+            AudioTrack("ja-b", 0, language = "ja", original = true),
+        )
+        assertEquals(listOf("ja-a", "ja-b"), StreamSelector.preferredAudio(hls, "es").map { it.url })
+        val unmarked = hls.map { it.copy(original = null) }
+        assertEquals(listOf("es"), StreamSelector.preferredAudio(unmarked, "es-419").map { it.url })
+        assertEquals(unmarked, StreamSelector.preferredAudio(unmarked, "de"))
+    }
 }

@@ -379,13 +379,14 @@ abstract class NewPipeServiceSource(final override val id: SourceId) : VideoSour
 
     protected val headers get() = mapOf("User-Agent" to NewPipeDownloader.USER_AGENT)
 
-    /** Best audio: progressive first (within the data-saver bitrate cap), else the HLS one. */
+    /** Best audio: progressive first (within the data-saver bitrate cap), else an HLS one; the original track over dubs. */
     protected fun audioOf(info: StreamInfo): PlayableStream? {
         val progressive = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .map { it.toTrack() }
         StreamSelector.pickAudio(progressive, StreamPolicy.audioMaxBps, Locale.getDefault().language)?.let { return PlayableStream(it.url, headers = headers) }
-        info.audioStreams.firstOrNull { it.isUrl && it.deliveryMethod == DeliveryMethod.HLS }
-            ?.let { return PlayableStream(it.content, headers = headers, kind = PlayableStream.Kind.HLS) }
+        val hls = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.HLS }.map { it.toTrack() }
+        StreamSelector.preferredAudio(hls, Locale.getDefault().language).firstOrNull()
+            ?.let { return PlayableStream(it.url, headers = headers, kind = PlayableStream.Kind.HLS) }
         return null
     }
 
