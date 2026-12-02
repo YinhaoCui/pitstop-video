@@ -17,6 +17,7 @@ import app.pitstop.video.core.categoryKey
 import app.pitstop.video.player.DeviceCodecs
 import app.pitstop.video.player.StreamSelector
 import app.pitstop.video.youtube.NewPipeDownloader
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,6 +36,8 @@ import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.services.peertube.PeertubeService
 import org.schabi.newpipe.extractor.services.soundcloud.linkHandler.SoundcloudSearchQueryHandlerFactory
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -376,13 +379,14 @@ abstract class NewPipeServiceSource(final override val id: SourceId) : VideoSour
 
     protected val headers get() = mapOf("User-Agent" to NewPipeDownloader.USER_AGENT)
 
-    /** Best audio: progressive first (within the data-saver bitrate cap), else the HLS one. */
+    /** Best audio: progressive first (within the data-saver bitrate cap), else an HLS one; the original track over dubs. */
     protected fun audioOf(info: StreamInfo): PlayableStream? {
         val progressive = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .map { StreamSelector.AudioTrack(it.content, it.averageBitrate.toLong() * 1000, it.codec.orEmpty()) }
-        StreamSelector.pickAudio(progressive, StreamPolicy.audioMaxBps)?.let { return PlayableStream(it.url, headers = headers) }
-        info.audioStreams.firstOrNull { it.isUrl && it.deliveryMethod == DeliveryMethod.HLS }
-            ?.let { return PlayableStream(it.content, headers = headers, kind = PlayableStream.Kind.HLS) }
+            .map { it.toTrack() }
+        StreamSelector.pickAudio(progressive, StreamPolicy.audioMaxBps, Locale.getDefault().language)?.let { return PlayableStream(it.url, headers = headers) }
+        val hls = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.HLS }.map { it.toTrack() }
+        StreamSelector.preferredAudio(hls, Locale.getDefault().language).firstOrNull()
+            ?.let { return PlayableStream(it.url, headers = headers, kind = PlayableStream.Kind.HLS) }
         return null
     }
 
@@ -484,3 +488,10 @@ class PeerTubeSource : NewPipeServiceSource(SourceId.PEERTUBE) {
         throw UserFacingException(I18n.s.noVideoStream)
     }
 }
+
+/** For [StreamSelector.pickAudio]: averageBitrate is in kbps (StreamSelector works in bits/s); dubs are marked. */
+internal fun AudioStream.toTrack() = StreamSelector.AudioTrack(
+    content, averageBitrate.toLong() * 1000, codec.orEmpty(),
+    language = audioLocale?.toLanguageTag(),
+    original = audioTrackType?.let { it == AudioTrackType.ORIGINAL },
+)

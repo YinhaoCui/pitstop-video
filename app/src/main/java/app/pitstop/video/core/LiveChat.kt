@@ -37,6 +37,51 @@ object ChatFilter {
     fun prepare(words: Collection<String>): List<String> = words.map(::normalize).filter { it.isNotEmpty() }.distinct()
 }
 
+/** The chat server sent bytes that can't be a packet: the connection is dropped and made again. */
+class ChatProtocolException(message: String) : java.io.IOException(message)
+
+/**
+ * The pause before reconnecting to a chat server: 2 s, doubling up to a minute. It starts over only
+ * after a connection that proved itself ([proved]); a server that accepts the socket and then drops
+ * it (rejected token, risk control, rate limit) keeps backing off.
+ */
+class ChatBackoff(private val first: Long = 2_000L, private val max: Long = 60_000L) {
+    private var pause = first
+
+    /** The pause before the next try, after a connection that [proved] itself or not. */
+    fun next(proved: Boolean): Long {
+        if (proved) pause = first
+        return pause.also { pause = (pause * 2).coerceAtMost(max) }
+    }
+
+    companion object {
+        const val PROVEN_MS = 30_000L
+
+        /**
+         * A connection worked if a chat message came through or it stayed open [PROVEN_MS] (a quiet
+         * room), and it didn't end on a [ChatProtocolException] (a server repeating a corrupt packet
+         * would otherwise be reconnected to every 2 s).
+         */
+        fun proved(gotMessage: Boolean, openMs: Long, protocolError: Boolean = false) =
+            !protocolError && (gotMessage || openMs >= PROVEN_MS)
+    }
+}
+
+/**
+ * Notices a dead (half-open) chat socket: after [probeAfterMs] of silence it asks the server for a
+ * sign of life (a ping); if nothing at all arrives [graceMs] after that, the socket is dropped.
+ */
+class ChatWatchdog(private val probeAfterMs: Long, private val graceMs: Long) {
+    enum class Action { WAIT, PROBE, DROP }
+
+    /** What to do after [silentMs] without data; [probed] = a ping went out since the last data. */
+    fun action(silentMs: Long, probed: Boolean): Action = when {
+        silentMs >= probeAfterMs + graceMs -> Action.DROP
+        silentMs >= probeAfterMs && !probed -> Action.PROBE
+        else -> Action.WAIT
+    }
+}
+
 /**
  * Bilibili live danmaku: binary packets (16-byte big-endian header: length, header length,
  * protocol version, operation, sequence) carrying JSON; version 2 bodies are zlib batches of packets.
@@ -61,7 +106,11 @@ object BiliChatCodec {
 
     fun heartbeat(): ByteArray = packet(OP_HEARTBEAT, "[object Object]")
 
-    /** Chat lines in one WebSocket frame (several packets, possibly a zlib batch of more). */
+    /**
+     * Chat lines in one WebSocket frame (several packets, possibly a zlib batch of more). A header
+     * shorter than 16 bytes can't be skipped safely (a length of 0 would loop forever): it throws
+     * [ChatProtocolException]. A body that can't be read (a broken zlib batch) is skipped.
+     */
     fun decode(frame: ByteArray): List<ChatMessage> {
         val out = mutableListOf<ChatMessage>()
         val buf = ByteBuffer.wrap(frame).order(ByteOrder.BIG_ENDIAN)
@@ -72,10 +121,11 @@ object BiliChatCodec {
             val ver = buf.getShort().toInt()
             val op = buf.getInt()
             buf.getInt()
-            if (len < headerLen || start + len > frame.size) break
+            if (len < 16 || headerLen < 16 || len < headerLen) throw ChatProtocolException("bad danmaku header: length $len, header $headerLen")
+            if (start + len > frame.size) break
             val body = frame.copyOfRange(start + headerLen, start + len)
             if (op == OP_MESSAGE) {
-                if (ver == 2) out += decode(inflate(body))
+                if (ver == 2) out += runCatching { decode(inflate(body)) }.getOrDefault(emptyList())
                 else runCatching { message(JSONObject(String(body))) }.getOrNull()?.let(out::add)
             }
             buf.position(start + len)
@@ -123,6 +173,9 @@ object BiliChatCodec {
 
 /** Twitch chat is IRC over WebSocket; an anonymous "justinfan" login can read any channel. */
 object TwitchIrc {
+    /** A client ping; the server answers with PONG. */
+    const val PING = "PING :tmi.twitch.tv"
+
     fun login(channel: String) = listOf(
         "CAP REQ :twitch.tv/tags", "PASS SCHMOOPIIE", "NICK justinfan${(10_000..99_999).random()}", "JOIN #${channel.lowercase()}",
     )
@@ -169,13 +222,21 @@ object DouyuStt {
 
     fun heartbeat() = packet("type@=mrkl/")
 
-    /** Splits [buffer] into packet bodies; returns them and the unfinished bytes left over. */
+    /** Douyu's packets are a few KB; a length beyond this is garbage, not a packet to wait for. */
+    const val MAX_PACKET = 1 shl 20
+
+    /**
+     * Splits [buffer] into packet bodies; returns them and the unfinished bytes left over. A length
+     * that can't be right (under 8, or over [MAX_PACKET]) throws [ChatProtocolException]: nothing
+     * after it could be read, so the connection is made again.
+     */
     fun split(buffer: ByteArray): Pair<List<String>, ByteArray> {
         val bodies = mutableListOf<String>()
         var i = 0
         while (buffer.size - i >= 12) {
             val len = ByteBuffer.wrap(buffer, i, 4).order(ByteOrder.LITTLE_ENDIAN).int
-            if (len < 8 || buffer.size - i < len + 4) break
+            if (len < 8 || len > MAX_PACKET) throw ChatProtocolException("bad Douyu packet length $len")
+            if (buffer.size - i < len + 4) break
             bodies += String(buffer, i + 12, len - 8).trimEnd('\u0000')
             i += len + 4
         }

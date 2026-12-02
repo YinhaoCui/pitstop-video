@@ -24,6 +24,8 @@ import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQu
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import app.pitstop.video.newpipe.toTrack
+import java.util.Locale
 
 /**
  * YouTube Music: song search via NewPipeExtractor (no key), audio-only playback. With the shared
@@ -120,9 +122,8 @@ class YouTubeMusicSource(private val account: YouTubeAccount) : VideoSource {
         val info = StreamInfoCache.fetch(ServiceList.YouTube, item.id)
         val audio = info.audioStreams
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            // averageBitrate is in kbps; StreamSelector works in bits/s.
-            .map { StreamSelector.AudioTrack(it.content, it.averageBitrate.toLong() * 1000, it.codec.orEmpty()) }
-        val a = StreamSelector.pickAudio(audio, app.pitstop.video.core.StreamPolicy.audioMaxBps) ?: throw UserFacingException("No audio stream for this song")
+            .map { it.toTrack() }
+        val a = StreamSelector.pickAudio(audio, app.pitstop.video.core.StreamPolicy.audioMaxBps, Locale.getDefault().language) ?: throw UserFacingException(I18n.s.noAudioStream)
         PlayableStream(a.url, headers = mapOf("User-Agent" to NewPipeDownloader.USER_AGENT))
     }
 

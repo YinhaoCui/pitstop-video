@@ -8,6 +8,7 @@ import app.pitstop.video.importer.PlaylistFiles
 import app.pitstop.video.importer.TrackMatcher
 import app.pitstop.video.importer.TrackMeta
 import app.pitstop.video.importer.extractUrl
+import app.pitstop.video.lyrics.LyricsQuery
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -111,5 +112,35 @@ class PlaylistImportTest {
         assertEquals(NativeLink.BiliVideo("BV1xx411c7mD"), NativeLink.parse("https://www.bilibili.com/video/BV1xx411c7mD?p=2"))
         assertNull(NativeLink.parse("https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd"))
         assertEquals("https://y.qq.com/n/ryqq/playlist/7729596131", extractUrl("分享歌单《好歌》: https://y.qq.com/n/ryqq/playlist/7729596131 （来自@QQ音乐）"))
+    }
+
+    @Test fun titleCleaningStaysFastOnHostileTitles() {
+        val n = 20_000
+        val titles = listOf("(".repeat(n), "【".repeat(n), "《".repeat(n), "[(".repeat(n / 2) + "mv", " ".repeat(n) + "x", "a" + " ".repeat(n) + "-")
+        val started = System.nanoTime()
+        for (t in titles) {
+            TrackMatcher.cleanTitle(t)
+            TrackMatcher.coreTitle(t)
+            LyricsQuery.guess(t, "Someone", null)
+            TrackMatcher.score(TrackMeta(t, listOf("Someone")), song(t, "Someone", null))
+        }
+        val text = (1..20).joinToString("\n") { "Artist${" ".repeat(n)}- Title${"(".repeat(n)}" }
+        PlaylistFiles.parseText(text).forEach { assertTrue(it.title.length <= PlaylistFiles.MAX_FIELD) }
+        PlaylistFiles.parseCsv("title,artist\n" + "(".repeat(n * 5) + "," + "a ,".repeat(n))
+        val ms = (System.nanoTime() - started) / 1_000_000
+        // Linear is ~0.2 s; the old quadratic regexes took minutes. Generous for slow CI machines.
+        assertTrue("took $ms ms", ms < 10_000)
+    }
+
+    @Test fun titleCleaningKeepsItsMeaning() {
+        assertEquals("Song", TrackMatcher.cleanTitle("Song (Official Video)"))
+        assertEquals("Song (Live)", TrackMatcher.cleanTitle("Song 【MV】 (Live)").replace(Regex("\\s+"), " "))
+        assertEquals("Song", TrackMatcher.cleanTitle("Song - 2011 Remastered Version"))
+        assertEquals("Song x", TrackMatcher.cleanTitle("Song (feat. A) x").replace(Regex("\\s+"), " "))
+        assertEquals("a", TrackMatcher.coreTitle("a (b) [c]"))
+        assertEquals("((x", TrackMatcher.coreTitle("((x"))
+        assertEquals("稻香", LyricsQuery.guess("周杰伦《稻香》", null, null).title)
+        assertEquals("b", LyricsQuery.guess("《》a《b》", null, null).title)
+        assertEquals("Song", LyricsQuery.guess("Song (2011 Remaster) [Lyrics]", null, null).title)
     }
 }
