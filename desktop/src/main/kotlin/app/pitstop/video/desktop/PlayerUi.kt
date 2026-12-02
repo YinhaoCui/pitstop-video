@@ -1,5 +1,9 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.player.VideoFit
+import app.pitstop.video.core.I18n
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -80,7 +84,9 @@ fun PlayerPanel(app: AppState, videoSlot: @Composable (Modifier) -> Unit) {
     val s by app.player.state.collectAsState()
     val item = s.current ?: return
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+        // The video's own shape (a tall clip gets a square box rather than a strip with black sides).
+        val shape = if (s.audioOnly) 16f / 9f else VideoFit.inline(s.videoAspect)
+        Box(Modifier.fillMaxWidth().aspectRatio(shape).background(Color.Black)) {
             if (s.audioOnly) {
                 val cover = rememberThumb(app.thumbs, item.thumbnailUrl)
                 if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -264,6 +270,16 @@ fun Controls(app: AppState, s: PlayerState, fullScreen: Boolean) {
                 if (live.qualities.size > 1) LiveMenu(live.qualities, live.quality, null, fg, app.player::setLiveQuality)
                 if (live.lines.size > 1) LiveMenu(live.lines, live.line, S.liveLines, fg, app.player::setLiveLine)
             } else if (!s.audioOnly && !s.current?.source?.music.orFalse()) QualityButton(app, s, fg)
+            // Full screen: fill the screen (edges cropped) or fit the whole picture; the Z key does the same.
+            if (fullScreen && !s.audioOnly) IconButton(onClick = {
+                p.toggleZoom()
+                app.toast(if (p.state.value.zoomed) I18n.s.zoomFill else I18n.s.zoomFit)
+            }) {
+                Icon(
+                    if (s.zoomed) Icons.Default.FitScreen else Icons.Default.AspectRatio,
+                    if (s.zoomed) S.zoomFit else S.zoomFill, tint = fg,
+                )
+            }
             if (!s.audioOnly) IconButton(onClick = { app.fullScreen = !app.fullScreen }) {
                 Icon(if (fullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullScreen) S.exitFullScreen else S.fullScreen, tint = fg)
             }

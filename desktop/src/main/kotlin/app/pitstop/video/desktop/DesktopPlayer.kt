@@ -1,5 +1,7 @@
 package app.pitstop.video.desktop
 
+import app.pitstop.video.player.VideoFit
+import app.pitstop.video.core.RefusedHosts
 import app.pitstop.video.core.Reorder
 import app.pitstop.video.core.LaterLists
 import app.pitstop.video.core.COLLECTION_PREFIX
@@ -57,6 +59,10 @@ data class PlayerState(
     val repeat: RepeatMode = RepeatMode.OFF,
     /** The picture height VLC is showing now (0 while unknown or sound only). */
     val videoHeight: Int = 0,
+    /** The picture's shape (width / height); the last video's until the new one is known. */
+    val videoAspect: Float? = null,
+    /** Full screen fills the screen (edges cropped) instead of fitting the whole picture. */
+    val zoomed: Boolean = false,
     /** A recommendation queue: scrolling Up next to its end loads more ([DesktopPlayer.exploreMore]). */
     val endless: Boolean = false,
     /** More recommendations are being fetched. */
@@ -81,7 +87,11 @@ class DesktopPlayer(private val graph: DesktopGraph) {
     val available: Boolean = runCatching { NativeDiscovery().discover() }.getOrDefault(false)
 
     val canvas = Canvas().apply { background = Color.BLACK }
-    private val proxy = StreamProxy(graph.http, runCatching { MediaDiskCache(DataDirs.mediaCache, CACHE_BYTES) }.getOrNull())
+    private val proxy = StreamProxy(graph.http, runCatching { MediaDiskCache(DataDirs.mediaCache, CACHE_BYTES) }.getOrNull()) { host ->
+        scope.launch { onRefused(host) }
+    }
+    /** When the playing item was last reopened because its server refused: VLC's error for the old link is stale. */
+    private var refusedReloadAt = 0L
     private var factory: MediaPlayerFactory? = null
     private var player: EmbeddedMediaPlayer? = null
     private var loadJob: Job? = null
@@ -97,12 +107,16 @@ class DesktopPlayer(private val graph: DesktopGraph) {
                 // vlcj forbids calling the player from its own event thread: hop to the UI thread.
                 override fun finished(mediaPlayer: MediaPlayer) { scope.launch { onFinished() } }
                 override fun error(mediaPlayer: MediaPlayer) {
-                    scope.launch { _state.value = _state.value.copy(loading = false, playing = false, error = I18n.s.noVideoStream) }
+                    scope.launch {
+                        if (reloadingAfterRefusal()) return@launch
+                        _state.value = _state.value.copy(loading = false, playing = false, error = I18n.s.noVideoStream)
+                    }
                 }
                 override fun playing(mediaPlayer: MediaPlayer) {
                     scope.launch {
                         started = true
                         _state.value = _state.value.copy(playing = true, loading = false)
+                        applyZoom()
                         prefetchNext()
                     }
                 }
@@ -110,6 +124,10 @@ class DesktopPlayer(private val graph: DesktopGraph) {
             })
             factory = f
             player = p
+            // The window's shape changed (resized, full screen on another monitor): crop to the new one.
+            canvas.addComponentListener(object : java.awt.event.ComponentAdapter() {
+                override fun componentResized(e: java.awt.event.ComponentEvent) { scope.launch { applyZoom() } }
+            })
             scope.launch {
                 while (isActive) {
                     player?.let { mp ->
@@ -118,6 +136,8 @@ class DesktopPlayer(private val graph: DesktopGraph) {
                             positionMs = shownPosition(mp.status().time().coerceAtLeast(0)),
                             lengthMs = mp.status().length().coerceAtLeast(0),
                             videoHeight = if (s.audioOnly) 0 else mp.video().videoDimension()?.height ?: 0,
+                            videoAspect = mp.video().videoDimension()?.takeIf { !s.audioOnly }
+                                ?.let { d -> VideoFit.aspect(d.width, d.height) } ?: s.videoAspect,
                         )
                     }
                     delay(250)
@@ -387,6 +407,7 @@ class DesktopPlayer(private val graph: DesktopGraph) {
     private fun onFinished() {
         val s = _state.value
         if (!started) {
+            if (reloadingAfterRefusal()) return
             // VLC ends a stream it couldn't open with "finished": show it rather than skipping on silently.
             System.err.println("Pitstop: could not open ${s.current?.source} ${s.current?.id}")
             _state.value = s.copy(loading = false, playing = false, error = I18n.s.noVideoStream)
@@ -395,6 +416,41 @@ class DesktopPlayer(private val graph: DesktopGraph) {
         LaterLists.completes(s.queue, s.index)?.let(graph.later::finished)
         if (s.repeat == RepeatMode.ONE) load(s.index) else next()
     }
+
+    /**
+     * A server refused the playing item's link (a Bilibili mirror answering 403 mid-video): it is avoided
+     * from now on ([RefusedHosts]) and the item reopens at the same moment from another server. Each newly
+     * refused server earns one reopen, so this ends when every mirror has been tried.
+     */
+    private fun onRefused(host: String) {
+        val s = _state.value
+        if (!RefusedHosts.mark(host) || s.index < 0) return
+        System.err.println("Pitstop: $host refused ${s.current?.source} ${s.current?.id}; trying another server")
+        refusedReloadAt = System.currentTimeMillis()
+        prefetched = null
+        load(s.index, resumeAtMs = if (s.live) 0 else s.positionMs)
+    }
+
+    private fun reloadingAfterRefusal() = System.currentTimeMillis() - refusedReloadAt < 3_000
+
+    /** Full screen: fill the screen (crop the picture's edges) or fit the whole picture. */
+    fun toggleZoom() {
+        val zoomed = !_state.value.zoomed
+        _state.value = _state.value.copy(zoomed = zoomed)
+        applyZoom()
+    }
+
+    /** Called when full screen starts or ends, and when the window changes size, to keep the crop right. */
+    fun applyZoom(fullScreen: Boolean = lastFullScreen) {
+        lastFullScreen = fullScreen
+        val mp = player ?: return
+        val w = canvas.width
+        val h = canvas.height
+        // VLC crops the picture to the window's shape, so it fills it without black bars.
+        val crop = if (fullScreen && _state.value.zoomed && w > 0 && h > 0) "$w:$h" else null
+        runCatching { mp.video().setCropGeometry(crop) }
+    }
+    private var lastFullScreen = false
 
     /**
      * Picks another quality (清晰度) and reopens the playing item at the same moment. It is also the

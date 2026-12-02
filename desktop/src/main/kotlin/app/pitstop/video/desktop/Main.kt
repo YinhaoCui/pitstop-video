@@ -137,6 +137,11 @@ fun main() {
                     Key.P, Key.PageUp -> { app.player.previous(); return@Window true }
                     Key.DirectionRight -> { app.player.seekBy(10_000); return@Window true }
                     Key.DirectionLeft -> { app.player.seekBy(-10_000); return@Window true }
+                    Key.Z -> {
+                        app.player.toggleZoom()
+                        app.toast(if (app.player.state.value.zoomed) strings.zoomFill else strings.zoomFit)
+                        return@Window true
+                    }
                     else -> Unit
                 }
                 when (e.key) {
@@ -180,6 +185,8 @@ private fun Root(app: AppState, titleBar: @Composable () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { app.messages.collect { snackbar.showSnackbar(it) } }
     val full = app.fullScreen && player.current != null && !player.audioOnly
+    // Fill (Z) only applies in full screen: the crop comes off when leaving it.
+    LaunchedEffect(full) { app.player.applyZoom(full) }
     // Songs, videos and folders dragged in from Explorer (see AppState.dropFiles).
     var dropping by remember { mutableStateOf(false) }
     val dropTarget = remember {

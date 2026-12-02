@@ -22,7 +22,12 @@ import java.util.concurrent.atomic.AtomicLong
  * Links registered with a cache key go through [cache]: the stored start of the file is served from
  * disk, the rest from the server, and what comes from the server continues the stored start.
  */
-class StreamProxy(private val http: OkHttpClient, private val cache: MediaDiskCache? = null) {
+class StreamProxy(
+    private val http: OkHttpClient,
+    private val cache: MediaDiskCache? = null,
+    /** A server refused a registered link (HTTP 401 / 403 / 410): its host, so the player can move to another mirror. */
+    private val onRefused: (host: String) -> Unit = {},
+) {
     private data class Target(val url: String, val headers: Map<String, String>, val cacheKey: String?)
 
     private val targets = ConcurrentHashMap<String, Target>()
@@ -57,6 +62,7 @@ class StreamProxy(private val http: OkHttpClient, private val cache: MediaDiskCa
         val key = target.cacheKey
         if (key != null && cache != null && ex.requestMethod == "GET" && serveCached(ex, target, key, cache)) return
         http.newCall(request(target, ex.requestHeaders.getFirst("Range"), head = ex.requestMethod == "HEAD")).execute().use { resp ->
+            reportRefusal(target, resp)
             listOf("Content-Type", "Content-Range", "Accept-Ranges", "Content-Length").forEach { h ->
                 resp.header(h)?.let { ex.responseHeaders.set(h, it) }
             }
@@ -109,6 +115,7 @@ class StreamProxy(private val http: OkHttpClient, private val cache: MediaDiskCa
             // The rest from the server, continuing the stored start.
             val rest = "bytes=$pos-" + if (range.second != null) "$last" else ""
             http.newCall(request(t, rest)).execute().use { resp ->
+                reportRefusal(t, resp)
                 val body = resp.body?.byteStream() ?: return true
                 // A server that ignores Range sends the whole file: skip what was already sent.
                 if (resp.code == 200) body.skipNBytes(pos)
@@ -117,6 +124,12 @@ class StreamProxy(private val http: OkHttpClient, private val cache: MediaDiskCa
             }
         }
         return true
+    }
+
+    private fun reportRefusal(t: Target, resp: Response) {
+        if (resp.code == 401 || resp.code == 403 || resp.code == 410) {
+            runCatching { onRefused(resp.request.url.host) }
+        }
     }
 
     /** A cache writer when [resp] carries the bytes right after the stored start of the file. */

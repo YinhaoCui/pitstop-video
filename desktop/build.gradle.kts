@@ -46,7 +46,7 @@ sourceSets.main { resources.srcDir(googleConfig) }
  */
 val shared = listOf(
     "bilibili/**", "importer/**", "live/**", "netease/**", "newpipe/**", "podcast/**", "radio/**", "youtube/**",
-    "player/StreamSelector.kt", "player/QueueOps.kt", "player/MediaCacheKeys.kt", "download/DownloadNames.kt",
+    "player/StreamSelector.kt", "player/QueueOps.kt", "player/MediaCacheKeys.kt", "player/VideoFit.kt", "download/DownloadNames.kt",
 ).map { "app/pitstop/video/$it" } + listOf("app/pitstop/video/core/**")
 
 sourceSets.main {
