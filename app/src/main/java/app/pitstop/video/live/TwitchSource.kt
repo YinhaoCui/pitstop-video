@@ -372,7 +372,8 @@ object TwitchParse {
 
     /**
      * The video renditions of a Twitch master playlist, best first, as (Twitch's name, playlist URL):
-     * "1080p60 (source)", "720p60", "480p" ... The names come from the matching `#EXT-X-MEDIA` lines;
+     * "1080p60 (source)", "720p60", "480p" ... The names come from the matching `#EXT-X-MEDIA` lines, or
+     * from the line's own `IVS-NAME` in the playlists usher serves since late 2026 (no `#EXT-X-MEDIA`);
      * `audio_only` is left out (the data saver's "Audio only" plays it).
      */
     fun variants(master: String): List<Pair<String, String>> {
@@ -384,19 +385,28 @@ object TwitchParse {
         val out = mutableListOf<Pair<String, String>>()
         for ((i, line) in lines.withIndex()) {
             if (!line.startsWith("#EXT-X-STREAM-INF")) continue
-            val group = Regex("VIDEO=\"([^\"]+)\"").find(line)?.groupValues?.get(1) ?: continue
-            if (group == "audio_only") continue
+            val id = variantId(line) ?: continue
+            if (id == "audio_only") continue
             val url = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim() ?: continue
-            out += (names[group] ?: group) to url
+            val name = names[id] ?: (Regex("IVS-NAME=\"([^\"]+)\"").find(line)?.groupValues?.get(1) ?: id)
+                .let { if ("IVS-VARIANT-SOURCE=\"source\"" in line) "$it (source)" else it }
+            out += name to url
         }
         return out.distinctBy { it.first }
     }
+
+    /**
+     * A rendition's id on its `#EXT-X-STREAM-INF` line: `VIDEO="..."` (paired with `#EXT-X-MEDIA` names), or
+     * `STABLE-VARIANT-ID="..."` in the newer playlists.
+     */
+    private fun variantId(streamInf: String): String? =
+        Regex("(?:[,:]VIDEO|STABLE-VARIANT-ID)=\"([^\"]+)\"").find(streamInf)?.groupValues?.get(1)
 
     /** URL of the `audio_only` variant in a Twitch master playlist, or null. */
     fun audioOnlyVariant(master: String): String? {
         val lines = master.lines()
         for ((i, line) in lines.withIndex()) {
-            if (line.startsWith("#EXT-X-STREAM-INF") && "VIDEO=\"audio_only\"" in line) {
+            if (line.startsWith("#EXT-X-STREAM-INF") && variantId(line) == "audio_only") {
                 return lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim()
             }
         }
