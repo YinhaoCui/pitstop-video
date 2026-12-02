@@ -59,7 +59,7 @@ fun QueueHeader(graph: AppGraph, current: Int, size: Int) {
 
 /**
  * One queue entry: ⋮⋮ drag handle, small cover, title, creator. Tap plays it; long-press selects it (see
- * [selection]); the ⋮ button opens Play next / Move up / Move down / Move to top / Remove / Add to playlist.
+ * [selection]); the ⋮ button opens Move to top / Add to playlist / Remove (the grip reorders).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -119,14 +119,6 @@ fun QueueRow(
         val hub = graph.hub
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.padding(end = 8.dp)) {
             val close = { menu = false }
-            if (!playing) DropdownMenuItem(text = { Text(S.playNow) }, onClick = { close(); onPlay() })
-            // Right after the playing item: an earlier item goes to the playing item's old place, which is now just after it.
-            if (!playing && i != current + 1) DropdownMenuItem(
-                text = { Text(S.playNext) },
-                onClick = { close(); hub.moveInQueue(i, if (i < current) current else current + 1) },
-            )
-            DropdownMenuItem(text = { Text(S.moveUp) }, enabled = i > 0, onClick = { close(); hub.moveInQueue(i, i - 1) })
-            DropdownMenuItem(text = { Text(S.moveDown) }, enabled = i < size - 1, onClick = { close(); hub.moveInQueue(i, i + 1) })
             DropdownMenuItem(text = { Text(S.moveToTop) }, enabled = i > 0, onClick = { close(); hub.moveInQueue(i, 0) })
             DropdownMenuItem(text = { Text(S.addToPlaylist) }, onClick = { close(); adding = true })
             DropdownMenuItem(

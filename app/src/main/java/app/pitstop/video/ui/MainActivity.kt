@@ -51,7 +51,17 @@ open class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val language by I18n.language.collectAsState()
-            CompositionLocalProvider(LocalStrings provides Strings(language), LocalCarInstance provides carInstance) {
+            // Everything sized in dp / sp scales with the screen ([UiScale]): same proportions on every phone.
+            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+            val shortSide = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp
+            val scaled = androidx.compose.runtime.remember(baseDensity, shortSide) {
+                val k = UiScale.factor(shortSide)
+                androidx.compose.ui.unit.Density(baseDensity.density * k, baseDensity.fontScale)
+            }
+            CompositionLocalProvider(
+                LocalStrings provides Strings(language), LocalCarInstance provides carInstance,
+                androidx.compose.ui.platform.LocalDensity provides scaled,
+            ) {
             PitstopTheme {
                 androidx.compose.foundation.layout.Box {
                     AppRoot(
