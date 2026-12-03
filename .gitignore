@@ -6,7 +6,6 @@
 .DS_Store
 /build/
 /app/build/
-/desktop/build/
 /captures/
 .externalNativeBuild/
 .cxx/
