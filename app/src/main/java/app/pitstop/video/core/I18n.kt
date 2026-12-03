@@ -905,7 +905,7 @@ class Strings(val language: AppLanguage) {
         "视频或歌曲播放到结尾（或超过 90%）后，会自动从列表中移出。",
     )
 
-    // Desktop app
+    // Desktop app: mostly unused here, but the separate desktop repo generates its text from this file.
     val vlcMissing get() = t("VLC media player is needed to play", "播放需要 VLC 媒体播放器")
     val vlcMissingText get() = t(
         "Install VLC 3 (64-bit) from videolan.org, then restart Pitstop Video. Browsing and search work without it.",

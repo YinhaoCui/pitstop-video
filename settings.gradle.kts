@@ -28,5 +28,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "PitstopVideo"
 include(":app")
-// Lightweight Windows / macOS / Linux player sharing the app's sources (see desktop/README.md).
-include(":desktop")
