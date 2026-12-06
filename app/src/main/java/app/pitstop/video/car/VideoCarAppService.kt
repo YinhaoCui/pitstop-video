@@ -35,6 +35,9 @@ class VideoCarAppService : CarAppService() {
 /** Counts car sessions (one per connection to the car), so the phone can show its safety reminder once each time. */
 object CarConnections {
     val count = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Car sessions open right now; while one is, the media service stays in the foreground. */
+    val open = kotlinx.coroutines.flow.MutableStateFlow(0)
 }
 
 class VideoSession : Session() {
@@ -59,9 +62,15 @@ class VideoSession : Session() {
                 // Safety reminder on connecting: on the car screen here, and on the phone if the app is open.
                 CarToast.makeText(carContext, I18n.s.driveSafely, CarToast.LENGTH_LONG).show()
                 CarConnections.count.value++
+                CarConnections.open.value++
             }
 
-            override fun onStart(owner: LifecycleOwner) = hub.setCarBackground(false)
+            override fun onStart(owner: LifecycleOwner) {
+                hub.setCarBackground(false)
+                // While the app is in front on the car screen Android lets it start the foreground service;
+                // once another app is in front it may not, so make sure the service runs now.
+                app.pitstop.video.player.PlaybackService.start(carContext)
+            }
 
             // Leaving the app on the car screen (opening Maps, Phone, ...) keeps the sound playing (the
             // picture stops, nothing shows it) and it is controlled from the car's media card. With
@@ -72,6 +81,7 @@ class VideoSession : Session() {
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                CarConnections.open.value = (CarConnections.open.value - 1).coerceAtLeast(0)
                 hub.player.pause()
                 runCatching { carInfo?.removeSpeedListener(speedListener) }
                 graph.driving.stopPhoneGps("car")

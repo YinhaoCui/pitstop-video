@@ -3,13 +3,26 @@ package app.pitstop.video.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import app.pitstop.video.car.CarConnections
+import app.pitstop.video.core.I18n
 import app.pitstop.video.graph
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import app.pitstop.video.ui.MainActivity
 
 /**
@@ -22,6 +35,14 @@ import app.pitstop.video.ui.MainActivity
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var carWatch: CoroutineScope? = null
+
+    private val skipButtons get() = listOf(
+        CommandButton.Builder(CommandButton.ICON_PREVIOUS).setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
+            .setSlots(CommandButton.SLOT_BACK).setDisplayName(I18n.s.previous).build(),
+        CommandButton.Builder(CommandButton.ICON_NEXT).setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
+            .setSlots(CommandButton.SLOT_FORWARD).setDisplayName(I18n.s.next).build(),
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -33,7 +54,28 @@ class PlaybackService : MediaSessionService() {
         )
         session = MediaSession.Builder(this, HubPlayer(hub))
             .setSessionActivity(open)
+            // Previous / next named explicitly: the session then tells Android Auto (and other media cards)
+            // to keep the back / forward slots for skip actions (SESSION_EXTRAS_KEY_SLOT_RESERVATION_*), so
+            // the car can't fill them with its own ±10 s seek buttons.
+            .setMediaButtonPreferences(skipButtons)
+            .setSessionExtras(Bundle().apply {
+                putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
+                putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
+            })
             .build()
+            // Media3 runs the notification and the foreground service only for sessions added to the service,
+            // and adds one by itself only when a controller binds to it. In the car (and often on the phone)
+            // none does, so the service never went to the foreground: Android then counted the app as
+            // background and refused it audio focus (no sound after switching apps, play did nothing).
+            .also(::addSession)
+        // A car connecting or leaving changes whether the service must stay in the foreground.
+        carWatch = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).apply {
+            launch {
+                CarConnections.open.map { it > 0 }.distinctUntilChanged().drop(1).collect {
+                    session?.let { s -> runCatching { onUpdateNotification(s, false) } }
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -43,13 +85,22 @@ class PlaybackService : MediaSessionService() {
      * then leave the foreground. Android 17 refuses audio (focus, playback) to a background app without
      * a foreground service, so in the background the next song never started: music "paused" by itself.
      * While the hub loads an item it is meant to play, the service stays in the foreground.
+     *
+     * The same refusal hit Mirror Video in the car: playback started from the car screen, and once another
+     * app was in front there (Maps, Phone, ...) the app counted as background, so the next item or a
+     * resume was refused audio focus ("TAKE_AUDIO_FOCUS rejected, bg" in appops): no sound, play did
+     * nothing. Starting the foreground service again from there is refused too. So while a car is
+     * connected and something is queued, the service never leaves the foreground, paused or not.
      */
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
         val s = graph.hub.state.value
-        super.onUpdateNotification(session, startInForegroundRequired || (s.loading && s.wantsToPlay))
+        val carKeepsForeground = CarConnections.open.value > 0 && s.current != null
+        super.onUpdateNotification(session, startInForegroundRequired || (s.loading && s.wantsToPlay) || carKeepsForeground)
     }
 
     override fun onDestroy() {
+        carWatch?.cancel()
+        carWatch = null
         // Only the session is ours; the player belongs to PlaybackHub.
         session?.release()
         session = null
