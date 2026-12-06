@@ -120,7 +120,7 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
     override fun seekToPreviousMediaItem() = hub.previous()
 
     override fun play() {
-        if (hub.playAllowed()) super.play()
+        if (hub.playAllowed() && !hub.startRestored()) super.play()
     }
 
     /**
@@ -129,10 +129,12 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
      * item again; then the press only marks "play", and the new item starts when it is ready.
      */
     override fun prepare() {
-        if (!hub.state.value.loading) super.prepare()
+        // A queue from last time has nothing in the player yet: play() loads it.
+        if (!hub.state.value.loading && !hub.state.value.restored) super.prepare()
     }
 
     override fun setPlayWhenReady(playWhenReady: Boolean) {
+        if (playWhenReady && hub.playAllowed() && hub.startRestored()) return
         if (!playWhenReady || hub.playAllowed()) super.setPlayWhenReady(playWhenReady)
     }
 }

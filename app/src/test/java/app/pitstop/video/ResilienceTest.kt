@@ -2,6 +2,7 @@ package app.pitstop.video
 
 import app.pitstop.video.core.QualityLadder
 import app.pitstop.video.core.StallTracker
+import app.pitstop.video.core.SkipLimit
 import app.pitstop.video.core.HttpFailure
 import app.pitstop.video.core.httpFailure
 import app.pitstop.video.core.isNetworkErrorCode
@@ -28,6 +29,16 @@ class ResilienceTest {
         assertFalse(t.onStall(0))
         assertFalse(t.onStall(100_000))
         assertFalse(t.onStall(200_000))
+    }
+
+    @Test
+    fun threeUnplayableItemsInARowAreSkipped() {
+        val t = SkipLimit(limit = 3, windowMs = 60_000)
+        repeat(3) { assertTrue(t.allow(100_000L + it * 1_000)) }
+        assertFalse(t.allow(104_000))
+        assertTrue(t.allow(200_000)) // something played in between
+        t.reset()
+        repeat(3) { assertTrue(t.allow(201_000)) }
     }
 
     @Test

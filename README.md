@@ -85,6 +85,10 @@ or NetEase instead.
 - Long-press any item in any list (feeds, search, folders, playlists, the queue) to select several:
   *Select all*, *Invert*, then play, queue, add to a playlist or remove them together. Each item's
   + button opens its own menu: *Play next*, *Add to queue*, *Follow* (its creator), *Download*, add to a playlist.
+- Playing from a following feed, a creator's page or a collection (liked, watch later…) queues that list
+  in its order and keeps loading its next pages; other lists continue with the platform's recommendations.
+- A video that can't be played (deleted, paid, not out yet) is skipped. The queue and the position are
+  still there after the app was closed: press play to go on.
 - Queue rows show thumbnails. Drag the ⋮⋮ grip on the left of a row to reorder; the list scrolls
   when you hold a row near the edge. The ⋮ menu moves a row to the top or removes it;
   *Clear upcoming* empties what's left. Screen readers get *Move up* / *Move down* actions.

@@ -115,6 +115,8 @@ internal fun PagedVideoList(
     view: ListView = ListView(),
     /** An ordered collection ([VideoSource.isPlaylistFeed]): the list is the queue, no recommendations. */
     playlist: Boolean = false,
+    /** A following feed or a creator's videos ([playsInOrder]): the queue is this list, page after page. */
+    inOrder: Boolean = false,
 ) {
     var reload by remember(loadKey) { mutableIntStateOf(0) }
     val remembered = remember(loadKey) { ListMemory.get(loadKey) }
@@ -203,7 +205,9 @@ internal fun PagedVideoList(
                         selection.click(key) {
                             // The queue follows what's shown: the sorted / filtered order.
                             val tracks = shown.filterNot(source::isFolder)
-                            if (playlist) graph.hub.playQueue(tracks, tracks.indexOf(item))
+                            if (playlist || inOrder) graph.hub.playInOrder(tracks, tracks.indexOf(item), l.next, own = playlist) { cursor ->
+                                page(cursor).let { it.copy(items = view.apply(it.items, source::isFolder)) }
+                            }
                             else graph.hub.playBrowsed(tracks, tracks.indexOf(item))
                         }
                     }

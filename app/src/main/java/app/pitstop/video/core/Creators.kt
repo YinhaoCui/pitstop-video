@@ -89,6 +89,10 @@ fun VideoSource.feedsWith(
 /** Feeds a platform opens on: its own, not the follow lists (they ask the platform once per creator). */
 fun isFollowFeed(key: String?) = key == FOLLOWED_WORKS_FEED || key == SAVED_CREATORS_FEED || key == LiveFollow.FEED
 
+/** Following feeds and creators' videos: playing from one queues the list itself, page after page. */
+fun VideoSource.playsInOrder(feed: Feed): Boolean =
+    feed.key == FOLLOWED_WORKS_FEED || feed.key.startsWith(CREATOR_FEED_PREFIX) || isFollowingFeed(feed)
+
 /**
  * Who following [item] follows: a live room's streamer, or a video's / song's creator on platforms
  * that list creators. Null for anything without one (local files, radio, Drive).
