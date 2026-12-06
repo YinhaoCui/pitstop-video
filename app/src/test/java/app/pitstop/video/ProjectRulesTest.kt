@@ -67,7 +67,7 @@ class ProjectRulesTest {
         assertEquals(setOf("audioOnlyWhileDriving"), names)
     }
 
-    /** What real cars accept (see CLAUDE.md): car API 7+, parked flavor is a "game" with CAR_LAUNCHER. */
+    /** What real cars accept (README "Put it on the car screen"): car API 7+, parked flavor is a "game" with CAR_LAUNCHER. */
     @Test fun carManifestFacts() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         val api = Regex("""minCarApiLevel"\s*android:value="(\d+)"""").find(manifest)?.groupValues?.get(1)?.toInt()
