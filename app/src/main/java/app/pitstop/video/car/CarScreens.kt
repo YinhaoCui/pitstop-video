@@ -119,15 +119,23 @@ class PlayerScreen(carContext: CarContext, private val hub: PlaybackHub) : Scree
                 .setOnClickListener { screenManager.push(QueueScreen(carContext, hub)) }.build()
         )
         val actions = strip.build()
-        // Right column (max 4): seek back, seek forward, subtitles on/off, shrink to Browse.
-        // While driving there is no picture (see CarPresentation): previous / next instead.
-        val side = if (s.drivingLocked && !s.soloLive) ActionStrip.Builder()
-            .addAction(Action.Builder().setIcon(carContext.icon(R.drawable.ic_skip_previous)).setOnClickListener { hub.previous() }.build())
-            .addAction(Action.Builder().setIcon(carContext.icon(R.drawable.ic_skip_next)).setOnClickListener { hub.next() }.build())
-            .build()
+        // Right column (max 4), also all that shows while the app sits in Android Auto's side slot: previous /
+        // next video, subtitles on/off, shrink to Browse. Seeking within a video is a drag on the picture or a tap
+        // on its progress bar. A lone live stream has no previous / next: it keeps -10 s / +10 s.
+        // While driving there is no picture (see CarPresentation): previous / next only.
+        val prevAction = Action.Builder().setIcon(carContext.icon(R.drawable.ic_skip_previous)).setOnClickListener { hub.previous() }.build()
+        val nextAction = Action.Builder().setIcon(carContext.icon(R.drawable.ic_skip_next)).setOnClickListener { hub.next() }.build()
+        val side = if (s.drivingLocked && !s.soloLive) ActionStrip.Builder().addAction(prevAction).addAction(nextAction).build()
         else ActionStrip.Builder()
-            .addAction(Action.Builder().setIcon(carContext.icon(R.drawable.ic_replay_10)).setOnClickListener { hub.seekBy(-10_000) }.build())
-            .addAction(Action.Builder().setIcon(carContext.icon(R.drawable.ic_forward_10)).setOnClickListener { hub.seekBy(10_000) }.build())
+            .apply {
+                if (s.soloLive) {
+                    addAction(Action.Builder().setIcon(carContext.icon(R.drawable.ic_replay_10)).setOnClickListener { hub.seekBy(-10_000) }.build())
+                    addAction(Action.Builder().setIcon(carContext.icon(R.drawable.ic_forward_10)).setOnClickListener { hub.seekBy(10_000) }.build())
+                } else {
+                    addAction(prevAction)
+                    addAction(nextAction)
+                }
+            }
             .addAction(
                 Action.Builder()
                     .setIcon(carContext.icon(if (s.subtitle != null) R.drawable.ic_subtitles else R.drawable.ic_subtitles_off))
