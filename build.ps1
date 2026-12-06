@@ -15,6 +15,11 @@ if (-not (Test-Path $props)) {
     "sdk.dir=$($sdk -replace '\\', '\\' -replace ':', '\:')" | Set-Content -Encoding ascii $props
 }
 
+if ($root -cmatch '^[\x00-\x7F]*$') {
+    Push-Location $root
+    try { & .\gradlew.bat @Tasks; exit $LASTEXITCODE } finally { Pop-Location }
+}
+
 # subst prints targets in the console code page (mangling the path), so ask Windows for them in Unicode.
 Add-Type -Namespace Pitstop -Name Dos -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
