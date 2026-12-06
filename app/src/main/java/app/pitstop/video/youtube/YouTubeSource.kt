@@ -269,6 +269,8 @@ class YouTubeSource(private val account: YouTubeAccount) : VideoSource {
     /** The account's own lists keep their order. */
     override fun isPlaylistFeed(feed: Feed) = feed.key in setOf(FEED_LIKED, FEED_WATCH_LATER, FEED_PLAYLISTS, FEED_HISTORY)
 
+    override fun isFollowingFeed(feed: Feed) = feed.key == FEED_SUBSCRIPTIONS
+
     override val supportsRelated get() = true
 
     /** YouTube's "up next" videos from the watch page (the one just loaded to play it), no live streams. */

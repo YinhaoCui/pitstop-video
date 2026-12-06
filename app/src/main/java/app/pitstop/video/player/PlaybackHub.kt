@@ -45,6 +45,11 @@ import app.pitstop.video.core.PlayableStream
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
+import app.pitstop.video.core.FeedPage
+import app.pitstop.video.core.ListPager
+import app.pitstop.video.core.QueuePlace
+import app.pitstop.video.core.SkipLimit
+import app.pitstop.video.core.isConnectionLoss
 import app.pitstop.video.core.VideoQuality
 import app.pitstop.video.core.pickRelated
 import app.pitstop.video.core.withoutBlocked
@@ -104,12 +109,14 @@ data class HubState(
     val repeat: RepeatMode = RepeatMode.OFF,
     /** Data saver "audio only": the current video was fetched without its picture. */
     val noPicture: Boolean = false,
-    /** A recommendation queue: scrolling to its end loads more ([PlaybackHub.exploreMore]). */
+    /** A queue that goes on (recommendations, or the list it was picked from): scrolling to its end loads more ([PlaybackHub.exploreMore]). */
     val endless: Boolean = false,
-    /** More recommendations are being fetched. */
+    /** More items for an [endless] queue are being fetched. */
     val loadingMore: Boolean = false,
     /** The playing live room's own qualities and lines (its platform's menu); null when it has none. */
     val liveOptions: LiveOptions? = null,
+    /** The player is still empty (a queue from the last time the app ran): pressing play loads the item. */
+    val restored: Boolean = false,
     /** The picture's shape (width / height) once the video reports its size; the last video's until then. */
     val videoAspect: Float? = null,
 ) {
@@ -176,6 +183,7 @@ class PlaybackHub(
                 _state.update { it.copy(buffering = playbackState == Player.STATE_BUFFERING) }
                 if (playbackState == Player.STATE_READY) {
                     reconnectAttempts = 0
+                    picked = null
                     if (_state.value.error == I18n.s.reconnecting) _state.update { it.copy(error = null) }
                     prefetchNext()
                 }
@@ -185,6 +193,7 @@ class PlaybackHub(
                 ) onStall()
                 lastState = playbackState
                 if (playbackState == Player.STATE_ENDED) {
+                    skips.reset()
                     _state.value.let { s -> LaterLists.completes(s.queue, s.index)?.let(onFinished) }
                     when {
                         // A live stream never really ends (FLV is one long download): the server cut it off, so rejoin.
@@ -295,7 +304,7 @@ class PlaybackHub(
                         HttpFailure.RETRY -> if (reconnectAttempts < 6) { reconnect(); return }
                         HttpFailure.FAIL -> Unit
                     }
-                    _state.update { it.copy(error = I18n.s.serverRefused(status)) }
+                    unplayable(I18n.s.serverRefused(status))
                     return
                 }
                 if (isNetworkErrorCode(error.errorCode) && cur != null && reconnectAttempts < 6) {
@@ -309,7 +318,7 @@ class PlaybackHub(
                     playAt(s.queue, s.index)
                     return
                 }
-                _state.update { it.copy(error = "Playback error: ${error.errorCodeName}") }
+                unplayable("Playback error: ${error.errorCodeName}")
             }
         })
     }
@@ -359,8 +368,11 @@ class PlaybackHub(
     fun playQueue(queue: List<VideoItem>, index: Int = 0) {
         if (index !in queue.indices) return
         relatedMode = false
+        listPager = null
         browsedFrom = null
         relatedJob?.cancel()
+        picked = queue[index]
+        skips.reset()
         unshuffled = queue
         if (_state.value.shuffle) {
             val first = queue[index]
@@ -369,7 +381,7 @@ class PlaybackHub(
     }
 
     /**
-     * Plays the item picked from a discovery list (recommended, popular, a search, a creator's page).
+     * Plays the item picked from a discovery list (recommended, popular, a search).
      * Where the platform recommends what comes next ([VideoSource.related]), the queue is the item plus
      * [RELATED_COUNT] of those, topped up again when the last one starts; otherwise the list is the queue.
      * Live streams play alone (the other rooms of a list are not "up next").
@@ -387,12 +399,37 @@ class PlaybackHub(
         }
     }
 
+    /**
+     * Plays from a list that is followed in its order (a following feed, a creator's videos): the loaded
+     * [list] is the queue, and the pages after it ([next] = the cursor of the first one) are added as it
+     * plays on. Live streams play alone, as in [playBrowsed]. [own]: the user's own collection (liked,
+     * watch later ...), which keeps blocked items.
+     */
+    fun playInOrder(list: List<VideoItem>, index: Int, next: String?, own: Boolean = false, page: suspend (cursor: String) -> FeedPage) {
+        val item = list.getOrNull(index) ?: return
+        if (item.source.live) { playQueue(listOf(item)); return }
+        playQueue(list, index)
+        if (next != null) {
+            keepBlocked = own
+            listPager = ListPager(next, page)
+        }
+    }
+
+    private var keepBlocked = false
+
+    /** The rest of the list being played ([playInOrder]); null when there is none. */
+    private var listPager: ListPager? = null
+        set(value) {
+            field = value
+            _state.update { it.copy(endless = value != null || relatedMode) }
+        }
+
     /** The queue is topped up with the platform's recommendations ([playBrowsed]), endlessly. */
     private var relatedMode = false
         set(value) {
             field = value
             if (!value) usedSeeds.clear()
-            _state.update { it.copy(endless = value) }
+            _state.update { it.copy(endless = value || listPager != null) }
         }
     /** The list a related queue was started from: played as before if the platform recommends nothing. */
     private var browsedFrom: Pair<List<VideoItem>, Int>? = null
@@ -400,13 +437,50 @@ class PlaybackHub(
     /** Queue items whose recommendations were already added ([keyOf]). */
     private val usedSeeds = HashSet<String>()
 
+    /** Item [i] of a queue ending at [last] started: an endless queue gets more before it runs out. */
+    private fun topUp(i: Int, last: Int) {
+        // List pages are asked for a little early, so a failed request has another chance.
+        if (i >= last - (if (listPager != null) LIST_AHEAD else 0)) exploreMore()
+    }
+
+    /** The next page of the list being played ([playInOrder]). */
+    private fun loadListPage(pager: ListPager) {
+        relatedJob = scope.launch {
+            _state.update { it.copy(loadingMore = true) }
+            try {
+                val queue = _state.value.queue
+                val found = withContext(Dispatchers.IO) {
+                    pager.more(queue) { page ->
+                        page.filterNot { item -> sources[item.source]?.let { it.isFolder(item) || (!keepBlocked && it.isBlocked(item)) } == true }
+                    }
+                }
+                if (listPager !== pager) return@launch
+                if (found.isNotEmpty()) {
+                    val s = _state.value
+                    unshuffled = unshuffled + found
+                    applyQueue(QueueOps.Result(s.queue + if (s.shuffle) found.shuffled() else found, s.index))
+                }
+                if (pager.next == null) listPager = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Offline or refused: asked again when the next item starts or the queue is scrolled.
+            } finally {
+                _state.update { it.copy(loadingMore = false) }
+            }
+        }
+    }
+
     /**
-     * More recommendations for a related queue: the last one started, or the queue scrolled to its end.
+     * More for an endless queue: the last item started, or the queue was scrolled to its end. A list
+     * played in order goes on with its next page; a related queue gets more recommendations.
      * They come from the newest item not asked yet, so each batch leads further from the first pick
      * (an item with nothing new hands over to the one before it).
      */
     fun exploreMore() {
-        if (!relatedMode || relatedJob?.isActive == true) return
+        if (relatedJob?.isActive == true) return
+        listPager?.let { loadListPage(it); return }
+        if (!relatedMode) return
         val source = { item: VideoItem -> sources[item.source]?.takeIf { it.supportsRelated } }
         relatedJob = scope.launch {
             _state.update { it.copy(loadingMore = true) }
@@ -447,7 +521,91 @@ class PlaybackHub(
     /** Jumps to [index] in the current queue (keeps the shuffled order). */
     fun jumpTo(index: Int) {
         val s = _state.value
-        if (index in s.queue.indices && index != s.index) playAt(s.queue, index)
+        if (index !in s.queue.indices || index == s.index) return
+        picked = s.queue[index]
+        skips.reset()
+        playAt(s.queue, index)
+    }
+
+    // --- The queue of last time ([QueueMemory]) ---------------------------------------------------
+
+    /** Shows the [queue] of the last time the app ran, paused; [startRestored] plays it from [place]. */
+    fun restore(queue: List<VideoItem>, place: QueuePlace) {
+        if (_state.value.current != null || place.index !in queue.indices) return
+        unshuffled = queue
+        relatedMode = place.related
+        resumeAtMs = place.positionMs
+        _state.update { it.copy(queue = queue, index = place.index, restored = true) }
+    }
+
+    /** Play was pressed on a restored queue: loads it where it was left. False when there is none. */
+    fun startRestored(): Boolean {
+        val s = _state.value
+        if (!s.restored) return false
+        picked = s.current
+        playAt(s.queue, s.index)
+        return true
+    }
+
+    /** Where playback is now, to come back to. */
+    fun place(): QueuePlace {
+        val s = _state.value
+        val position = when {
+            // The player is empty or still holds the item before.
+            s.restored || s.loading -> resumeAtMs
+            player.playbackState == Player.STATE_ENDED || player.currentMediaItem?.mediaId != s.current?.id -> 0
+            else -> player.currentPosition
+        }
+        return QueuePlace(s.index, position, relatedMode)
+    }
+
+    // --- Items that can't be played ---------------------------------------------------------------
+
+    /** The item the user tapped, until it plays: if it can't, they are told why instead of it being skipped. */
+    private var picked: VideoItem? = null
+    private val skips = SkipLimit()
+
+    /**
+     * The current item can't be played (deleted, paid, not released yet ...): the next one starts. It stays,
+     * with [message], when the user picked it, nothing follows, or too many in a row failed.
+     */
+    private fun unplayable(message: String) {
+        val s = _state.value
+        val item = s.current
+        // Nothing in the player yet (the first item since the app started): play tries again.
+        val stop = { _state.update { it.copy(loading = false, error = message, restored = player.mediaItemCount == 0) } }
+        val wraps = s.repeat == RepeatMode.ALL && s.queue.size > 1
+        if (item == null || picked?.let { LaterLists.same(it, item) } == true || !player.playWhenReady || !online.value ||
+            s.repeat == RepeatMode.ONE || (s.upNext.isEmpty() && !wraps && !s.endless) ||
+            !skips.allow(android.os.SystemClock.elapsedRealtime())
+        ) {
+            stop()
+            return
+        }
+        android.util.Log.i("PlaybackHub", "Skipping ${keyOf(item)}: $message")
+        val skip = {
+            next()
+            showBriefly(I18n.s.skippedUnplayable(item.title))
+        }
+        // Loading more of an endless queue normally happens when an item starts, which this one didn't.
+        topUp(s.index, s.queue.lastIndex)
+        if (s.upNext.isNotEmpty() || !s.endless) { skip(); return }
+        _state.update { it.copy(loading = true) }
+        scope.launch {
+            relatedJob?.join()
+            val now = _state.value
+            if (now.current?.let(::keyOf) != keyOf(item)) return@launch
+            if (now.upNext.isNotEmpty() || wraps) skip() else stop()
+        }
+    }
+
+    /** A notice in place of the error, for a few seconds. */
+    private fun showBriefly(message: String) {
+        _state.update { it.copy(error = message) }
+        scope.launch {
+            kotlinx.coroutines.delay(5_000)
+            _state.update { if (it.error == message) it.copy(error = null) else it }
+        }
     }
 
     // --- Queue editing (queue screen long-press menu, item menus) ---------------------------------
@@ -556,12 +714,13 @@ class PlaybackHub(
         precacheJob?.cancel()
         relatedJob?.cancel()
         relatedMode = false
+        listPager = null
         dropQueued()
         player.stop()
         player.clearMediaItems()
         unshuffled = emptyList()
         prefetched = null
-        _state.update { it.copy(queue = emptyList(), index = -1, loading = false, error = null) }
+        _state.update { it.copy(queue = emptyList(), index = -1, loading = false, error = null, restored = false) }
     }
 
     /** Plays [queue] in random order, with shuffle switched on. */
@@ -631,6 +790,8 @@ class PlaybackHub(
             stalls.reset()
         }
         val sameItem = _state.value.current?.let(::keyOf) == queue.getOrNull(index)?.let(::keyOf)
+        // The position to resume at belongs to the item that was interrupted.
+        if (!sameItem) resumeAtMs = 0
         // Leaving an item played past 90% counts as finishing it (an ended one was counted already).
         val leaving = _state.value
         if (!sameItem && player.playbackState != Player.STATE_ENDED && LaterLists.finished(player.currentPosition, player.duration)) {
@@ -642,7 +803,7 @@ class PlaybackHub(
         _state.update {
             it.copy(
                 queue = queue, index = index, loading = true, error = if (keepError) it.error else null,
-                noPicture = sameItem && it.noPicture,
+                noPicture = sameItem && it.noPicture, restored = false,
                 // The same room keeps its menu while it reloads (a new quality or line was picked).
                 liveOptions = if (sameItem) it.liveOptions else null,
             )
@@ -710,17 +871,17 @@ class PlaybackHub(
                 resumeAtMs = 0
                 player.playWhenReady = playAllowed()
                 _state.update { it.copy(loading = false) }
-                if (relatedMode && i == q.lastIndex) exploreMore()
+                topUp(i, q.lastIndex)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Resolving failed while reconnecting (still offline / server hiccup): keep trying.
-                if (keepError && reconnectAttempts < 6 && e is java.io.IOException) {
+                // Resolving failed while reconnecting (still offline / server hiccup): keep trying. The same
+                // when the connection drops just as the next item of the queue comes up.
+                val retry = keepError || !online.value || (picked == null && isConnectionLoss(e))
+                if (retry && reconnectAttempts < 6 && e is java.io.IOException) {
                     _state.update { it.copy(loading = false) }
-                    reconnect()
-                } else {
-                    _state.update { it.copy(loading = false, error = e.message ?: e.javaClass.simpleName) }
-                }
+                    reconnect(resumeAtMs)
+                } else unplayable(e.message ?: e.javaClass.simpleName)
             }
         }
     }
@@ -815,10 +976,9 @@ class PlaybackHub(
     }
 
     /** Lost connection or an expired stream link: wait for the network, get a fresh link, resume at the same second. */
-    private fun reconnect() {
+    private fun reconnect(position: Long = player.currentPosition) {
         val s = _state.value
         if (s.current == null) return
-        val position = player.currentPosition
         val attempt = reconnectAttempts++
         _state.update { it.copy(error = I18n.s.reconnecting) }
         reconnectJob?.cancel()
@@ -844,11 +1004,7 @@ class PlaybackHub(
         StreamPolicy.capHeight = lower
         resumeAtMs = player.currentPosition
         playAt(s.queue, s.index)
-        _state.update { it.copy(error = I18n.s.qualityLowered(lower)) }
-        scope.launch {
-            kotlinx.coroutines.delay(5_000)
-            _state.update { if (it.error == I18n.s.qualityLowered(lower)) it.copy(error = null) else it }
-        }
+        showBriefly(I18n.s.qualityLowered(lower))
     }
 
     /**
@@ -859,6 +1015,7 @@ class PlaybackHub(
     private fun prefetchNext() {
         val s = _state.value
         val next = s.queue.getOrNull(s.index + 1) ?: return
+        if (s.restored) return
         if (next.id.startsWith(COLLECTION_PREFIX) || next.source == SourceId.LOCAL) return
         // Live links expire quickly and radio streams never end: nothing useful to prefetch.
         if (next.source.live || next.source == SourceId.RADIO) return
@@ -960,7 +1117,7 @@ class PlaybackHub(
         loadControl.fastStart = true
         _state.update { it.copy(index = i, error = null, noPicture = stream.audioOnly) }
         pokeInfo()
-        if (relatedMode && i == s.queue.lastIndex) exploreMore()
+        topUp(i, s.queue.lastIndex)
         prefetchNext()
     }
 
@@ -1042,6 +1199,7 @@ class PlaybackHub(
             return
         }
         if (!playAllowed()) return
+        if (startRestored()) return
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         player.play()
     }
@@ -1184,7 +1342,14 @@ class PlaybackHub(
         // DefaultMediaSourceFactory handles HLS / DASH / progressive and side-loaded subtitles.
         val factory = DefaultMediaSourceFactory(dataSource)
             // Retry failed chunk downloads a few times before surfacing an error.
-            .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(6))
+            .setLoadErrorHandlingPolicy(object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(6) {
+                override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                    // A file that is gone won't come back (a segment of a live stream may).
+                    val status = (info.exception as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+                    val gone = status != null && httpFailure(status) == HttpFailure.FAIL
+                    return if (gone && !stream.live && stream.kind == PlayableStream.Kind.PROGRESSIVE) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+                }
+            })
         val video = factory.createMediaSource(mediaItem)
         val audioUri = stream.audioUri ?: return video
         return MergingMediaSource(true, video, factory.createMediaSource(MediaItem.fromUri(audioUri)))
@@ -1196,6 +1361,8 @@ class PlaybackHub(
         const val MAX_REFUSAL_RETRIES = 3
         /** Recommendations added to a related queue at a time. */
         const val RELATED_COUNT = 10
+        /** A list played in order loads its next page when this many items are left. */
+        const val LIST_AHEAD = 2
         /** Items asked for recommendations, at most, before a load gives up (none had anything new). */
         const val MAX_SEEDS_PER_LOAD = 3
     }

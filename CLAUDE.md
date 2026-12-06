@@ -16,10 +16,15 @@ Car App Library 1.7 for the car. See README.md for the architecture overview.
   by item + file path (`MediaCacheKeys`, since links are re-signed on every resolve). Live, radio and
   HLS/DASH never are. `prefetchNext` writes the next item's first MB ahead; the next *song* is also appended
   to ExoPlayer for gapless play (`queueGapless`), and any queue / repeat edit must `dropQueued()` it.
-- Queues: picking from a discovery list (`playBrowsed`: recommended, popular, search, categories, creator
-  pages) plays the item + 10 of `VideoSource.related`, topped up endlessly (`exploreMore`: when the last
-  starts or the queue list is scrolled to its end; seeds = newest item not asked yet). Ordered collections
-  (`VideoSource.isPlaylistFeed`, folders, app playlists) use `playQueue` and keep their order.
+- Queues: picking from a discovery list (`playBrowsed`: recommended, popular, search, categories)
+  plays the item + 10 of `VideoSource.related`, topped up endlessly (`exploreMore`: when the last
+  starts or the queue list is scrolled to its end; seeds = newest item not asked yet). Following feeds and
+  creator pages (`VideoSource.playsInOrder`) use `playInOrder`: the list itself is the queue and its next
+  pages are appended as it plays (`core/ListPager`); so do `VideoSource.isPlaylistFeed` collections (liked,
+  favourites ...). Folders and app playlists use `playQueue` and keep their order.
+- Items that can't be played are skipped (`PlaybackHub.unplayable`), except one the user just tapped. The queue
+  and position survive a restart (`player/QueueMemory`): `HubState.restored` = shown, but the player is empty
+  until play (`startRestored`).
 - Blocklist (`core/Blocklist`; the desktop repo reads the same `blocked.json` format): creators, single videos and categories
   (`VideoItem.category`, filled by Bilibili, Bili live, Douyu and Twitch lists; `VideoSource.blocksCategories`,
   `categoryBlock` expands a zone / parent area to what is under it). Filtered from feeds, searches, creator

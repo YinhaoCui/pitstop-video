@@ -19,6 +19,28 @@ class StallTracker(private val windowMs: Long = 90_000, private val limit: Int =
     fun reset() = stalls.clear()
 }
 
+/**
+ * Items that can't be played are skipped, but not endlessly: after [limit] in a row (each within
+ * [windowMs] of the one before) something else is wrong, and playback stops with the error.
+ */
+class SkipLimit(private val limit: Int = 3, private val windowMs: Long = 60_000) {
+    private var count = 0
+    private var last = 0L
+
+    /** An item failed at [nowMs]: true when it may be skipped. */
+    fun allow(nowMs: Long): Boolean {
+        if (nowMs - last > windowMs) count = 0
+        last = nowMs
+        return ++count <= limit
+    }
+
+    fun reset() { count = 0 }
+}
+
+/** The connection failed, rather than the server answering that something can't be played. */
+fun isConnectionLoss(e: Throwable): Boolean =
+    e is java.net.UnknownHostException || e is java.net.SocketException || e is java.net.SocketTimeoutException
+
 object QualityLadder {
     val steps = listOf(1080, 720, 480, 360)
 

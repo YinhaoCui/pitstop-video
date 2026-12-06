@@ -54,6 +54,8 @@ import app.pitstop.video.netease.NeteaseSource
 import app.pitstop.video.youtube.YouTubeMusicSource
 import app.pitstop.video.player.DrivingMonitor
 import app.pitstop.video.player.PlaybackHub
+import app.pitstop.video.player.QueueMemory
+import app.pitstop.video.core.QueueStore
 import app.pitstop.video.youtube.NewPipeDownloader
 import app.pitstop.video.youtube.YouTubeAccount
 import app.pitstop.video.youtube.YouTubeSource
@@ -175,6 +177,7 @@ class AppGraph(app: Application) {
         PlaybackHub(app, sources.associateBy { it.id }, http, driving).also {
             it.setInCarDevice(inCarDevice)
             it.onFinished = later::finished
+            QueueMemory(it, QueueStore(File(app.filesDir, "queue.json"), File(app.filesDir, "queue_place.json"))).start()
         }
     }
 

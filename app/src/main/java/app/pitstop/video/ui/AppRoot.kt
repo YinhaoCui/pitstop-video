@@ -113,6 +113,7 @@ import app.pitstop.video.core.SAVED_CREATORS_FEED
 import app.pitstop.video.core.feedsWith
 import app.pitstop.video.core.loadFeed
 import app.pitstop.video.core.loadFeedPage
+import app.pitstop.video.core.playsInOrder
 import androidx.compose.material3.InputChip
 import app.pitstop.video.core.asFeed
 import app.pitstop.video.core.FeedPage
@@ -316,10 +317,11 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
                 val current = state.current
                 val style by Settings.playerStyle.collectAsStateWithLifecycle()
                 val floating = style == PlayerStyle.FLOATING
-                LaunchedEffect(current?.id, state.isMusic, floating) {
+                LaunchedEffect(current?.id, state.isMusic, floating, state.restored) {
                     if (current == null) playerOpen = false
                     // The floating window already shows the video, so only the page style auto-opens.
-                    else if (!floating && !state.isMusic && autoOpenedFor != current.id) { autoOpenedFor = current.id; playerOpen = true }
+                    // The queue of last time waits in the mini bar until it's played.
+                    else if (!floating && !state.isMusic && !state.restored && autoOpenedFor != current.id) { autoOpenedFor = current.id; playerOpen = true }
                 }
                 // The library stays composed under the player, so open folders / scroll survive.
                 Box(Modifier.fillMaxSize()) {
@@ -792,7 +794,7 @@ fun PhonePlayer(
             onRelease = { it.player = null },
         )
         // Switching items: the next one's cover and a spinner, not the last frame of the previous video.
-        val loadingItem = s.current.takeIf { s.loading && !elsewhere && !s.drivingLocked }
+        val loadingItem = s.current.takeIf { (s.loading || s.restored) && !elsewhere && !s.drivingLocked }
         if (loadingItem != null) {
             val cover by produceState(graph.thumbnails.cached(loadingItem), loadingItem) { value = graph.thumbnails.load(loadingItem, 600) }
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -802,7 +804,9 @@ fun PhonePlayer(
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                     )
                 }
-                CircularProgressIndicator(color = Color.White)
+                // The queue of last time: the player is still empty, so its own play button can't work.
+                if (s.restored) PlayButton(false, graph.hub::togglePause)
+                else CircularProgressIndicator(color = Color.White)
             }
         }
         zoomHint?.let { hint ->
@@ -1003,6 +1007,7 @@ internal fun SourceTab(
             ),
             view = view,
             playlist = q == null && (cat ?: feed)?.let(source::isPlaylistFeed) == true,
+            inOrder = q == null && (cat ?: feed)?.let(source::playsInOrder) == true,
             page = { cursor ->
                 when {
                     q != null -> source.searchPage(q, cursor, searchPicked)

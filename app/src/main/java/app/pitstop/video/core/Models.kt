@@ -217,10 +217,13 @@ interface VideoSource {
 
     /**
      * True for feeds that are an ordered collection (favourites, liked, watch later, a chart, daily
-     * picks): playing from one keeps the list as the queue. Other feeds (recommended, popular, a search,
-     * a creator's page) are discovery lists: playing from one queues [related] items instead.
+     * picks): playing from one keeps the list as the queue. Other feeds (recommended, popular, a search)
+     * are discovery lists: playing from one queues [related] items instead, unless they [playsInOrder].
      */
     fun isPlaylistFeed(feed: Feed): Boolean = false
+
+    /** True for the account's following / subscriptions feed: playing from it goes on down the feed. */
+    fun isFollowingFeed(feed: Feed): Boolean = false
 
     /** True when [related] gives the platform's own "up next" / similar items. */
     val supportsRelated: Boolean get() = false

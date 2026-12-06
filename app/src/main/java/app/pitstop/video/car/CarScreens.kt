@@ -8,6 +8,9 @@ import app.pitstop.video.core.following
 import app.pitstop.video.core.feedsFor
 import app.pitstop.video.core.feedsWith
 import app.pitstop.video.core.loadFeed
+import app.pitstop.video.core.loadFeedPage
+import app.pitstop.video.core.playsInOrder
+import app.pitstop.video.core.FeedPage
 
 import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
@@ -274,7 +277,7 @@ class SourceScreen(carContext: CarContext, private val hub: PlaybackHub, private
                     .setOnClickListener {
                         if (feed.key == SAVED_CREATORS_FEED) screenManager.push(CarCreatorsScreen(carContext, hub, source))
                         else if (feed.key == FOLLOWED_WORKS_FEED) screenManager.push(
-                            ResultsScreen(carContext, hub, "$name · ${feed.title}") { source.followedWorks(carContext.graph.creators) }
+                            ResultsScreen(carContext, hub, "$name · ${feed.title}", pages = { FeedPage(source.followedWorks(carContext.graph.creators)) })
                         )
                         // Following on the car: only the rooms that are live now.
                         else if (feed.key == LiveFollow.FEED) screenManager.push(
@@ -282,9 +285,16 @@ class SourceScreen(carContext: CarContext, private val hub: PlaybackHub, private
                                 source.following(carContext.graph.creators).filter { it.live }.mapNotNull { it.item }
                             }
                         )
-                        // Collections (favourites, charts ...) play in their order; discovery feeds queue recommendations.
+                        // Following feeds and collections (favourites, charts ...) play in their order;
+                        // discovery feeds queue recommendations.
+                        else if (source.playsInOrder(feed) || source.isPlaylistFeed(feed)) screenManager.push(
+                            ResultsScreen(
+                                carContext, hub, "$name · ${feed.title}", browsed = !source.isPlaylistFeed(feed),
+                                pages = { source.loadFeedPage(feed, it) },
+                            )
+                        )
                         else screenManager.push(
-                            ResultsScreen(carContext, hub, "$name · ${feed.title}", browsed = !source.isPlaylistFeed(feed)) { source.loadFeed(feed) }
+                            ResultsScreen(carContext, hub, "$name · ${feed.title}") { source.loadFeed(feed) }
                         )
                     }.build()
             )
@@ -303,7 +313,7 @@ class CarCreatorsScreen(carContext: CarContext, private val hub: PlaybackHub, pr
             list.addItem(
                 Row.Builder().setTitle(feed.title).setBrowsable(true)
                     .setOnClickListener {
-                        screenManager.push(ResultsScreen(carContext, hub, "$name · ${feed.title}") { source.loadFeed(feed) })
+                        screenManager.push(ResultsScreen(carContext, hub, "$name · ${feed.title}", pages = { source.loadFeedPage(feed, it) }))
                     }.build()
             )
         }
@@ -340,9 +350,13 @@ class ResultsScreen(
      * stream alone). False for playlists and collections, which become the queue as they are.
      */
     private val browsed: Boolean = true,
-    private val loader: suspend () -> List<VideoItem>,
+    /** A list played in its order, page after page ([playsInOrder]); replaces [loader]. */
+    private val pages: (suspend (cursor: String?) -> FeedPage)? = null,
+    private val loader: suspend () -> List<VideoItem> = { emptyList() },
 ) : Screen(carContext) {
     private var items: List<VideoItem>? = null
+    /** Cursor of the page after [items] ([pages]). */
+    private var next: String? = null
     private var error: String? = null
     private val thumbs = mutableMapOf<String, Bitmap>()
 
@@ -350,8 +364,9 @@ class ResultsScreen(
         refreshOn(hub) { it.wantsToPlay }
         lifecycleScope.launch {
             try {
+                val found = pages?.invoke(null)?.also { next = it.next }?.items ?: loader()
                 // Blocked creators never show in feeds and searches (the user's playlists keep everything).
-                items = loader().let { list -> if (browsed) list.filterNot { carContext.graph.source(it.source).isBlocked(it) } else list }
+                items = if (browsed) found.filterNot { carContext.graph.source(it.source).isBlocked(it) } else found
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -378,7 +393,11 @@ class ResultsScreen(
             val row = Row.Builder()
                 .setTitle(item.title.ifBlank { "—" })
                 .setOnClickListener {
-                    if (browsed) hub.playBrowsed(loaded, i) else hub.playQueue(loaded, i)
+                    when {
+                        pages != null -> hub.playInOrder(loaded, i, next, own = !browsed, pages)
+                        browsed -> hub.playBrowsed(loaded, i)
+                        else -> hub.playQueue(loaded, i)
+                    }
                     screenManager.popToRoot()
                 }
             val sub = listOfNotNull(item.author?.takeIf { it.isNotBlank() }, formatDuration(item.durationSec).ifEmpty { null })
