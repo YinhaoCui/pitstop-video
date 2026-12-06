@@ -30,10 +30,12 @@ class ProjectRulesTest {
         val starts = funStart.findAll(src).toList()
         val edits = Regex("""copy\([^)]*\b(queue|repeat)\s*=""")
         val handled = Regex("""\b(dropQueued|dropQueuedUnlessNext|applyQueue|playAt|stopAll)\s*\(""")
+        // A function that returns when something is playing never has a gapless song to drop (e.g. restore).
+        val onlyWhenIdle = Regex("""current\s*!=\s*null[^\n]*\breturn\b""")
         val bad = starts.mapIndexedNotNull { i, m ->
             val body = src.substring(m.range.last + 1, starts.getOrNull(i + 1)?.range?.first ?: src.length)
             val name = m.groupValues[1]
-            name.takeIf { edits.containsMatchIn(body) && !handled.containsMatchIn(body) }
+            name.takeIf { edits.containsMatchIn(body) && !handled.containsMatchIn(body) && !onlyWhenIdle.containsMatchIn(body) }
         }
         assertTrue("PlaybackHub functions edit queue/repeat without dropping the gapless song: $bad", bad.isEmpty())
     }
