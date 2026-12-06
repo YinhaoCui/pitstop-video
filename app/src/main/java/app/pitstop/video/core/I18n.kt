@@ -578,6 +578,7 @@ class Strings(val language: AppLanguage) {
         401, 403 -> t("The server refused access to this file (HTTP $status). Try signing in again.", "服务器拒绝访问此文件（HTTP $status），请尝试重新登录。")
         else -> t("The server refused to play this (HTTP $status).", "服务器拒绝播放此内容（HTTP $status）。")
     }
+    fun skippedUnplayable(title: String) = t("Skipped, can't be played: $title", "无法播放，已跳过：$title")
     fun qualityLowered(h: Int) = t("Slow connection: switched to ${h}p", "网络较慢，已切换到 ${h}p")
     val nowPlaying get() = t("Now playing", "正在播放")
     val carPickSomething get() = t("Pick something in Browse.", "在“浏览”里选一个开始播放。")

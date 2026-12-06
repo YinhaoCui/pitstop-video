@@ -103,10 +103,12 @@ fun CreatorPage(graph: AppGraph, source: VideoSource, id: String, name: String, 
             SortFilterChip(active = picked.isNotEmpty() || !view.isDefault) { showSortFilter = true }
         }
         // Endless: older videos load as the end of the list comes into view.
+        // The queue keeps loading pages after this screen changes, so it holds on to the options of now.
+        val options = picked
         PagedVideoList(
-            graph, source, loadKey = listOf(source.id, id, picked),
-            page = { cursor -> source.creatorPage(id, cursor, picked) },
-            onFolder = {}, onCreator = null, onAdd = null, view = view,
+            graph, source, loadKey = listOf(source.id, id, options),
+            page = { cursor -> source.creatorPage(id, cursor, options) },
+            onFolder = {}, onCreator = null, onAdd = null, view = view, inOrder = true,
         )
     }
 }

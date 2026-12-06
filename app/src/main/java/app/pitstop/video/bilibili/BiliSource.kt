@@ -129,6 +129,8 @@ class BiliSource(private val api: BiliApi, private val cookies: BiliCookieJar) :
 
     override fun isPlaylistFeed(feed: Feed) = feed.key == FEED_FAVOURITES
 
+    override fun isFollowingFeed(feed: Feed) = feed.key == FEED_FOLLOWING
+
     override val supportsRelated get() = true
 
     override suspend fun related(item: VideoItem) = api.related(item.id, SourceId.BILIBILI)
