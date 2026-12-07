@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.annotation.OptIn
+import androidx.car.app.connection.CarConnection
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -36,6 +39,8 @@ import app.pitstop.video.ui.MainActivity
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var carWatch: CoroutineScope? = null
+    private var carType: LiveData<Int>? = null
+    private var carTypeObserver: Observer<Int>? = null
 
     private val skipButtons get() = listOf(
         CommandButton.Builder(CommandButton.ICON_PREVIOUS).setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
@@ -52,7 +57,12 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, HubPlayer(hub))
+        val player = HubPlayer(hub)
+        // Connected to Android Auto (whether or not this app is open on the car screen): see HubPlayer.inCar.
+        carTypeObserver = Observer<Int> { player.inCar = it == CarConnection.CONNECTION_TYPE_PROJECTION }.also { o ->
+            carType = CarConnection(this).type.also { it.observeForever(o) }
+        }
+        session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
             // Previous / next named explicitly: the session then tells Android Auto (and other media cards)
             // to keep the back / forward slots for skip actions (SESSION_EXTRAS_KEY_SLOT_RESERVATION_*), so
@@ -100,6 +110,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         carWatch?.cancel()
+        carTypeObserver?.let { o -> carType?.removeObserver(o) }
         carWatch = null
         // Only the session is ours; the player belongs to PlaybackHub.
         session?.release()
@@ -132,18 +143,31 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
     /**
      * Android Auto's media card (and some notifications) show -10 s / +10 s instead of previous / next
      * whenever seeking back / forward is offered, so it isn't: those buttons switch songs and videos.
-     * Seeking within an item stays on the phone and car player screens.
+     * While the phone is connected to Android Auto ([inCar]) seeking to a position isn't offered either:
+     * the car's media card built its ±10 s from that too (0.8.1-0.8.6). Away from the car the lock screen
+     * and notification keep their draggable progress bar. The phone and car player screens use their own
+     * player and always seek.
      */
-    private val hidden = if (!forSession) Player.Commands.EMPTY
-    else Player.Commands.Builder().addAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD).build()
+    private fun hidden(): IntArray = when {
+        !forSession -> intArrayOf()
+        inCar -> intArrayOf(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        else -> intArrayOf(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
+    }
+
+    /** Phone connected to Android Auto (set by [PlaybackService]); see [hidden]. */
+    var inCar = false
+        set(value) {
+            if (field == value) return
+            field = value
+            val commands = availableCommands
+            wrapped.values.toList().forEach { it.onAvailableCommandsChanged(commands) }
+        }
 
     override fun getAvailableCommands(): Player.Commands =
-        super.getAvailableCommands().buildUpon().addAll(extra).apply {
-            if (forSession) removeAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
-        }.build()
+        super.getAvailableCommands().buildUpon().addAll(extra).removeAll(*hidden()).build()
 
     override fun isCommandAvailable(command: Int): Boolean =
-        !hidden.contains(command) && (extra.contains(command) || super.isCommandAvailable(command))
+        command !in hidden() && (extra.contains(command) || super.isCommandAvailable(command))
 
     /**
      * The session learns about command changes from player events, and ForwardingPlayer passes on the

@@ -128,6 +128,7 @@ open class MainActivity : ComponentActivity() {
             graph.hub.setOnCarDisplay(true)
             graph.driving.startPhoneGps("parked")
         } else phoneStarted++
+        graph.hub.setPhoneOpen(phoneStarted > 0 && !graph.inCarDevice)
         // The media session service gives background playback, notification and lock-screen controls.
         PlaybackService.start(this)
         graph.hub.setPhoneBackground(false)
@@ -142,6 +143,7 @@ open class MainActivity : ComponentActivity() {
             carStarted = (carStarted - 1).coerceAtLeast(0)
             if (carStarted == 0) graph.hub.setOnCarDisplay(false)
         } else phoneStarted = (phoneStarted - 1).coerceAtLeast(0)
+        if (!isChangingConfigurations) graph.hub.setPhoneOpen(phoneStarted > 0 && !graph.inCarDevice)
         // Another window of the app (car or phone, or this one's replacement) still shows: leave playback alone.
         val otherVisible = phoneStarted > 0 || graph.hub.state.value.onCarDisplay
         if (!isChangingConfigurations && !graph.hub.state.value.carActive && !otherVisible) {

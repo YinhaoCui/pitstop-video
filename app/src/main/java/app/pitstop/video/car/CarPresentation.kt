@@ -198,7 +198,7 @@ class CarPresentation(
         }
         setContentView(root)
 
-        playerView.player = hub.player
+        playerView.player = hub.screenPlayer(hub.player)
         scope.launch { hub.state.collect(::render) }
         scope.launch { hub.infoPokedAt.collect { updateOverlay() } }
         scope.launch { I18n.language.collect { render(hub.state.value) } }
@@ -335,7 +335,11 @@ class CarPresentation(
         if (showKtv) ktv.invalidate()
         musicNote.visibility = if (locked) View.VISIBLE else View.GONE
         if (locked) {
-            musicNote.text = if (s.audioOnly) "${I18n.s.audioOnlyDriving}\n${I18n.s.audioOnlyPark}" else I18n.s.pausedMoving
+            musicNote.text = when {
+                s.phoneOpen -> I18n.s.pictureOnPhone
+                s.audioOnly -> "${I18n.s.audioOnlyDriving}\n${I18n.s.audioOnlyPark}"
+                else -> I18n.s.pausedMoving
+            }
         }
         if (cover && item != null) {
             musicTitle.text = item.title

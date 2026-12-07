@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -102,8 +105,8 @@ fun MiniPlayer(graph: AppGraph, onOpen: () -> Unit) {
 }
 
 /**
- * Narrow phones: the player on its own screen, closed with the arrow or Back. Below the controls,
- * a Queue / Playlists switch: jump to any queued track, or start one of the saved playlists.
+ * Narrow phones: the player on its own screen, closed with the arrow or Back. Below the controls the
+ * queue (jump to any queued track) with the saved playlists above it; a song also gets its KTV lyrics.
  */
 @Composable
 fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit) {
@@ -139,10 +142,15 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
             LiveBelowPlayer(graph, live, liveNow, onFullscreen)
             return@Column
         }
+        // Songs: a Lyrics | Queue switch. Videos: the queue alone. Either way the saved playlists sit
+        // above the queue as one row of chips (an endless queue never reaches its end, so not after it).
+        val music = s.isMusic
+        val showQueue = !music || tab == 1
         val listState = rememberLazyListState()
         val reorder = rememberReorderState(listState)
-        reorder.bind(first = 3, count = s.queue.size, onMove = graph.hub::moveInQueue)
-        if (tab == 0) ExploreAtEnd(graph, listState, s.endless)
+        // List rows before the first queued item: player, (songs: the switch), playlist chips, queue header.
+        reorder.bind(first = if (music) 4 else 3, count = s.queue.size, onMove = graph.hub::moveInQueue)
+        if (showQueue) ExploreAtEnd(graph, listState, s.endless)
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item(key = "player") {
                 NowPlayingCard(graph, onFullscreen = onFullscreen, queueBelow = !s.soloLive, onCreator = { creatorOpen = it }, menuInHeader = true)
@@ -160,9 +168,9 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
                 }
                 return@LazyColumn
             }
-            item(key = "tabs") {
+            if (music) item(key = "tabs") {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    listOf(S.queueCount(s.index + 1, s.queue.size), S.playlists).forEachIndexed { i, label ->
+                    listOf(S.lyrics, S.queueCount(s.index + 1, s.queue.size)).forEachIndexed { i, label ->
                         SegmentedButton(
                             selected = tab == i, onClick = { tab = i },
                             shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {},
@@ -170,25 +178,19 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
                     }
                 }
             }
-            if (tab == 0) {
-                item(key = "qhead") {
-                    if (queueSelection.active) QueueSelectionHeader(graph, queueSelection, s.queue)
-                    else QueueHeader(graph, s.index, s.queue.size)
-                }
-                itemsIndexed(s.queue, key = { i, it -> "q$i:${it.id}:${it.part}" }) { i, item ->
-                    QueueRow(graph, item, i, s.index, s.queue.size, reorder, onPlay = { graph.hub.jumpTo(i) }, selection = queueSelection)
-                }
-                if (s.endless) item(key = "more") { MoreFooter(s.loadingMore) }
-            } else if (playlists.isEmpty()) {
-                item(key = "none") { Text(S.noPlaylists, Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium) }
-            } else {
-                items(playlists, key = { "p" + it.id }) { p ->
-                    PickRow(
-                        title = p.name, subtitle = S.itemCount(p.items), current = false,
-                        onClick = { if (p.items.isNotEmpty()) { graph.hub.playQueue(p.items); tab = 0 } },
-                    )
-                }
+            if (!showQueue) {
+                item(key = "lyrics") { PhoneLyrics(graph, s) }
+                return@LazyColumn
             }
+            item(key = "playlists") { PlaylistChips(playlists) { p -> graph.hub.playQueue(p.items) } }
+            item(key = "qhead") {
+                if (queueSelection.active) QueueSelectionHeader(graph, queueSelection, s.queue)
+                else QueueHeader(graph, s.index, s.queue.size)
+            }
+            itemsIndexed(s.queue, key = { i, it -> "q$i:${it.id}:${it.part}" }) { i, item ->
+                QueueRow(graph, item, i, s.index, s.queue.size, reorder, onPlay = { graph.hub.jumpTo(i) }, selection = queueSelection)
+            }
+            if (s.endless) item(key = "more") { MoreFooter(s.loadingMore) }
         }
     }
 }
@@ -250,30 +252,6 @@ internal fun MoreFooter(loading: Boolean) {
     }
 }
 
-/** One line of the queue / playlist picker; the playing track is marked and in bold. */
-@Composable
-private fun PickRow(title: String, subtitle: String?, current: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (current) Icon(painterResource(R.drawable.ic_play), S.nowPlaying, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        else Spacer(Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = if (current) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
-                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
-            if (!subtitle.isNullOrEmpty()) Text(
-                subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 /**
  * Narrow phones, "floating window" style: a small card over the library (the video itself, or
  * the cover for songs) that can be dragged anywhere; tapping it opens the full player page.
@@ -310,7 +288,7 @@ fun BoxWithConstraintsScope.FloatingPlayer(graph: AppGraph, onOpen: () -> Unit) 
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (s.isMusic) 1.6f else 16f / 9f).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-            if (!s.isMusic && !s.shownElsewhere() && !s.drivingLocked) {
+            if (!s.isMusic && !s.shownElsewhere() && !s.lockedHere()) {
                 PhonePlayer(graph, Modifier.fillMaxSize(), showControls = false)
             } else {
                 art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -327,6 +305,72 @@ fun BoxWithConstraintsScope.FloatingPlayer(graph: AppGraph, onOpen: () -> Unit) 
             }
             // A stream playing on its own has nothing next.
             if (!s.soloLive) IconButton(onClick = graph.hub::next) { Icon(painterResource(R.drawable.ic_skip_next), S.next) }
+        }
+    }
+}
+
+/** The playing song's KTV lyrics on the phone (the same view as the car screen), looked up online. */
+@Composable
+private fun PhoneLyrics(graph: AppGraph, s: app.pitstop.video.player.HubState) {
+    val item = s.current ?: return
+    // null = still looking; the pair's second is null when nothing was found.
+    val result by produceState<Pair<Unit, app.pitstop.video.core.Lyrics?>?>(null, item) {
+        value = null
+        value = Unit to graph.lyrics.find(item)
+    }
+    val art by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item, 600) }
+    val found = result?.second
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(260.dp)
+            .clip(MaterialTheme.shapes.large).background(Color(0xFF141217)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (found == null) {
+            Text(if (result == null) S.lyricsLoading else S.noLyrics, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyLarge)
+        } else androidx.compose.ui.viewinterop.AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx -> app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition } },
+            update = { v ->
+                v.setSong(item.title, item.author)
+                v.setLyrics(found)
+                v.setCover(art)
+                v.playing = s.wantsToPlay
+                v.invalidate()
+            },
+            onRelease = { it.playing = false },
+        )
+    }
+}
+
+/**
+ * The saved playlists as one scrolling row of chips. A tap asks first, then plays that playlist in place
+ * of the current queue (the chips sit right above the queue, easy to touch by mistake).
+ */
+@Composable
+private fun PlaylistChips(playlists: List<app.pitstop.video.core.Playlist>, onPlay: (app.pitstop.video.core.Playlist) -> Unit) {
+    val shown = playlists.filter { it.items.isNotEmpty() }
+    if (shown.isEmpty()) return
+    var asking by remember { mutableStateOf<app.pitstop.video.core.Playlist?>(null) }
+    asking?.let { p ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text(S.playPlaylistTitle(p.name)) },
+            text = { Text(S.playPlaylistText(p.items.size)) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { asking = null; onPlay(p) }) { Text(S.play) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { asking = null }) { Text(S.cancel) } },
+        )
+    }
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(shown, key = { it.id }) { p ->
+            androidx.compose.material3.AssistChip(
+                onClick = { asking = p },
+                label = { Text("${p.name} · ${p.items.size}", maxLines = 1) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp)) },
+            )
         }
     }
 }
