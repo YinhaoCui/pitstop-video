@@ -98,6 +98,18 @@ android {
         compose = true
         buildConfig = true
     }
+    // -Ppitstop.health=true runs only the platform health check (real network, health/PlatformHealthTest);
+    // every other test run leaves it out. It builds the sources outside Android, so framework calls
+    // (logging) answer with defaults there.
+    val health = optIn("pitstop.health")
+    testOptions {
+        unitTests.isReturnDefaultValues = health
+        unitTests.all {
+            if (health) it.filter.includeTestsMatching("app.pitstop.video.health.*")
+            else it.exclude("**/health/**")
+            it.outputs.upToDateWhen { !health }
+        }
+    }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }

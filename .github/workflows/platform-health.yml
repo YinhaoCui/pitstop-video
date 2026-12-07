@@ -1,0 +1,57 @@
+# Once a day: asks every platform for a feed, a search and one playable link over the real network
+# (app/src/test/.../health/PlatformHealthTest.kt), so an API change is noticed before a user reports it.
+# A platform that should answer from anywhere and didn't opens (or updates) one issue; Bilibili and
+# NetEase often refuse addresses outside mainland China, so their failures are only listed as warnings.
+# It never blocks a commit.
+name: Platform health
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Ask every platform
+        run: |
+          chmod +x gradlew
+          ./gradlew testParkedDebugUnitTest -Ppitstop.health=true
+          cat app/build/health/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report broken platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Platform health check failed"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ ! -s app/build/health/failures.txt ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Every platform answers again."; fi
+            exit 0
+          fi
+          {
+            echo "The daily check could not use these platforms (run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID):"
+            echo
+            cat app/build/health/report.md
+          } > body.md
+          if [ -n "$open" ]; then gh issue comment "$open" --body-file body.md
+          else gh issue create --title "$title" --body-file body.md
+          fi
