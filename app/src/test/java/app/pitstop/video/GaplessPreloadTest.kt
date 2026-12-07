@@ -7,6 +7,8 @@ import app.pitstop.video.player.GaplessPreload
 import app.pitstop.video.player.HubState
 import app.pitstop.video.player.Prefetched
 import app.pitstop.video.player.RepeatMode
+import app.pitstop.video.player.SleepChoice
+import app.pitstop.video.player.SleepTimer
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +37,14 @@ class GaplessPreloadTest {
     @Test fun repeatOneDropsIt() {
         assertFalse(GaplessPreload.keeps(key(v("b")), HubState(queue = queue, index = 0, repeat = RepeatMode.ONE)))
         assertTrue(GaplessPreload.keeps(key(v("b")), HubState(queue = queue, index = 0, repeat = RepeatMode.ALL)))
+    }
+
+    @Test fun sleepTimerAtTheEndOfTheItemDropsIt() {
+        val atEnd = SleepTimer.start(SleepChoice.END_OF_ITEM, now = 0)
+        assertFalse(GaplessPreload.keeps(key(v("b")), HubState(queue = queue, index = 0, sleep = atEnd)))
+        // A timed sleep pauses wherever it is: the next song may follow until then.
+        val timed = SleepTimer.start(SleepChoice.MIN_30, now = 0)
+        assertTrue(GaplessPreload.keeps(key(v("b")), HubState(queue = queue, index = 0, sleep = timed)))
     }
 
     @Test fun prefetchedStreamIsReusedOnlyWithTheSameRulesAndWhileFresh() {

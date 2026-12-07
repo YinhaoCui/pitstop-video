@@ -55,6 +55,7 @@ import app.pitstop.video.core.VideoQuality
 import app.pitstop.video.core.isBlocked
 import app.pitstop.video.core.Blocklist
 import app.pitstop.video.core.Creator
+import app.pitstop.video.core.Chapter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +64,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -108,6 +110,12 @@ data class HubState(
     val audioOnly: Boolean = false,
     /** Position being previewed while the user drags on the car screen; null when not seeking. */
     val scrubMs: Long? = null,
+    /** The current item's chapters ([ChapterMarks]); empty for songs, live streams and items without any. */
+    val chapters: List<Chapter> = emptyList(),
+    /** The sleep timer; [PlaybackHub.setSleepTimer]. */
+    val sleep: SleepTimer = SleepTimer(),
+    /** The chosen speed applies to the current item ([PlaybackSpeed.applies]); songs and live streams play at 1×. */
+    val speedApplies: Boolean = false,
     /** Upcoming tracks are in random order; turning it off restores the original order. */
     val shuffle: Boolean = false,
     val repeat: RepeatMode = RepeatMode.OFF,
@@ -192,6 +200,8 @@ class PlaybackHub(
                     picked = null
                     if (_state.value.error == I18n.s.reconnecting) _state.update { it.copy(error = null) }
                     preload.prefetchNext()
+                    // Now it is known whether the stream is live (1×).
+                    applySpeed()
                 }
                 // A stall after playback had started (not the initial load / a seek).
                 if (playbackState == Player.STATE_BUFFERING && lastState == Player.STATE_READY && player.playWhenReady &&
@@ -202,6 +212,8 @@ class PlaybackHub(
                     skips.reset()
                     _state.value.let { s -> LaterLists.completes(s.queue, s.index)?.let(onFinished) }
                     when {
+                        // Sleep timer "end of current item": pause here instead of going on (the queue stays).
+                        _state.value.sleep.atEnd -> sleepNow(ended = true)
                         // A live stream never really ends (FLV is one long download): the server cut it off, so rejoin.
                         _state.value.current?.source?.live == true && reconnectAttempts < 6 -> reconnect()
                         _state.value.repeat == RepeatMode.ONE -> { player.seekTo(0); player.play() }
@@ -1016,6 +1028,11 @@ class PlaybackHub(
         }
         if (!playAllowed()) return
         if (startRestored()) return
+        // Paused by the sleep timer at the end of an item: play goes on with the next one.
+        if (sleptAtEnd.also { sleptAtEnd = false } && player.playbackState == Player.STATE_ENDED && _state.value.upNext.isNotEmpty()) {
+            next()
+            return
+        }
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         player.play()
     }
@@ -1068,6 +1085,87 @@ class PlaybackHub(
         if (dur == C.TIME_UNSET || dur <= 0) return
         pokeInfo()
         player.seekTo((fraction.coerceIn(0f, 1f) * dur).toLong())
+    }
+
+    // --- Speed, sleep timer, chapters ---------------------------------------------------------------
+
+    /** Sets the speed for videos and podcasts ([PlaybackSpeed]); remembered, and applied when the item takes one. */
+    fun setSpeed(speed: Float) {
+        pokeInfo()
+        Settings.setPlaybackSpeed(PlaybackSpeed.snap(speed))
+    }
+
+    /** The chosen speed, or 1× for songs and live streams. Called when an item starts and when the speed changes. */
+    private fun applySpeed() {
+        val s = _state.value
+        val applies = PlaybackSpeed.applies(s.current?.source, s.noPicture, live = player.isCurrentMediaItemLive)
+        val speed = PlaybackSpeed.effective(Settings.playbackSpeed.value, applies)
+        if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+        if (s.speedApplies != applies) _state.update { it.copy(speedApplies = applies) }
+    }
+
+    private var sleepJob: Job? = null
+    /** The sleep timer paused at the end of an item: play goes on with the next one ([togglePause]). */
+    private var sleptAtEnd = false
+
+    /** Starts (or turns off) the sleep timer. Not kept across app restarts. */
+    fun setSleepTimer(choice: SleepChoice) {
+        pokeInfo()
+        sleepJob?.cancel()
+        val timer = SleepTimer.start(choice, android.os.SystemClock.elapsedRealtime())
+        // "End of current item": the song appended for gapless playback must leave, or it would run on ([GaplessPreload.keeps]).
+        editQueue { it.copy(sleep = timer) }
+        // Turned off again: the next song may be appended once more.
+        preload.prefetchNext()
+        if (timer.untilMs == null) return
+        // Checked against the clock every second: a delay alone runs late while the phone sleeps.
+        sleepJob = scope.launch {
+            while (!_state.value.sleep.expired(android.os.SystemClock.elapsedRealtime())) kotlinx.coroutines.delay(1_000)
+            sleepJob = null
+            sleepNow(ended = false)
+        }
+    }
+
+    /** The sleep timer is up: pause (not stop; the queue and the place stay) and turn it off. */
+    private fun sleepNow(ended: Boolean) {
+        sleepJob?.cancel()
+        sleptAtEnd = ended
+        editQueue { it.copy(sleep = SleepTimer()) }
+        player.pause()
+        preload.prefetchNext()
+    }
+
+    /** Jumps to chapter [index] of the current item. */
+    fun seekToChapter(index: Int) {
+        val chapter = _state.value.chapters.getOrNull(index) ?: return
+        pokeInfo()
+        player.seekTo(chapter.startMs)
+    }
+
+    init {
+        // Speed: re-applied whenever another item starts (or the same one reloads) and when it is changed.
+        scope.launch {
+            combine(Settings.playbackSpeed, _state.map { Triple(it.current?.let(::keyOf), it.noPicture, it.loading) }.distinctUntilChanged()) { _, _ -> }
+                .collect { applySpeed() }
+        }
+        // Chapters: looked up once the item has started (YouTube reads them from the watch page it just loaded).
+        // Failing means no chapters, never an error.
+        scope.launch {
+            _state.map { s -> s.current?.takeIf { !s.loading && !s.restored && ChapterMarks.wanted(it) } }
+                .distinctUntilChanged()
+                .collectLatest { item ->
+                    if (_state.value.chapters.isNotEmpty()) _state.update { it.copy(chapters = emptyList()) }
+                    if (item == null) return@collectLatest
+                    val found = try {
+                        withContext(Dispatchers.IO) { sources[item.source]?.chapters(item) }.orEmpty()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                    if (found.isNotEmpty() && _state.value.current == item) _state.update { it.copy(chapters = found) }
+                }
+        }
     }
 
     fun setCarActive(active: Boolean) {

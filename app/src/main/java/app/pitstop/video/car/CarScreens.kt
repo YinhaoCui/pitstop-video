@@ -45,7 +45,9 @@ import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
 import app.pitstop.video.core.formatDuration
 import app.pitstop.video.graph
+import app.pitstop.video.core.chapterAt
 import app.pitstop.video.player.DisplayMode
+import app.pitstop.video.player.PlaybackSpeed
 import app.pitstop.video.player.PlaybackHub
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -167,19 +169,61 @@ class PlayerScreen(carContext: CarContext, private val hub: PlaybackHub) : Scree
     }
 }
 
-/** The current playlist / queue (including Bilibili parts). Tap an entry to jump to it. */
+/**
+ * The current playlist / queue (including Bilibili parts). Tap an entry to jump to it. Above it, short
+ * one-tap rows: the speed (videos and podcasts), the sleep timer and, while parked, the chapters.
+ */
 class QueueScreen(carContext: CarContext, private val hub: PlaybackHub) : Screen(carContext) {
     init {
-        refreshOn(hub) { listOf(it.queue, it.index, it.subtitle, it.subtitleOptions, it.wantsToPlay) }
+        refreshOn(hub) { listOf(it.queue, it.index, it.subtitle, it.subtitleOptions, it.wantsToPlay, it.sleep, it.speedApplies, it.chapters.size, it.drivingLocked) }
+        // The sleep timer's minutes left.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.delay(30_000)
+                    if (hub.state.value.sleep.untilMs != null) invalidate()
+                }
+            }
+        }
     }
 
     override fun onGetTemplate(): Template {
         val s = hub.state.value
         val t = I18n.s
-        val limit = carContext.listLimit()
+        val list = ItemList.Builder().setNoItemsMessage(t.nothingQueued)
+        var options = 0
+        // Speed: each tap the next one (1× → 1.25× … 2× → 0.5× …); songs and live streams play at 1×.
+        if (s.speedApplies) {
+            val speed = app.pitstop.video.core.Settings.playbackSpeed.value
+            list.addItem(
+                Row.Builder().setTitle("${t.playbackSpeed}: ${PlaybackSpeed.label(speed)}")
+                    .setOnClickListener { hub.setSpeed(PlaybackSpeed.cycle(speed)); invalidate() }.build()
+            )
+            options++
+        }
+        // Sleep timer: each tap the next choice (off → 15 → 30 → 60 min → end of item → off).
+        val now = android.os.SystemClock.elapsedRealtime()
+        val sleepText = when {
+            s.sleep.atEnd -> t.sleepAtEnd
+            else -> s.sleep.minutesLeft(now)?.let(t::sleepMinutesLeft) ?: t.sleepOff
+        }
+        list.addItem(
+            Row.Builder().setTitle("${t.sleepTimer}: $sleepText").setImage(carContext.icon(R.drawable.ic_schedule))
+                .setOnClickListener { hub.setSleepTimer(s.sleep.choice.next()) }.build()
+        )
+        options++
+        // Chapters (their titles are text to read): parked only.
+        if (s.chapters.isNotEmpty() && !s.drivingLocked) {
+            list.addItem(
+                Row.Builder().setTitle(t.chapters).addText(s.chapters.size.toString()).setBrowsable(true)
+                    .setImage(carContext.icon(R.drawable.ic_list))
+                    .setOnClickListener { screenManager.push(CarChaptersScreen(carContext, hub)) }.build()
+            )
+            options++
+        }
+        val limit = (carContext.listLimit() - options).coerceAtLeast(2)
         // Show the window of the queue around what's playing (one before, then what's next).
         val start = (s.index - 1).coerceAtLeast(0).coerceAtMost((s.queue.size - limit).coerceAtLeast(0))
-        val list = ItemList.Builder().setNoItemsMessage(t.nothingQueued)
         s.queue.withIndex().drop(start).take(limit).forEach { (i, item) ->
             val row = Row.Builder().setTitle(item.title.ifBlank { "—" })
             val sub = listOfNotNull(
@@ -208,6 +252,33 @@ class QueueScreen(carContext: CarContext, private val hub: PlaybackHub) : Screen
             }
         }
         return carContext.panel(content, hub, extra)
+    }
+}
+
+/** The playing video's chapters, around the one playing; tap one to jump there. Empty while the car moves. */
+class CarChaptersScreen(carContext: CarContext, private val hub: PlaybackHub) : Screen(carContext) {
+    init {
+        refreshOn(hub) { listOf(it.chapters, it.drivingLocked) }
+    }
+
+    override fun onGetTemplate(): Template {
+        val s = hub.state.value
+        val t = I18n.s
+        val chapters = if (s.drivingLocked) emptyList() else s.chapters
+        val limit = carContext.listLimit()
+        val current = chapterAt(chapters, hub.player.currentPosition)
+        val start = (current - 1).coerceAtLeast(0).coerceAtMost((chapters.size - limit).coerceAtLeast(0))
+        val list = ItemList.Builder().setNoItemsMessage(t.nothingHere)
+        chapters.withIndex().drop(start).take(limit).forEach { (i, c) ->
+            val row = Row.Builder().setTitle(c.title).addText(formatDuration(c.startMs / 1000).ifEmpty { "0:00" })
+            if (i == current) row.setImage(carContext.icon(R.drawable.ic_play))
+            row.setOnClickListener {
+                hub.seekToChapter(i)
+                screenManager.pop()
+            }
+            list.addItem(row.build())
+        }
+        return carContext.panel(ListTemplate.Builder().setHeader(backHeader(t.chapters)).setSingleList(list.build()).build(), hub)
     }
 }
 

@@ -28,6 +28,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.pitstop.video.core.formatDuration
+import app.pitstop.video.player.ChapterMarks
 import app.pitstop.video.player.DisplayMode
 import app.pitstop.video.player.HubState
 import app.pitstop.video.player.PlaybackHub
@@ -71,6 +72,9 @@ class CarPresentation(
     private lateinit var upNext: LinearLayout
     private lateinit var upNextTitle: TextView
     private lateinit var fullProgress: ProgressBar
+    /** Chapter starts over [progress] and [fullProgress]. */
+    private lateinit var marks: ChapterMarksView
+    private lateinit var fullMarks: ChapterMarksView
     private lateinit var overlayInfo: LinearLayout
     private lateinit var overlayTitle: TextView
     private lateinit var overlayAuthor: TextView
@@ -104,6 +108,8 @@ class CarPresentation(
         }
         status = text(ctx, 20f, bold = true).apply { gravity = Gravity.CENTER; setPadding(dp(24), 0, dp(24), 0) }
         fullProgress = horizontalBar(ctx)
+        fullMarks = ChapterMarksView(ctx)
+        marks = ChapterMarksView(ctx)
         // Full mode: title + author top-left, shown together with Android Auto's buttons.
         overlayTitle = text(ctx, 18f, bold = true).apply {
             maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
@@ -172,6 +178,7 @@ class CarPresentation(
             addView(status, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(overlayInfo, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
             addView(fullProgress, FrameLayout.LayoutParams(MATCH_PARENT, dp(6), Gravity.BOTTOM))
+            addView(fullMarks, FrameLayout.LayoutParams(MATCH_PARENT, dp(6), Gravity.BOTTOM))
         }
 
         title = text(ctx, 22f, bold = true).apply { maxLines = 3 }
@@ -185,7 +192,10 @@ class CarPresentation(
             setPadding(dp(20), dp(20), dp(20), dp(20))
             addView(title)
             addView(author, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
-            addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, dp(6)).apply { topMargin = dp(16) })
+            addView(FrameLayout(ctx).apply {
+                addView(progress, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                addView(marks, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, dp(6)).apply { topMargin = dp(16) })
             addView(time, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
             upNextTitle = text(ctx, 15f, bold = true).apply {
                 text = I18n.s.upNext; setTextColor(0xFFFF8FB5.toInt())
@@ -276,6 +286,7 @@ class CarPresentation(
         }
         panel.visibility = if (split) View.VISIBLE else View.GONE
         fullProgress.visibility = if (split) View.GONE else View.VISIBLE
+        fullMarks.visibility = fullProgress.visibility
 
         val item = s.current
         title.text = item?.title ?: I18n.s.nothingPlaying
@@ -462,7 +473,17 @@ class CarPresentation(
         val pct = if (dur != C.TIME_UNSET && dur > 0) (pos * 1000 / dur).toInt() else 0
         progress.progress = pct
         fullProgress.progress = pct
-        time.text = if (dur != C.TIME_UNSET && dur > 0) "${formatDuration(pos / 1000)} / ${formatDuration(dur / 1000)}" else ""
+        val s = hub.state.value
+        val f = ChapterMarks.fractions(s.chapters, if (dur == C.TIME_UNSET) 0 else dur)
+        marks.fractions = f
+        fullMarks.fractions = f
+        val clockText = if (dur != C.TIME_UNSET && dur > 0) "${formatDuration(pos / 1000)} / ${formatDuration(dur / 1000)}" else ""
+        // The sleep timer's time left, beside the position.
+        val sleepText = when {
+            s.sleep.atEnd -> I18n.s.sleepAtEnd
+            else -> s.sleep.clock(android.os.SystemClock.elapsedRealtime())?.let(I18n.s::sleepIn)
+        }
+        time.text = listOfNotNull(clockText.ifEmpty { null }, sleepText).joinToString(" · ")
     }
 
     private fun text(ctx: Context, sp: Float, bold: Boolean = false) = TextView(ctx).apply {
