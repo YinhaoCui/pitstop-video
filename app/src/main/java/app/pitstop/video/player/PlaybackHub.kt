@@ -93,8 +93,13 @@ data class HubState(
     /** The app's car activity is showing on a car display (Android Auto parked app) and owns the video. */
     val onCarDisplay: Boolean = false,
     val mode: DisplayMode = DisplayMode.FULL,
-    /** Car is moving and the car screen is in use: video paused and hidden. */
+    /**
+     * Car is moving and the car screen is in use: the picture is hidden on every car screen. The video
+     * pauses unless the app is open on the phone ([phoneOpen]): a passenger keeps watching there.
+     */
     val drivingLocked: Boolean = false,
+    /** The app is open on the phone (not on a car screen, not a device installed in the car). */
+    val phoneOpen: Boolean = false,
     /** Subtitle languages available for the current video, and the one shown (null = off). */
     val subtitleOptions: List<String> = emptyList(),
     val subtitle: String? = null,
@@ -135,8 +140,8 @@ data class HubState(
 }
 
 /**
- * The single player shared by the phone and the car. Whoever is showing video (phone PlayerView or
- * the car presentation) attaches its surface; the car wins while connected.
+ * The single player shared by the phone and the car. Every video view (phone PlayerView, the car
+ * presentation) attaches its surface through [screenPlayer]; [VideoFanout] shows the picture on all of them.
  */
 @OptIn(UnstableApi::class)
 class PlaybackHub(
@@ -329,6 +334,11 @@ class PlaybackHub(
      */
     val viewPlayer: Player by lazy { HubPlayer(this, forSession = false) }
 
+    private val video by lazy { VideoFanout(player) }
+
+    /** A player for one video view ([base] with its own video surface): the phone and the car can both show the picture. */
+    fun screenPlayer(base: Player = viewPlayer): Player = ScreenPlayer(base, video)
+
     init {
         scope.launch {
             combine(
@@ -341,7 +351,7 @@ class PlaybackHub(
                     _state.update { it.copy(drivingLocked = locked, audioOnly = audioOnly) }
                     // Audio-only: stop decoding / downloading video, keep the sound. Otherwise pause.
                     applyVideoTrack()
-                    if (locked && !audioOnly && !_state.value.isMusic) player.pause()
+                    if (locked && !audioOnly && !_state.value.isMusic && !_state.value.phoneOpen) player.pause()
                 }
         }
         // Subtitle preferences: on/off by default and the preferred language.
@@ -1284,14 +1294,22 @@ class PlaybackHub(
     private fun applyVideoTrack() {
         val s = _state.value
         // Audio-only data saver: never pick a video track (matters for live HLS, which carries both).
-        val disabled = s.drivingLocked || ((phoneBackground || carBackground) && !s.carActive && !s.onCarDisplay) || resolvedQuality == VideoQuality.AUDIO
+        val disabled = (s.drivingLocked && !s.phoneOpen) || ((phoneBackground || carBackground) && !s.carActive && !s.onCarDisplay) || resolvedQuality == VideoQuality.AUDIO
         if (player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == disabled) return
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled).build()
     }
 
-    /** Play is refused only while driving with audio-only off (the parked-only lock). */
-    fun playAllowed(): Boolean = _state.value.let { !it.drivingLocked || it.audioOnly || it.isMusic }
+    /** Play is refused only while driving with audio-only off (the parked-only lock), unless the phone shows the video. */
+    fun playAllowed(): Boolean = _state.value.let { !it.drivingLocked || it.audioOnly || it.isMusic || it.phoneOpen }
+
+    /** The app opened / left on the phone: while driving, a video plays only while the phone shows it. */
+    fun setPhoneOpen(open: Boolean) {
+        _state.update { it.copy(phoneOpen = open) }
+        applyVideoTrack()
+        val s = _state.value
+        if (!open && s.drivingLocked && !s.audioOnly && !s.isMusic) player.pause()
+    }
 
     fun setInCarDevice(value: Boolean) = _state.update { it.copy(inCarDevice = value) }
 

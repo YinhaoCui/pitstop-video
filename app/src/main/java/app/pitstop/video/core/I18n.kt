@@ -542,6 +542,9 @@ class Strings(val language: AppLanguage) {
 
     // Common
     val playlists get() = t("Playlists", "播放列表")
+    val lyrics get() = t("Lyrics", "歌词")
+    val lyricsLoading get() = t("Looking up lyrics…", "正在查找歌词…")
+    val noLyrics get() = t("No lyrics found for this song", "没有找到这首歌的歌词")
     val account get() = t("Settings", "设置")
     val accounts get() = t("Accounts", "账户")
     // Settings categories (each opens its own page)
@@ -584,6 +587,12 @@ class Strings(val language: AppLanguage) {
     val carPickSomething get() = t("Pick something in Browse.", "在“浏览”里选一个开始播放。")
     val close get() = t("Close", "关闭")
     val cancel get() = t("Cancel", "取消")
+    val play get() = t("Play", "播放")
+    fun playPlaylistTitle(name: String) = t("Play “$name”?", "播放「$name」？")
+    fun playPlaylistText(count: Int) = t(
+        "Its $count items replace the current queue.",
+        "它的 $count 项内容会替换当前的队列。",
+    )
     val delete get() = t("Delete", "删除")
     val retry get() = t("Retry", "重试")
     val back get() = t("Back", "返回")
@@ -602,6 +611,7 @@ class Strings(val language: AppLanguage) {
     val appName get() = if (app.pitstop.video.BuildConfig.NAV_ROUTE) t("Mirror Video", "Mirror 视频") else t("Pitstop Video", "Pitstop 视频")
     val pickVideoHint get() = t("It plays here or on the car screen.", "可在这里或车机屏幕上播放。")
     val pickVideo get() = t("Pick something to play", "选一个开始播放")
+    val pictureOnPhone get() = t("The car is moving: the picture shows on the phone only.", "车辆行驶中：画面只在手机上显示。")
     val pausedCarMoving get() = t("Paused while the car moves", "车辆行驶中，已暂停")
     val playingOnCar get() = t("Playing on the car display", "正在车机屏幕上播放")
     val driveSafelyTitle get() = t("Connected to your car", "已连接到车辆")

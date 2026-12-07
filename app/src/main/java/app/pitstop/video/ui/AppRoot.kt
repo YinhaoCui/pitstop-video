@@ -148,9 +148,20 @@ private fun DriveSafelyReminder() {
 /** True inside the activity that Android Auto shows on the car screen (parked app). */
 val LocalCarInstance = staticCompositionLocalOf { false }
 
-/** The video is shown by another screen: the car template surface, or the car activity while this is the phone. */
+/**
+ * This phone shows a notice instead of the picture: the car screen is in use (its template surface, or the
+ * car activity while this is the phone) and plays sound only with the phone app closed. Otherwise the
+ * phone and the car both show the video.
+ */
 @Composable
-fun HubState.shownElsewhere(): Boolean = carActive || (onCarDisplay && !LocalCarInstance.current)
+fun HubState.shownElsewhere(): Boolean = (carActive || (onCarDisplay && !LocalCarInstance.current)) && audioOnly && !phoneOpen
+
+/**
+ * The picture is locked on this screen: a car screen (Android Auto's car activity, or a device installed
+ * in the car) while moving. The phone itself keeps the picture, for a passenger.
+ */
+@Composable
+fun HubState.lockedHere(): Boolean = drivingLocked && (LocalCarInstance.current || inCarDevice)
 
 /**
  * The car screen in "video only" mode: the picture fills the screen (cover art for music). Tapping
@@ -187,7 +198,7 @@ private fun CarMusic(graph: AppGraph, s: HubState) {
     val art by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item, 600) }
     val found = lyrics
     // Parked only, like the picture (Android Auto closes this screen when driving anyway).
-    if (found == null || s.drivingLocked) {
+    if (found == null || s.lockedHere()) {
         MusicStage(graph, Modifier.fillMaxSize())
         return
     }
@@ -732,12 +743,14 @@ fun PhonePlayer(
     var controlsShown by remember { mutableStateOf(false) }
     val elsewhere = s.shownElsewhere()
     val lit = MaterialTheme.colorScheme.primary.toArgb()
+    val screenPlayer = remember { graph.hub.screenPlayer() }
     val shuffleLabel = S.shuffle
     val repeatLabel = when (s.repeat) { RepeatMode.OFF -> S.repeatOff; RepeatMode.ALL -> S.repeatAll; RepeatMode.ONE -> S.repeatOne }
     // Full screen: a pinch fills the screen (edges cropped, no black bars on a tall phone) or fits it again.
     var zoomed by rememberSaveable { mutableStateOf(false) }
     var zoomHint by remember { mutableStateOf<String?>(null) }
-    val pinchable by rememberUpdatedState(isFullscreen && !s.drivingLocked)
+    val locked = s.lockedHere()
+    val pinchable by rememberUpdatedState(isFullscreen && !locked)
     LaunchedEffect(zoomHint) { if (zoomHint != null) { kotlinx.coroutines.delay(1200); zoomHint = null } }
     Box(modifier.background(Color.Black)) {
         AndroidView(
@@ -772,7 +785,7 @@ fun PhonePlayer(
             update = { view ->
                 SubtitleStyling.apply(view.subtitleView, subtitleStyle)
                 view.resizeMode = if (isFullscreen && zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
-                view.useController = showControls && !s.drivingLocked
+                view.useController = showControls && !locked
                 // Previous / next go to the hub's queue (a live stream playing alone has none).
                 view.setShowPreviousButton(queueButtons && !s.soloLive)
                 view.setShowNextButton(queueButtons && !s.soloLive)
@@ -788,13 +801,13 @@ fun PhonePlayer(
                 } else view.setFullscreenButtonClickListener(null)
                 // Don't let the phone screen time out mid-video.
                 view.keepScreenOn = s.wantsToPlay && !elsewhere
-                val wanted = if (elsewhere) null else graph.hub.viewPlayer
+                val wanted = if (elsewhere || locked) null else screenPlayer
                 if (view.player !== wanted) view.player = wanted
             },
             onRelease = { it.player = null },
         )
         // Switching items: the next one's cover and a spinner, not the last frame of the previous video.
-        val loadingItem = s.current.takeIf { (s.loading || s.restored) && !elsewhere && !s.drivingLocked }
+        val loadingItem = s.current.takeIf { (s.loading || s.restored) && !elsewhere && !locked }
         if (loadingItem != null) {
             val cover by produceState(graph.thumbnails.cached(loadingItem), loadingItem) { value = graph.thumbnails.load(loadingItem, 600) }
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -818,18 +831,18 @@ fun PhonePlayer(
         }
         // A live room with its own menu shows that instead (in the page header; on the picture in full screen).
         val liveOptions = s.liveOptions
-        if (liveOptions != null && menuOnPicture && showControls && controlsShown && !s.drivingLocked && !elsewhere) {
+        if (liveOptions != null && menuOnPicture && showControls && controlsShown && !locked && !elsewhere) {
             Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { LiveOptionChips(graph, liveOptions, onPicture = true) }
         }
-        if (liveOptions == null && showControls && controlsShown && !s.drivingLocked && !elsewhere && hasQualityChoice(s.current)) {
+        if (liveOptions == null && showControls && controlsShown && !locked && !elsewhere && hasQualityChoice(s.current)) {
             Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { QualityButton(graph, onVideo = true) }
         }
         // Full screen has no space outside the picture: the ⋮ menu sits on it, top right, with the controls.
-        if (menuOnPicture && showControls && controlsShown && !s.drivingLocked && !elsewhere) {
+        if (menuOnPicture && showControls && controlsShown && !locked && !elsewhere) {
             Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { PlayerMenuButton(graph, s, queue = true, onCreator = null, onPicture = true) }
         }
         // On a car screen (Automotive OS / head unit) video is hidden while moving.
-        if (s.drivingLocked && !elsewhere) {
+        if (locked && !elsewhere) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Text(
                     if (s.audioOnly) "${S.audioOnlyDriving}\n${S.audioOnlyPark}" else S.pausedMoving,
