@@ -9,19 +9,25 @@ import androidx.car.app.connection.CarConnection
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import app.pitstop.video.car.CarConnections
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.Settings
 import app.pitstop.video.graph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -33,11 +39,15 @@ import app.pitstop.video.ui.MainActivity
  * into a foreground service with a media notification while something plays, which also gives
  * lock-screen, Bluetooth / headset button and picture-in-picture controls.
  *
+ * It is also the app's media library ([MediaLibrary], [LibraryCallback]): Android Auto's media app,
+ * Assistant ("play ...") and other media browsers list the user's lists and music platforms, search
+ * them and play from them, also while driving.
+ *
  * The session wraps [PlaybackHub]'s single player; the hub keeps owning (and never releases) it.
  */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
     private var carWatch: CoroutineScope? = null
     private var carType: LiveData<Int>? = null
     private var carTypeObserver: Observer<Int>? = null
@@ -62,7 +72,10 @@ class PlaybackService : MediaSessionService() {
         carTypeObserver = Observer<Int> { player.inCar = it == CarConnection.CONNECTION_TYPE_PROJECTION }.also { o ->
             carType = CarConnection(this).type.also { it.observeForever(o) }
         }
-        session = MediaSession.Builder(this, player)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        carWatch = scope
+        val library = MediaLibrary(GraphLibraryData(graph))
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback(library, hub, scope))
             .setSessionActivity(open)
             // Previous / next named explicitly: the session then tells Android Auto (and other media cards)
             // to keep the back / forward slots for skip actions (SESSION_EXTRAS_KEY_SLOT_RESERVATION_*), so
@@ -79,16 +92,31 @@ class PlaybackService : MediaSessionService() {
             // background and refused it audio focus (no sound after switching apps, play did nothing).
             .also(::addSession)
         // A car connecting or leaving changes whether the service must stay in the foreground.
-        carWatch = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).apply {
-            launch {
-                CarConnections.open.map { it > 0 }.distinctUntilChanged().drop(1).collect {
-                    session?.let { s -> runCatching { onUpdateNotification(s, false) } }
-                }
+        scope.launch {
+            CarConnections.open.map { it > 0 }.distinctUntilChanged().drop(1).collect {
+                session?.let { s -> runCatching { onUpdateNotification(s, false) } }
             }
+        }
+        // Lists changed on the phone (or the language, or the platforms shown): media browsers reload them.
+        scope.launch {
+            val app = graph
+            combine(
+                I18n.language, app.playlists.playlists, app.later.items,
+                app.history.entries.map { list -> list.map { it.item } }.distinctUntilChanged(),
+                combine(Settings.sourceOrder, Settings.hiddenSources) { order, hidden -> order to hidden },
+            ) { _, _, _, _, _ -> }
+                .drop(1)
+                .collectLatest {
+                    delay(1_000)
+                    val s = session ?: return@collectLatest
+                    val nodes = listOf(LibraryNode.Root, LibraryNode.More, LibraryNode.Playlists, LibraryNode.Later(false), LibraryNode.Later(true), LibraryNode.History) +
+                        app.playlists.playlists.value.map { LibraryNode.Playlist(it.id) }
+                    nodes.forEach { n -> s.notifyChildrenChanged(MediaIds.encode(n), library.localChildren(n)?.size ?: 0, null) }
+                }
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     /**
      * Between two items the hub stops the player while it fetches the next stream, and Media3 would
@@ -185,6 +213,22 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
     override fun removeListener(listener: Player.Listener) {
         wrapped.remove(listener)?.let { super.removeListener(it) }
     }
+
+    /**
+     * Media browsers hand the session the items they picked; [LibraryCallback] already had the hub play
+     * them, and the hub owns the queue. Items set or added on the player itself would replace what the
+     * hub loaded, so they are ignored.
+     */
+    override fun setMediaItems(mediaItems: MutableList<MediaItem>) = Unit
+    override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) = Unit
+    override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) = Unit
+    override fun setMediaItem(mediaItem: MediaItem) = Unit
+    override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) = Unit
+    override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) = Unit
+    override fun addMediaItem(mediaItem: MediaItem) = Unit
+    override fun addMediaItem(index: Int, mediaItem: MediaItem) = Unit
+    override fun addMediaItems(mediaItems: MutableList<MediaItem>) = Unit
+    override fun addMediaItems(index: Int, mediaItems: MutableList<MediaItem>) = Unit
 
     override fun hasNextMediaItem(): Boolean = hub.state.value.upNext.isNotEmpty()
     override fun hasPreviousMediaItem(): Boolean = true

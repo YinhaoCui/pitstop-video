@@ -119,12 +119,16 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Playback and the media library: Android Auto's media app, Assistant and other media browsers
+             find it through MediaBrowserService (automotive_app_desc declares "media" too). -->
         <service
             android:name=".player.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
 

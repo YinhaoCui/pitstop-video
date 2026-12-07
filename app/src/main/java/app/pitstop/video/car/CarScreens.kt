@@ -1,15 +1,13 @@
 package app.pitstop.video.car
 
 import app.pitstop.video.core.followedWorks
-import app.pitstop.video.core.FOLLOWED_WORKS_FEED
-import app.pitstop.video.core.LiveFollow
-import app.pitstop.video.core.SAVED_CREATORS_FEED
+import app.pitstop.video.core.FeedKind
+import app.pitstop.video.core.feedKind
 import app.pitstop.video.core.following
 import app.pitstop.video.core.feedsFor
 import app.pitstop.video.core.feedsWith
 import app.pitstop.video.core.loadFeed
 import app.pitstop.video.core.loadFeedPage
-import app.pitstop.video.core.playsInOrder
 import app.pitstop.video.core.FeedPage
 
 import android.graphics.Bitmap
@@ -275,27 +273,28 @@ class SourceScreen(carContext: CarContext, private val hub: PlaybackHub, private
             list.addItem(
                 Row.Builder().setTitle(feed.title).setBrowsable(true)
                     .setOnClickListener {
-                        if (feed.key == SAVED_CREATORS_FEED) screenManager.push(CarCreatorsScreen(carContext, hub, source))
-                        else if (feed.key == FOLLOWED_WORKS_FEED) screenManager.push(
-                            ResultsScreen(carContext, hub, "$name · ${feed.title}", pages = { FeedPage(source.followedWorks(carContext.graph.creators)) })
-                        )
-                        // Following on the car: only the rooms that are live now.
-                        else if (feed.key == LiveFollow.FEED) screenManager.push(
-                            ResultsScreen(carContext, hub, "$name · ${feed.title}") {
-                                source.following(carContext.graph.creators).filter { it.live }.mapNotNull { it.item }
-                            }
-                        )
-                        // Following feeds and collections (favourites, charts ...) play in their order;
-                        // discovery feeds queue recommendations.
-                        else if (source.playsInOrder(feed) || source.isPlaylistFeed(feed)) screenManager.push(
-                            ResultsScreen(
-                                carContext, hub, "$name · ${feed.title}", browsed = !source.isPlaylistFeed(feed),
-                                pages = { source.loadFeedPage(feed, it) },
+                        val title = "$name · ${feed.title}"
+                        when (source.feedKind(feed)) {
+                            FeedKind.SAVED_CREATORS -> screenManager.push(CarCreatorsScreen(carContext, hub, source))
+                            FeedKind.FOLLOWED_WORKS -> screenManager.push(
+                                ResultsScreen(carContext, hub, title, pages = { FeedPage(source.followedWorks(carContext.graph.creators)) })
                             )
-                        )
-                        else screenManager.push(
-                            ResultsScreen(carContext, hub, "$name · ${feed.title}") { source.loadFeed(feed) }
-                        )
+                            // Following on the car: only the rooms that are live now.
+                            FeedKind.LIVE_FOLLOWING -> screenManager.push(
+                                ResultsScreen(carContext, hub, title) {
+                                    source.following(carContext.graph.creators).filter { it.live }.mapNotNull { it.item }
+                                }
+                            )
+                            // Following feeds and collections (favourites, charts ...) play in their order;
+                            // discovery feeds queue recommendations.
+                            FeedKind.COLLECTION, FeedKind.IN_ORDER -> screenManager.push(
+                                ResultsScreen(
+                                    carContext, hub, title, browsed = source.feedKind(feed) != FeedKind.COLLECTION,
+                                    pages = { source.loadFeedPage(feed, it) },
+                                )
+                            )
+                            FeedKind.DISCOVERY -> screenManager.push(ResultsScreen(carContext, hub, title) { source.loadFeed(feed) })
+                        }
                     }.build()
             )
         }

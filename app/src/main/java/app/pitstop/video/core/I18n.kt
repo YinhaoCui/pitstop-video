@@ -780,6 +780,10 @@ class Strings(val language: AppLanguage) {
     val errorLogEmpty get() = t("Nothing has gone wrong.", "没有出错记录。")
     fun errorLogCount(n: Int) = t(if (n == 1) "1 entry" else "$n entries", "$n 条记录")
     val errorLogView get() = t("View", "查看")
+    // Media library (Android Auto's media app, Assistant, other media browsers)
+    val libraryRecent get() = t("Recently played", "最近播放")
+    val libraryMore get() = t("More", "更多")
+    val libraryInYourLists get() = t("In your lists", "我的列表中")
     val errorLogShare get() = t("Share", "分享")
     // Full backup in the Pitstop file
     val backupEverything get() = t("Everything (full backup)…", "全部内容（完整备份）…")
