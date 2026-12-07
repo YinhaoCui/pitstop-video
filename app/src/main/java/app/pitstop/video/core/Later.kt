@@ -81,6 +81,9 @@ class LaterStore(private val file: File) {
 
     fun clear(id: String) = mutate { it.with(id, emptyList()) }
 
+    /** Both lists replaced (restoring a backup). */
+    fun replaceAll(items: LaterItems) = mutate { items }
+
     fun move(id: String, from: Int, to: Int) = mutate { it.with(id, LaterLists.move(it.of(id), from, to)) }
 
     /** Playback finished [item]: it leaves its list when the user chose so (Settings → Playback). */

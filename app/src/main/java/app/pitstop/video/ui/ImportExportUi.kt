@@ -5,7 +5,18 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateMapOf
+import app.pitstop.video.core.Blocklist
+import app.pitstop.video.importer.Backup
+import app.pitstop.video.importer.BackupFile
+import app.pitstop.video.importer.BackupMerge
+import app.pitstop.video.importer.BackupSection
+import app.pitstop.video.importer.RestoreMode
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,16 +104,22 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
     var read by remember { mutableStateOf<ImportRead?>(null) }
     val outcomes = remember { mutableStateListOf<MatchOutcome?>() }
     var name by remember { mutableStateOf("") }
+    var backup by remember { mutableStateOf<Backup?>(null) }
 
     fun start(text: String) {
         error = null
         phase = 1
         scope.launch {
             try {
-                // A Pitstop file restores whole playlists, no matching.
-                graph.importer.pitstopFile(text)?.let { lists ->
-                    lists.forEach { graph.playlists.create(it.name, it.items) }
-                    error = S_importedPlaylists(lists.size)
+                // A Pitstop file restores whole playlists, no matching; a full backup asks per section first.
+                BackupFile.decode(text)?.let { b ->
+                    if (b.hasExtras) {
+                        backup = b
+                        phase = 3
+                        return@launch
+                    }
+                    b.playlists.forEach { graph.playlists.create(it.name, it.items) }
+                    error = S_importedPlaylists(b.playlists.size)
                     phase = 0
                     return@launch
                 }
@@ -167,6 +184,15 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
                         Text(S.importReading)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
+                    3 -> {
+                        val b = backup ?: return@Column
+                        RestoreChoices(b, Modifier.weight(1f)) { modes, applySettings ->
+                            restoreBackup(graph, b, modes, applySettings)
+                            backup = null
+                            error = S_restoreDone()
+                            phase = 0
+                        }
+                    }
                     else -> {
                         val r = read ?: return@Column
                         val done = outcomes.count { it != null }
@@ -207,6 +233,107 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
 
 /** Composables can't read S outside composition; the count text for a restored Pitstop file. */
 private fun S_importedPlaylists(n: Int) = app.pitstop.video.core.I18n.s.importedPlaylists(n)
+private fun S_restoreDone() = app.pitstop.video.core.I18n.s.restoreDone
+
+/** Per section of a full backup: merge (default) or replace; settings are applied or not. */
+@Composable
+private fun RestoreChoices(b: Backup, modifier: Modifier, onRestore: (Map<BackupSection, RestoreMode>, Boolean) -> Unit) {
+    val modes = remember { mutableStateMapOf<BackupSection, RestoreMode>() }
+    var applySettings by remember { mutableStateOf(true) }
+    Text(S.restoreTitle, style = MaterialTheme.typography.labelLarge)
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val row: @Composable (BackupSection, String) -> Unit = { section, label ->
+            ModeRow(label, modes[section] ?: RestoreMode.MERGE) { modes[section] = it }
+        }
+        if (b.playlists.isNotEmpty()) row(BackupSection.PLAYLISTS, S.backupPlaylists(b.playlists.size))
+        b.follows?.let { row(BackupSection.FOLLOWS, S.backupFollows(it.size)) }
+        b.blocklist?.let { row(BackupSection.BLOCKLIST, S.backupBlocklist(it.creators.size + it.videos.size + it.categories.size)) }
+        b.later?.let { row(BackupSection.LATER, S.backupLater(it.watch.size + it.listen.size)) }
+        b.history?.let { row(BackupSection.HISTORY, S.backupHistory(it.size)) }
+        if (b.settings != null) CheckRow(S.restoreApplySettings, applySettings) { applySettings = it }
+    }
+    Button(onClick = { onRestore(modes.toMap(), applySettings) }, modifier = Modifier.fillMaxWidth()) { Text(S.restoreStart) }
+}
+
+@Composable
+private fun ModeRow(label: String, mode: RestoreMode, onMode: (RestoreMode) -> Unit) {
+    Text(label, style = MaterialTheme.typography.bodyMedium)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf(RestoreMode.MERGE to S.restoreMerge, RestoreMode.REPLACE to S.restoreReplace).forEachIndexed { i, (m, name) ->
+            SegmentedButton(selected = mode == m, onClick = { onMode(m) }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text(name) }
+        }
+    }
+}
+
+@Composable
+private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = onChange)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Puts a backup's sections in place, each merged or replaced as chosen. */
+private fun restoreBackup(graph: AppGraph, b: Backup, modes: Map<BackupSection, RestoreMode>, applySettings: Boolean) {
+    fun mode(s: BackupSection) = modes[s] ?: RestoreMode.MERGE
+    if (b.playlists.isNotEmpty()) {
+        graph.playlists.replaceAll(BackupMerge.playlists(graph.playlists.playlists.value, b.playlists, mode(BackupSection.PLAYLISTS)))
+    }
+    b.follows?.let { graph.creators.replaceAll(BackupMerge.follows(graph.creators.creators.value, it, mode(BackupSection.FOLLOWS))) }
+    b.blocklist?.let { Blocklist.replaceAll(BackupMerge.blocklist(Blocklist.rules.value, it, mode(BackupSection.BLOCKLIST))) }
+    b.later?.let { graph.later.replaceAll(BackupMerge.later(graph.later.items.value, it, mode(BackupSection.LATER))) }
+    b.history?.let { graph.history.replaceAll(BackupMerge.history(graph.history.entries.value, it, mode(BackupSection.HISTORY))) }
+    if (applySettings) b.settings?.let(Settings::importJson)
+}
+
+/** A backup of the chosen sections of everything on this phone. */
+private fun backupOf(graph: AppGraph, chosen: Set<BackupSection>) = Backup(
+    playlists = if (BackupSection.PLAYLISTS in chosen) graph.playlists.playlists.value else emptyList(),
+    settings = if (BackupSection.SETTINGS in chosen) Settings.exportJson() else null,
+    follows = if (BackupSection.FOLLOWS in chosen) graph.creators.creators.value else null,
+    blocklist = if (BackupSection.BLOCKLIST in chosen) Blocklist.rules.value else null,
+    later = if (BackupSection.LATER in chosen) graph.later.items.value else null,
+    history = if (BackupSection.HISTORY in chosen) graph.history.entries.value else null,
+)
+
+/** Full backup: a checkbox per section, then the system file picker. */
+@Composable
+private fun BackupDialog(graph: AppGraph, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val chosen = remember { mutableStateMapOf<BackupSection, Boolean>() }
+    fun on(s: BackupSection) = chosen[s] ?: true
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            val text = BackupFile.encode(backupOf(graph, BackupSection.entries.filter(::on).toSet()))
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+        }
+        onDismiss()
+    }
+    val blocked = Blocklist.rules.value
+    val later = graph.later.items.value
+    val labels = listOf(
+        BackupSection.PLAYLISTS to S.backupPlaylists(graph.playlists.playlists.value.size),
+        BackupSection.SETTINGS to S.backupSettings,
+        BackupSection.FOLLOWS to S.backupFollows(graph.creators.creators.value.size),
+        BackupSection.BLOCKLIST to S.backupBlocklist(blocked.creators.size + blocked.videos.size + blocked.categories.size),
+        BackupSection.LATER to S.backupLater(later.watch.size + later.listen.size),
+        BackupSection.HISTORY to S.backupHistory(graph.history.entries.value.size),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(S.backupTitle) },
+        text = {
+            Column {
+                Text(S.backupHint, style = MaterialTheme.typography.bodySmall)
+                labels.forEach { (s, label) -> CheckRow(label, on(s)) { chosen[s] = it } }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { save.launch("pitstop-backup.pitstop.json") }, enabled = BackupSection.entries.any(::on)) { Text(S.backupSave) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
+    )
+}
 
 @Composable
 private fun ImportRow(title: String, sub: String?, badge: String?, ok: Boolean) {
@@ -259,8 +386,11 @@ fun ExportMenu(graph: AppGraph, p: Playlist?, expanded: Boolean, onDismiss: () -
             .putExtra(Intent.EXTRA_SUBJECT, p?.name ?: "Pitstop")
         ctx.startActivity(Intent.createChooser(send, null))
     }
+    var full by remember { mutableStateOf(false) }
+    if (full) BackupDialog(graph) { full = false }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(text = { Text(S.exportPitstop) }, onClick = { onDismiss(); save.launch("${p?.name ?: "pitstop-playlists"}.pitstop.json") })
+        if (p == null) DropdownMenuItem(text = { Text(S.backupEverything) }, onClick = { onDismiss(); full = true })
         if (p != null) {
             DropdownMenuItem(text = { Text(S.exportCsv) }, onClick = { onDismiss(); share(PlaylistFiles.toCsv(p, ::shareLink), "text/csv") })
             DropdownMenuItem(text = { Text(S.exportText) }, onClick = { onDismiss(); share(PlaylistFiles.toText(p), "text/plain") })

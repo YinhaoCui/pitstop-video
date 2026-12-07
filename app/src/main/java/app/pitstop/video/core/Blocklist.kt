@@ -70,6 +70,9 @@ object Blocklist {
     fun block(c: BlockedCategory) { if (!isBlocked(c)) update { it.copy(categories = it.categories + c) } }
     fun unblock(c: BlockedCategory) = update { r -> r.copy(categories = r.categories.filterNot { BlockMatcher.same(it, c) }) }
 
+    /** Everything blocked replaced by [rules] (restoring a backup). */
+    fun replaceAll(rules: BlockRules) = update { rules }
+
     /** True when [item] is blocked itself, by its creator ([target], see [blockTarget]) or by its category. */
     fun blocks(item: VideoItem, target: Creator?): Boolean = matcher.blocks(item, target)
 

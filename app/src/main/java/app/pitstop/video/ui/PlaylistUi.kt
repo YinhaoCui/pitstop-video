@@ -98,12 +98,13 @@ fun PlaylistsTab(graph: AppGraph) {
             }
         } else Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(S.playlistCount(playlists.size), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            // Import from other platforms / files; export everything as a Pitstop file.
+            // Import from other platforms / files; export playlists or a full backup as a Pitstop file.
             OutlinedButton(onClick = { importing = true }) { Text(S.importPlaylist) }
             Spacer(Modifier.size(8.dp))
             Button(onClick = { creating = true }) { Text(S.newPlaylist) }
             Box {
-                IconButton(onClick = { exportAll = true }, enabled = playlists.isNotEmpty()) {
+                // Enabled without playlists too: the full backup holds more than playlists.
+                IconButton(onClick = { exportAll = true }) {
                     Icon(painterResource(R.drawable.ic_share), S.exportAll)
                 }
                 ExportMenu(graph, null, exportAll) { exportAll = false }

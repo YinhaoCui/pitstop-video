@@ -51,24 +51,39 @@ object PlaylistOps {
             put(JSONObject().apply {
                 put("id", p.id)
                 put("name", p.name)
-                put("items", JSONArray().apply {
-                    p.items.forEach { v ->
-                        put(JSONObject().apply {
-                            put("source", v.source.name)
-                            put("id", v.id)
-                            put("title", v.title)
-                            v.author?.let { put("author", it) }
-                            v.thumbnailUrl?.let { put("thumb", it) }
-                            v.durationSec?.let { put("duration", it) }
-                            v.extra?.let { put("extra", it) }
-                            v.part?.let { put("part", it) }
-                            v.authorId?.let { put("authorId", it) }
-                        })
-                    }
-                })
+                put("items", JSONArray().apply { p.items.forEach { put(itemToJson(it)) } })
             })
         }
     }.toString()
+
+    /** One item in the format playlists.json uses (also used by history and backups). */
+    fun itemToJson(v: VideoItem): JSONObject = JSONObject().apply {
+        put("source", v.source.name)
+        put("id", v.id)
+        put("title", v.title)
+        v.author?.let { put("author", it) }
+        v.thumbnailUrl?.let { put("thumb", it) }
+        v.durationSec?.let { put("duration", it) }
+        v.extra?.let { put("extra", it) }
+        v.part?.let { put("part", it) }
+        v.authorId?.let { put("authorId", it) }
+    }
+
+    /** The item [itemToJson] wrote, or null when its source is unknown to this build. */
+    fun itemFromJson(v: JSONObject): VideoItem? {
+        val source = runCatching { SourceId.valueOf(v.getString("source")) }.getOrNull() ?: return null
+        return VideoItem(
+            source = source,
+            id = v.getString("id"),
+            title = v.optString("title"),
+            author = v.optString("author").ifEmpty { null },
+            thumbnailUrl = v.optString("thumb").ifEmpty { null },
+            durationSec = if (v.has("duration")) v.getLong("duration") else null,
+            extra = v.optString("extra").ifEmpty { null },
+            part = if (v.has("part")) v.getInt("part") else null,
+            authorId = v.optString("authorId").ifEmpty { null },
+        )
+    }
 
     fun fromJson(text: String): List<Playlist> {
         val arr = JSONArray(text)
@@ -78,21 +93,7 @@ object PlaylistOps {
             Playlist(
                 id = o.getString("id"),
                 name = o.getString("name"),
-                items = (0 until items.length()).mapNotNull { j ->
-                    val v = items.getJSONObject(j)
-                    val source = runCatching { SourceId.valueOf(v.getString("source")) }.getOrNull() ?: return@mapNotNull null
-                    VideoItem(
-                        source = source,
-                        id = v.getString("id"),
-                        title = v.optString("title"),
-                        author = v.optString("author").ifEmpty { null },
-                        thumbnailUrl = v.optString("thumb").ifEmpty { null },
-                        durationSec = if (v.has("duration")) v.getLong("duration") else null,
-                        extra = v.optString("extra").ifEmpty { null },
-                        part = if (v.has("part")) v.getInt("part") else null,
-                        authorId = v.optString("authorId").ifEmpty { null },
-                    )
-                },
+                items = (0 until items.length()).mapNotNull { j -> itemFromJson(items.getJSONObject(j)) },
             )
         }
     }
@@ -120,6 +121,8 @@ class PlaylistStore(private val file: File) {
         mutate { list -> list.filterNot { it.id == id } }
     }
     fun deleteAll(ids: Set<String>) = mutate { list -> list.filterNot { it.id in ids } }
+    /** Every playlist replaced by [list] (restoring a backup). */
+    fun replaceAll(list: List<Playlist>) = mutate { list }
     fun removeAll(id: String, indices: Set<Int>) = edit(id) { PlaylistOps.removeAll(it, indices) }
 
     fun add(id: String, item: VideoItem) = edit(id) { PlaylistOps.add(it, item) }
