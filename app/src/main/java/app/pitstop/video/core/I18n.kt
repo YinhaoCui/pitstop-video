@@ -800,6 +800,16 @@ class Strings(val language: AppLanguage) {
     fun backupBlocklist(n: Int) = t("Blocked: $n", "拉黑：$n")
     fun backupLater(n: Int) = t("Watch later / Listen later: $n", "稍后观看 / 稍后收听：$n")
     fun backupHistory(n: Int) = t("Recently played: $n", "最近播放：$n")
+    // Recently played (Watch later page, Settings → Playback)
+    val historyEmpty get() = t("Nothing played yet.", "还没有播放记录。")
+    val historyOffNote get() = t(
+        "Recently played is off: nothing new is added (Settings → Playback).",
+        "最近播放已关闭，不再记录新的内容（设置 → 播放）。",
+    )
+    val historySettingText get() = t(
+        "Remembers what you played and where long videos and podcast episodes were left, to continue there. Kept on this device only, up to 500 items.",
+        "记住播放过的内容，以及长视频和播客单集停在哪里，下次从那里继续。只保存在本机，最多 500 条。",
+    )
     val restoreTitle get() = t("Restore a backup", "恢复备份")
     val restoreMerge get() = t("Merge", "合并")
     val restoreReplace get() = t("Replace", "替换")

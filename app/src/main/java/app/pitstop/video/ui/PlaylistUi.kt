@@ -4,6 +4,7 @@ import app.pitstop.video.core.LaterLists
 import app.pitstop.video.core.LibrarySearch
 import androidx.compose.foundation.layout.widthIn
 import app.pitstop.video.core.followTarget
+import app.pitstop.video.core.SourceId
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.pitstop.video.core.S
 import app.pitstop.video.core.I18n
@@ -390,7 +391,8 @@ fun AddToPlaylistDialog(graph: AppGraph, item: VideoItem, onDismiss: () -> Unit)
         },
         songs = songs, newName = if (isFolder) item.title else "",
         onDownload = if (!isFolder && graph.downloads.canDownload(item)) ({ downloading = true }) else null,
-        star = item.takeIf { !isFolder },
+        // A podcast show is a folder of episodes and also their "creator": following it is following the show.
+        star = item.takeIf { !isFolder || it.source == SourceId.PODCASTS },
         onDismiss = onDismiss,
     )
 }
@@ -414,7 +416,7 @@ private fun ItemMenuDialog(
     songs: List<VideoItem>,
     newName: String,
     onDownload: (() -> Unit)?,
-    /** A single item (not a folder): offer to follow its creator. */
+    /** A single item (not a folder, except a podcast show): offer to follow its creator. */
     star: VideoItem? = null,
     onDismiss: () -> Unit,
 ) {

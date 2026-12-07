@@ -1,5 +1,7 @@
 package app.pitstop.video.ui
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,16 +37,26 @@ import app.pitstop.video.core.S
 /**
  * Watch later / Listen later: its own section (header button), not a playlist. Tap plays the list
  * from there; the bin takes one out; finished items leave by themselves when Settings says so.
+ * Recently played ([HistoryList]) is the third list here.
  */
 @Composable
 fun LaterTab(graph: AppGraph) {
     val later by graph.later.items.collectAsStateWithLifecycle()
+    val history by graph.history.entries.collectAsStateWithLifecycle()
     var id by rememberSaveable { mutableStateOf(LaterLists.WATCH) }
     val list = later.of(id)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FilterChip(id == LaterLists.WATCH, onClick = { id = LaterLists.WATCH }, label = { Text("${S.watchLaterList} ${later.watch.size}") })
             FilterChip(id == LaterLists.LISTEN, onClick = { id = LaterLists.LISTEN }, label = { Text("${S.listenLaterList} ${later.listen.size}") })
+            FilterChip(id == RECENT, onClick = { id = RECENT }, label = { Text("${S.libraryRecent} ${history.size}") })
+        }
+        if (id == RECENT) {
+            HistoryList(graph, history)
+            return@Column
         }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { graph.hub.playQueue(list) }, enabled = list.isNotEmpty()) {
@@ -68,3 +80,6 @@ fun LaterTab(graph: AppGraph) {
         }
     }
 }
+
+/** The key of the Recently played list among Watch later / Listen later. */
+private const val RECENT = "recent"

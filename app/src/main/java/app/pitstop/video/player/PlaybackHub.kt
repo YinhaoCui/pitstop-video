@@ -152,6 +152,8 @@ class PlaybackHub(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** Called with an item that was played to the end (Watch later / Listen later removal). */
     var onFinished: (VideoItem) -> Unit = {}
+    /** Recently played and resume places; set once by AppGraph. */
+    var history: HistoryTracker? = null
     private val _state = MutableStateFlow(HubState())
     val state: StateFlow<HubState> = _state.asStateFlow()
     private var resolveJob: Job? = null
@@ -720,6 +722,8 @@ class PlaybackHub(
         if (!sameItem && player.playbackState != Player.STATE_ENDED && LaterLists.finished(player.currentPosition, player.duration)) {
             LaterLists.completes(leaving.queue, leaving.index)?.let(onFinished)
         }
+        // Where the item being left was, for resuming it later.
+        if (!sameItem) history?.save()
         resolvedQuality = null
         // Loading is set before the player stops, so the media service sees "loading the next item"
         // when the stop reaches it and stays in the foreground (PlaybackService.onUpdateNotification).
@@ -749,6 +753,8 @@ class PlaybackHub(
                     editQueue { it.copy(queue = q, index = i) }
                 }
                 val item = q[i]
+                // Another item continues where it was left (long videos, podcasts); a place already given wins.
+                history?.let { resumeAtMs = it.startAt(item, sameItem, resumeAtMs) }
                 applyNetworkPolicy()
                 StreamPolicy.safe = safeNext
                 val useSafe = safeNext
@@ -938,6 +944,7 @@ class PlaybackHub(
         preload.forget()
         loadControl.fastStart = true
         _state.update { it.copy(index = i, error = null, noPicture = stream.audioOnly) }
+        history?.advanced(s.current, ended, s.queue[i])?.let { player.seekTo(it) }
         pokeInfo()
         endless.topUp(i, s.queue.lastIndex)
         preload.prefetchNext()
