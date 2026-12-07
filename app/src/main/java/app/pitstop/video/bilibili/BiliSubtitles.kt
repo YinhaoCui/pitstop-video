@@ -1,5 +1,6 @@
 package app.pitstop.video.bilibili
 
+import app.pitstop.video.core.Chapter
 import org.json.JSONObject
 
 /**
@@ -26,6 +27,21 @@ object BiliSubtitles {
     internal fun time(sec: Double): String {
         val ms = Math.round(sec * 1000)
         return "%02d:%02d:%02d.%03d".format(ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+    }
+
+    /**
+     * Chapters (分段章节) from the player info `data`: `view_points[]` with `content` (title) and `from`
+     * (start, seconds) for the part asked for. Type 2 is a chapter; other types are left out.
+     * Not cleaned: see [app.pitstop.video.core.cleanChapters].
+     */
+    fun chapters(data: JSONObject?): List<Chapter> {
+        val points = data?.optJSONArray("view_points") ?: return emptyList()
+        return (0 until points.length()).mapNotNull { i ->
+            val p = points.optJSONObject(i) ?: return@mapNotNull null
+            if (p.optInt("type", 2) != 2) return@mapNotNull null
+            val from = p.optDouble("from", Double.NaN).takeIf { !it.isNaN() } ?: return@mapNotNull null
+            Chapter(Math.round(from * 1000), p.optString("content"))
+        }
     }
 
     /** "ai-zh" → "zh", "zh-CN" stays. */

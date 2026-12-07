@@ -230,7 +230,30 @@ interface VideoSource {
 
     /** The platform's recommendations for what to play after [item] (similar songs, related videos). */
     suspend fun related(item: VideoItem): List<VideoItem> = emptyList()
+
+    /** The uploader's chapters of [item] (YouTube chapters, Bilibili 分段章节), cleaned by [cleanChapters]; empty when it has none. */
+    suspend fun chapters(item: VideoItem): List<Chapter> = emptyList()
 }
+
+/** One chapter of a video: where it starts and its title. */
+data class Chapter(val startMs: Long, val title: String)
+
+/**
+ * Chapters as a player can show them: sorted by start, one per start time, no blank titles, none
+ * starting at or after [durationMs] (unknown when 0 or less). Fewer than two left means no chapters.
+ */
+fun cleanChapters(chapters: List<Chapter>, durationMs: Long): List<Chapter> {
+    val kept = chapters.asSequence()
+        .map { it.copy(startMs = it.startMs.coerceAtLeast(0), title = it.title.trim()) }
+        .filter { it.title.isNotEmpty() && (durationMs <= 0 || it.startMs < durationMs) }
+        .sortedBy { it.startMs }
+        .distinctBy { it.startMs }
+        .toList()
+    return if (kept.size < 2) emptyList() else kept
+}
+
+/** Index of the chapter playing at [positionMs] in sorted [chapters]; -1 before the first one or when there are none. */
+fun chapterAt(chapters: List<Chapter>, positionMs: Long): Int = chapters.indexOfLast { it.startMs <= positionMs }
 
 /**
  * Up to [count] of [candidates] for the queue: playable (no folders, collections or live streams), each

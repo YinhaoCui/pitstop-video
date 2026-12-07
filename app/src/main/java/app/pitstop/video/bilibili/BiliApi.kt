@@ -1,6 +1,7 @@
 package app.pitstop.video.bilibili
 
 import app.pitstop.video.core.Category
+import app.pitstop.video.core.Chapter
 import app.pitstop.video.core.BlockedCategory
 import kotlinx.coroutines.CancellationException
 import app.pitstop.video.core.I18n
@@ -240,11 +241,43 @@ class BiliApi(
 
     suspend fun cidOf(bvid: String): Long = view(bvid).cid
 
+    private val playerInfoLock = Mutex()
+    private val playerInfos = HashMap<String, Pair<Long, CompletableDeferred<JSONObject>>>()
+
+    /**
+     * The web player info (`x/player/wbi/v2`) of one part: subtitles and chapters. Kept for
+     * [PLAYER_INFO_TTL_MS] so subtitles and chapters share one request; callers asking while it loads
+     * wait for the same answer. Failures are not kept.
+     */
+    private suspend fun playerInfo(bvid: String, cid: Long): JSONObject {
+        val key = "$bvid|$cid"
+        val now = System.currentTimeMillis()
+        val (pending, owner) = playerInfoLock.withLock {
+            playerInfos.values.removeAll { now - it.first >= PLAYER_INFO_TTL_MS }
+            playerInfos[key]?.let { it.second to false }
+                ?: CompletableDeferred<JSONObject>().also { playerInfos[key] = now to it }.let { it to true }
+        }
+        if (owner) {
+            try {
+                pending.complete(wbiData("https://api.bilibili.com/x/player/wbi/v2", mapOf("bvid" to bvid, "cid" to cid.toString())))
+            } catch (e: Throwable) {
+                playerInfoLock.withLock { if (playerInfos[key]?.second === pending) playerInfos.remove(key) }
+                // Waiters get a plain failure, not this caller's cancellation.
+                pending.completeExceptionally(if (e is CancellationException) java.io.IOException("player info cancelled") else e)
+                throw e
+            }
+        }
+        return pending.await()
+    }
+
+    /** The uploader's chapters of one part (cid), uncleaned; empty when it has none. */
+    suspend fun chapters(bvid: String, cid: Long): List<Chapter> =
+        BiliSubtitles.chapters(playerInfo(bvid, cid))
+
     /** Uploaded + AI subtitles for one part, converted to WebVTT files. AI ones usually need login. */
     suspend fun subtitles(bvid: String, cid: Long): List<SubtitleTrack> {
         val list = runCatching {
-            wbiData("https://api.bilibili.com/x/player/wbi/v2", mapOf("bvid" to bvid, "cid" to cid.toString()))
-                .optJSONObject("subtitle")?.optJSONArray("subtitles").objects()
+            playerInfo(bvid, cid).optJSONObject("subtitle")?.optJSONArray("subtitles").objects()
         }.getOrDefault(emptyList())
         return list.mapNotNull { s ->
             val raw = s.optString("subtitle_url").ifEmpty { return@mapNotNull null }
@@ -585,6 +618,7 @@ class BiliApi(
         private const val SPEED_TEST_MS = 4_000L
         private const val UPLOADER_PAGE_SIZE = 30
         private const val COLLECTED_PAGES = 5
+        private const val PLAYER_INFO_TTL_MS = 5 * 60_000L
         private const val MUSIC_CENTER = "https://api.bilibili.com/x/centralization/interface"
         const val MUSIC_HOT = "music/hot/rank?plat=2"
         const val MUSIC_NEW = "new/music?plat=2"

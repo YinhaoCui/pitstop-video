@@ -2,6 +2,8 @@ package app.pitstop.video.bilibili
 
 import app.pitstop.video.core.BlockedCategory
 import app.pitstop.video.core.Category
+import app.pitstop.video.core.Chapter
+import app.pitstop.video.core.cleanChapters
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.Feed
 import app.pitstop.video.core.FeedPage
@@ -125,6 +127,12 @@ class BiliSource(private val api: BiliApi, private val cookies: BiliCookieJar) :
     override suspend fun resolve(item: VideoItem): PlayableStream {
         val cid = item.extra?.toLongOrNull() ?: api.cidOf(item.id)
         return api.playUrl(item.id, cid)
+    }
+
+    /** The chapters of the part being played (its cid), from the player info its subtitles came with. */
+    override suspend fun chapters(item: VideoItem): List<Chapter> {
+        val cid = item.extra?.toLongOrNull() ?: api.cidOf(item.id)
+        return cleanChapters(api.chapters(item.id, cid), (item.durationSec ?: 0) * 1000)
     }
 
     override fun isPlaylistFeed(feed: Feed) = feed.key == FEED_FAVOURITES
