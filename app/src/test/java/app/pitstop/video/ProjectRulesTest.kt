@@ -21,23 +21,38 @@ class ProjectRulesTest {
     }
 
     /**
-     * The next song is appended to ExoPlayer for gapless play; any function that changes the queue or the
-     * repeat mode must take it out again (dropQueued / dropQueuedUnlessNext, or go through applyQueue / playAt).
+     * The next song is appended to ExoPlayer for gapless play; a change of the queue or the repeat mode must
+     * take it out again unless it still plays next. Every such change in player/ is made inside
+     * PlaybackHub.editQueue { }, which rechecks the appended song (GaplessPreload.recheck, tested in GaplessPreloadTest).
      */
     @Test fun queueEditsDropTheGaplessSong() {
-        val src = File(main, "player/PlaybackHub.kt").readText()
-        val funStart = Regex("""(?m)^\s*(?:(?:private|internal|override|suspend)\s+)*fun\s+(\w+)""")
-        val starts = funStart.findAll(src).toList()
         val edits = Regex("""copy\([^)]*\b(queue|repeat)\s*=""")
-        val handled = Regex("""\b(dropQueued|dropQueuedUnlessNext|applyQueue|playAt|stopAll)\s*\(""")
-        // A function that returns when something is playing never has a gapless song to drop (e.g. restore).
-        val onlyWhenIdle = Regex("""current\s*!=\s*null[^\n]*\breturn\b""")
-        val bad = starts.mapIndexedNotNull { i, m ->
-            val body = src.substring(m.range.last + 1, starts.getOrNull(i + 1)?.range?.first ?: src.length)
-            val name = m.groupValues[1]
-            name.takeIf { edits.containsMatchIn(body) && !handled.containsMatchIn(body) && !onlyWhenIdle.containsMatchIn(body) }
+        val editQueue = Regex("""\beditQueue\s*\{""")
+        val bad = kt(File(main, "player")).flatMap { f ->
+            val src = f.readText()
+            val inside = editQueue.findAll(src).map { it.range.last..closingBrace(src, it.range.last) }.toList()
+            edits.findAll(src).filter { e -> inside.none { e.range.first in it } }
+                .map { e -> "${rel(f)}:${src.take(e.range.first).count { it == '\n' } + 1}" }.toList()
         }
-        assertTrue("PlaybackHub functions edit queue/repeat without dropping the gapless song: $bad", bad.isEmpty())
+        assertTrue("Queue / repeat changed outside editQueue { } (the gapless song isn't rechecked):\n" + bad.joinToString("\n"), bad.isEmpty())
+        // The whole state is never replaced, which would get around the check above.
+        val replaced = kt(File(main, "player")).filter { Regex("""_state\.value\s*=[^=]""").containsMatchIn(it.readText()) }.map(::rel)
+        assertTrue("HubState replaced as a whole: $replaced", replaced.isEmpty())
+        val hub = File(main, "player/PlaybackHub.kt").readText()
+        val body = hub.substringAfter("private fun editQueue(", "").let { it.substring(0, closingBrace(it, it.indexOf('{').coerceAtLeast(0))) }
+        assertTrue("editQueue must recheck the gapless song", Regex("""\bpreload\.recheck\(\)""").containsMatchIn(body))
+    }
+
+    /** Index of the brace that closes the one at [open]. */
+    private fun closingBrace(src: String, open: Int): Int {
+        var depth = 0
+        for (i in open until src.length) {
+            when (src[i]) {
+                '{' -> depth++
+                '}' -> if (--depth == 0) return i
+            }
+        }
+        return src.length
     }
 
     /** All user-visible text lives in core/I18n.kt (English + Simplified Chinese). */
