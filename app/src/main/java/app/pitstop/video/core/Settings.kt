@@ -34,6 +34,17 @@ enum class ThemeMode { LIGHT, DARK, SYSTEM }
 /** Narrow phones: the player as its own page (mini bar under the library) or a draggable floating window. */
 enum class PlayerStyle { PAGE, FLOATING }
 
+/** How songs show their lyrics on one screen; the phone and the car each have their own choice. */
+enum class LyricsStyle {
+    OFF, KTV, SCROLLING;
+
+    companion object {
+        /** A saved style by name, else the old on/off switch (on = KTV), else [default]. */
+        fun saved(name: String?, oldSwitch: Boolean?, default: LyricsStyle): LyricsStyle =
+            entries.firstOrNull { it.name == name } ?: oldSwitch?.let { if (it) KTV else OFF } ?: default
+    }
+}
+
 object Settings {
     private var prefs: SharedPreferences? = null
 
@@ -119,13 +130,22 @@ object Settings {
         prefs?.edit()?.putString("chat_blocked_words", clean.joinToString("\n"))?.apply()
     }
 
-    private val _carLyrics = MutableStateFlow(true)
-    /** Songs show KTV-style lyrics on the car screen while parked (never while driving). */
-    val carLyrics: StateFlow<Boolean> = _carLyrics.asStateFlow()
+    private val _phoneLyrics = MutableStateFlow(LyricsStyle.KTV)
+    /** How songs show their lyrics on the phone's player page. */
+    val phoneLyrics: StateFlow<LyricsStyle> = _phoneLyrics.asStateFlow()
 
-    fun setCarLyrics(value: Boolean) {
+    fun setPhoneLyrics(value: LyricsStyle) {
+        _phoneLyrics.value = value
+        prefs?.edit()?.putString("phone_lyrics_style", value.name)?.apply()
+    }
+
+    private val _carLyrics = MutableStateFlow(LyricsStyle.KTV)
+    /** How songs show their lyrics on car screens, while parked only (never while driving). */
+    val carLyrics: StateFlow<LyricsStyle> = _carLyrics.asStateFlow()
+
+    fun setCarLyrics(value: LyricsStyle) {
         _carLyrics.value = value
-        prefs?.edit()?.putBoolean("car_lyrics", value)?.apply()
+        prefs?.edit()?.putString("car_lyrics_style", value.name)?.apply()
     }
 
     private val _themeMode = MutableStateFlow(ThemeMode.LIGHT)
@@ -172,7 +192,13 @@ object Settings {
         _removeLaterWhenDone.value = p.getBoolean("later_auto_remove", true)
         _historyEnabled.value = p.getBoolean("history_enabled", true)
         _carVideoOnly.value = p.getBoolean("car_video_only", true)
-        _carLyrics.value = p.getBoolean("car_lyrics", true)
+        _phoneLyrics.value = LyricsStyle.saved(p.getString("phone_lyrics_style", null), null, LyricsStyle.KTV)
+        // Before the styles there was one on/off switch for the car (car_lyrics): on was KTV.
+        _carLyrics.value = LyricsStyle.saved(
+            p.getString("car_lyrics_style", null),
+            if (p.contains("car_lyrics")) p.getBoolean("car_lyrics", true) else null,
+            LyricsStyle.KTV,
+        )
         _chatTextScale.value = p.getFloat("chat_text_scale", 1f).coerceIn(CHAT_SCALE_MIN, CHAT_SCALE_MAX)
         _chatBlockedWords.value = p.getString("chat_blocked_words", null).orEmpty().split('\n').filter { it.isNotBlank() }
         _themeMode.value = runCatching { ThemeMode.valueOf(p.getString("theme_mode", null)!!) }.getOrDefault(ThemeMode.LIGHT)
@@ -300,7 +326,10 @@ object Settings {
             .put("removeLaterWhenDone", _removeLaterWhenDone.value)
             .put("historyEnabled", _historyEnabled.value)
             .put("carVideoOnly", _carVideoOnly.value)
-            .put("carLyrics", _carLyrics.value)
+            .put("phoneLyricsStyle", _phoneLyrics.value.name)
+            .put("carLyricsStyle", _carLyrics.value.name)
+            // The old on/off switch, for older versions of the app reading this file.
+            .put("carLyrics", _carLyrics.value != LyricsStyle.OFF)
             .put("chatTextScale", _chatTextScale.value.toDouble())
             .put("chatBlockedWords", JSONArray(_chatBlockedWords.value))
     }
@@ -340,7 +369,10 @@ object Settings {
         bool("removeLaterWhenDone", ::setRemoveLaterWhenDone)
         bool("historyEnabled", ::setHistoryEnabled)
         bool("carVideoOnly", ::setCarVideoOnly)
-        bool("carLyrics", ::setCarLyrics)
+        // Older files have only the car's on/off switch; a style, when there is one, wins.
+        bool("carLyrics") { setCarLyrics(if (it) LyricsStyle.KTV else LyricsStyle.OFF) }
+        enum("carLyricsStyle", LyricsStyle.entries.toTypedArray(), ::setCarLyrics)
+        enum("phoneLyricsStyle", LyricsStyle.entries.toTypedArray(), ::setPhoneLyrics)
         (o.opt("chatTextScale") as? Number)?.toFloat()?.takeIf { it in CHAT_SCALE_MIN..CHAT_SCALE_MAX }?.let(::setChatTextScale)
         (o.opt("chatBlockedWords") as? JSONArray)?.let { a ->
             setChatBlockedWords((0 until a.length()).mapNotNull { a.opt(it) as? String })

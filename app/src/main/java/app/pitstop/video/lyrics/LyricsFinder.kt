@@ -79,9 +79,9 @@ object LyricsQuery {
 }
 
 /**
- * Timed lyrics for a song, for the KTV view on the car screen. NetEase songs use their own lyrics;
+ * Timed lyrics for a song, for the KTV and scrolling lyric views. NetEase songs use their own lyrics;
  * other songs are looked up by title, artist and length on NetEase (best for Chinese songs) and
- * LRCLIB (lrclib.net, often word-timed, best for the rest). Untimed lyrics are no use for KTV and are
+ * LRCLIB (lrclib.net, often word-timed, best for the rest). Untimed lyrics can't follow the song and are
  * skipped. Results (also "none") are kept for the session; a lookup that failed (network error)
  * isn't, so the next try asks again.
  */

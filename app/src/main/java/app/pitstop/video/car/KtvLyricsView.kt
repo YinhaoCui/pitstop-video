@@ -19,12 +19,12 @@ import app.pitstop.video.core.Lyrics
  * the next line. Song title on top, the cover dimmed behind. Everything is sized from the view's
  * own width and height, so it fits any car screen, the split layout and the side-card layout.
  */
-class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View(context) {
+class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View(context), LyricsPane {
     private var lines: List<LyricLine> = emptyList()
     private var title = ""
     private var artist = ""
     private var cover: Bitmap? = null
-    var playing = false
+    override var playing = false
         set(value) { field = value; if (value) postInvalidateOnAnimation() }
 
     private val density = resources.displayMetrics.density
@@ -39,14 +39,14 @@ class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View
     private val coverPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 70 }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sungColor }
 
-    fun setSong(title: String, artist: String?) {
+    override fun setSong(title: String, artist: String?) {
         if (title == this.title && artist.orEmpty() == this.artist) return
         this.title = title
         this.artist = artist.orEmpty()
         invalidate()
     }
 
-    fun setCover(bitmap: Bitmap?) {
+    override fun setCover(bitmap: Bitmap?) {
         if (bitmap === cover) return
         cover = bitmap
         invalidate()
@@ -54,14 +54,14 @@ class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View
 
     private var source: Lyrics? = null
 
-    fun setLyrics(lyrics: Lyrics?) {
+    override fun setLyrics(lyrics: Lyrics?) {
         if (lyrics === source) return
         source = lyrics
         lines = lyrics?.let { Karaoke.singable(it.lines) }.orEmpty()
         invalidate()
     }
 
-    val hasLines get() = lines.isNotEmpty()
+    override val hasLines get() = lines.isNotEmpty()
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
