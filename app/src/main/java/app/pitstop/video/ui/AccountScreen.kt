@@ -170,6 +170,7 @@ fun AccountScreen(graph: AppGraph) {
                 SettingsPage.DOWNLOADS -> DownloadsSection(graph)
                 SettingsPage.ABOUT -> {
                     UpdateSection(graph)
+                    ErrorLogSection()
                     VersionFooter()
                 }
             }

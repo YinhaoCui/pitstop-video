@@ -1,6 +1,9 @@
 package app.pitstop.video
 
 import app.pitstop.video.core.Blocklist
+import app.pitstop.video.core.ErrorLog
+import app.pitstop.video.core.LoggedSource
+import app.pitstop.video.local.PermissionSource
 import app.pitstop.video.core.LaterStore
 import app.pitstop.video.core.followTarget
 import app.pitstop.video.core.creatorsOf
@@ -71,6 +74,16 @@ class PitstopApp : Application() {
         val settingsPrefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
         I18n.init(settingsPrefs)
         Settings.init(settingsPrefs)
+        ErrorLog.init(File(filesDir, "errors.json"))
+        // A crash leaves a line in the error log (class and place only) before Android's own handling.
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            runCatching {
+                val at = e.stackTrace.firstOrNull { it.className.startsWith("app.pitstop") }
+                ErrorLog.record("app", "crash", e.javaClass.name + (at?.let { " at ${it.fileName}:${it.lineNumber}" } ?: ""))
+            }
+            before?.uncaughtException(thread, e)
+        }
         graph = AppGraph(this)
         // Android Automotive OS runs the app's own screens; the Android Auto (projection) service is unused there.
         if (graph.isAutomotiveOs) {
@@ -124,7 +137,8 @@ class AppGraph(app: Application) {
         BiliLiveSource(http, biliCookies),
         TwitchSource(http),
         DouyuSource(app, http),
-    )
+        // Each platform's failures go to the error log; the on-device ones only read the phone's own files.
+    ).map { if (it is PermissionSource) it else LoggedSource(it) }
 
     /** [sources] in the user's platform order (Settings → Platforms). */
     private val orderedSources: List<VideoSource> get() = orderedSources(sources, Settings.sourceOrder.value) { it.id }

@@ -26,6 +26,7 @@ import androidx.media3.common.Tracks
 import android.net.Uri
 import app.pitstop.video.core.StreamPolicy
 import app.pitstop.video.core.COLLECTION_PREFIX
+import app.pitstop.video.core.ErrorLog
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.LiveOptions
 import app.pitstop.video.core.LaterLists
@@ -286,6 +287,7 @@ class PlaybackHub(
                     // The server (host and path, not the signed query) tells which CDN or file refused.
                     val uri = httpError.dataSpec.uri
                     android.util.Log.w("PlaybackHub", "HTTP $status for ${cur.source}:${cur.id} from ${uri.host}${uri.path}")
+                    ErrorLog.record(cur.source.name, "stream", "HTTP $status from ${uri.host}")
                     when (httpFailure(status)) {
                         HttpFailure.REFRESH -> {
                             val now = android.os.SystemClock.elapsedRealtime()
@@ -323,6 +325,7 @@ class PlaybackHub(
                     playAt(s.queue, s.index)
                     return
                 }
+                ErrorLog.record(cur?.source?.name ?: "player", "stream", error.errorCodeName + (error.cause?.let { " (${it.javaClass.simpleName})" } ?: ""))
                 unplayable("Playback error: ${error.errorCodeName}")
             }
         })

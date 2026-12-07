@@ -772,6 +772,15 @@ class Strings(val language: AppLanguage) {
 
     // App updates (GitHub releases)
     val appUpdates get() = t("App updates", "应用更新")
+    val errorLog get() = t("Error log", "错误日志")
+    val errorLogText get() = t(
+        "What failed and when, kept on this device only. It never holds what you played or searched.",
+        "记录出错的时间和原因，只保存在本机，不包含你播放或搜索的内容。",
+    )
+    val errorLogEmpty get() = t("Nothing has gone wrong.", "没有出错记录。")
+    fun errorLogCount(n: Int) = t(if (n == 1) "1 entry" else "$n entries", "$n 条记录")
+    val errorLogView get() = t("View", "查看")
+    val errorLogShare get() = t("Share", "分享")
     fun installedVersion(v: String) = t("Installed version: $v", "当前版本：$v")
     val checkForUpdates get() = t("Check for updates", "检查更新")
     val checkingUpdates get() = t("Checking…", "正在检查…")

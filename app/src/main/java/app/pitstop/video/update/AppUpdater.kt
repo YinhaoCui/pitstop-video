@@ -102,6 +102,7 @@ class AppUpdater(private val context: Context, private val http: OkHttpClient) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "update check failed", e)
+            app.pitstop.video.core.ErrorLog.record("app", "update check", e)
             State.Failed(I18n.s.updateCheckFailed(e.message ?: e.javaClass.simpleName))
         }
         _state.value = result
@@ -191,6 +192,7 @@ class AppUpdater(private val context: Context, private val http: OkHttpClient) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "update failed", e)
+            app.pitstop.video.core.ErrorLog.record("app", "update", e)
             _state.value = State.Failed(e.message ?: e.javaClass.simpleName, release)
         }
     }

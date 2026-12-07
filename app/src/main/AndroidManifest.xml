@@ -39,7 +39,10 @@
 
     <application
         android:name=".PitstopApp"
+        android:allowBackup="true"
         android:appCategory="${appCategory}"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

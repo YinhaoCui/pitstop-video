@@ -80,6 +80,11 @@ android {
     }
     buildTypes {
         release {
+            // Unused code and resources are removed (the libraries are large); names are kept, so the error
+            // log and crash traces stay readable. Rules: proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }

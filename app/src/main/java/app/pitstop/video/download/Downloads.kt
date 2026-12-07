@@ -221,6 +221,7 @@ class Downloads(
             set(id) { it.copy(stage = DownloadTask.Stage.CANCELLED) }
         } catch (e: Exception) {
             android.util.Log.w(TAG, "download ${task.item.id} failed", e)
+            app.pitstop.video.core.ErrorLog.record(task.item.source.name, "download", e)
             set(id) { it.copy(stage = DownloadTask.Stage.FAILED, error = e.message ?: e.javaClass.simpleName) }
         } finally {
             dir.deleteRecursively()

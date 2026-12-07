@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Sign-ins stay on this device: session cookies and the sign-in pages' WebView
+     data never go to the cloud backup. Playlists, follows and settings do. Keep in step with
+     data_extraction_rules.xml (BackupRulesTest). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="bilibili.xml" />
+    <exclude domain="sharedpref" path="netease.xml" />
+    <exclude domain="sharedpref" path="yt_cookies.xml" />
+    <!-- "This device is installed in a car" is about this device, not the account. -->
+    <exclude domain="sharedpref" path="device.xml" />
+    <exclude domain="root" path="app_webview" />
+    <exclude domain="file" path="errors.json" />
+</full-backup-content>
