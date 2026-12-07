@@ -240,7 +240,7 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
     override fun seekToPreviousMediaItem() = hub.previous()
 
     override fun play() {
-        if (hub.playAllowed() && !hub.startRestored()) super.play()
+        if (hub.playAllowed() && !hub.startRestored() && !hub.playAfterSleep()) super.play()
     }
 
     /**

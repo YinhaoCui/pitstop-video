@@ -1,6 +1,6 @@
 # Pitstop Video privacy policy
 
-Last updated: 14 November 2026
+Last updated: 7 December 2026
 
 Pitstop Video is an open-source Android and Android Auto media player published at
 <https://github.com/YinhaoCui/pitstop-video>. This policy explains what the app does with your data.
@@ -36,6 +36,17 @@ If you sign in to YouTube or Bilibili, the app keeps the sign-in session (token 
 private storage and sends it only to that service, to load your own feeds. Searches and playback
 requests go straight to the service you are using (YouTube, Bilibili and others), whose own
 privacy policies apply.
+
+## What the app remembers
+
+*Recently played* (what you played and where long videos were left) and the *Error log* (what
+failed and when, without titles, search words or link parameters) are kept in the app's private
+storage. Neither is sent anywhere; the error log leaves the phone only if you share it yourself.
+Both can be cleared in Settings, and Recently played can be turned off.
+
+If Android's own backup is on for your Google account, Android may copy the app's playlists and
+settings to it. Sign-in sessions, Recently played, the queue and the error log are excluded from that backup and from
+phone-to-phone transfer.
 
 ## Location
 

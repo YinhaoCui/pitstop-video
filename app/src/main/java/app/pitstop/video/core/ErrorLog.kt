@@ -36,7 +36,9 @@ object ErrorLog {
     /** Records [error] for [action] on [where]; a cancelled job is not a failure. */
     fun record(where: String, action: String, error: Throwable) {
         if (error is CancellationException) return
-        record(where, action, error.message?.takeIf { it.isNotBlank() }?.let { "${error.javaClass.simpleName}: $it" } ?: error.javaClass.simpleName)
+        // A JSON error quotes the answer it couldn't read, which may hold titles: its kind is enough.
+        val message = error.message?.takeIf { it.isNotBlank() && error !is org.json.JSONException }
+        record(where, action, message?.let { "${error.javaClass.simpleName}: $it" } ?: error.javaClass.simpleName)
     }
 
     @Synchronized
@@ -69,10 +71,19 @@ object ErrorLog {
 
     private val linkQuery = Regex("""\?[^\s"'<>)\]]*""")
     private val longToken = Regex("""[A-Za-z0-9_\-%.]{48,}""")
+    private val link = Regex("""\b(https?://[^/\s"'<>)\]]+)/[^\s"'<>)\]]*""")
+    private val contentUri = Regex("""\b(content|file)://[^\s"'<>)\]]*""")
+    private val filePath = Regex("""(?<![:/\w.…])/(?:[^/\n:]+/)+[^\n:]*""")
 
-    /** One line, without link parameters (they carry search words, sign-in tokens and signatures) or long tokens. */
+    /**
+     * One line. Links keep only their server (paths and parameters carry titles, search words, sign-in
+     * tokens and signatures); file paths and long tokens go too (a download's file is named after its title).
+     */
     fun clean(message: String): String = message
+        .replace(link, "$1/…")
         .replace(linkQuery, "?…")
+        .replace(contentUri, "$1://…")
+        .replace(filePath, "(file)")
         .replace(longToken, "…")
         .replace(Regex("""\s+"""), " ")
         .trim()

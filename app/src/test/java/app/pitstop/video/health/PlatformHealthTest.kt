@@ -67,11 +67,18 @@ class PlatformHealthTest {
         val checks = sources.flatMap { check(it) }
         val out = File("build/health").apply { mkdirs() }
         File(out, "report.md").writeText(report(checks))
-        val broken = checks.filter { it.error != null && it.platform !in regional }
+        val broken = checks.filter { it.error != null && !warningOnly(it) }
         val failures = File(out, "failures.txt")
         if (broken.isEmpty()) failures.delete() else failures.writeText(broken.joinToString("\n") { "${it.platform} ${it.step}: ${it.error}" })
         println(report(checks))
     }
+
+    /**
+     * A failure that says little about the app: a regional platform, or YouTube asking a data-centre
+     * address to sign in ("confirm you're not a bot"), which it doesn't ask of phones at home.
+     */
+    private fun warningOnly(c: Check): Boolean =
+        c.platform in regional || c.error.orEmpty().let { "LOGIN_REQUIRED" in it || "Sign in to confirm" in it }
 
     private fun check(source: VideoSource): List<Check> {
         val out = ArrayList<Check>()
@@ -134,7 +141,7 @@ class PlatformHealthTest {
         checks.forEach { c ->
             val result = when {
                 c.error == null -> "ok"
-                c.platform in regional -> "warning: ${c.error}"
+                warningOnly(c) -> "warning: ${c.error}"
                 else -> "FAILED: ${c.error}"
             }
             appendLine("| ${c.platform} | ${c.step} | ${result.replace("|", "/")} |")

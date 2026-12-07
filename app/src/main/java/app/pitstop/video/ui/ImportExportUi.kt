@@ -113,7 +113,7 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
         scope.launch {
             try {
                 // A Pitstop file restores whole playlists, no matching; a full backup asks per section first.
-                BackupFile.decode(text)?.let { b ->
+                withContext(Dispatchers.Default) { BackupFile.decode(text) }?.let { b ->
                     if (b.hasExtras) {
                         backup = b
                         phase = 3

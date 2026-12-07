@@ -52,7 +52,8 @@ internal fun PlayerExtrasRow(graph: AppGraph, s: HubState) {
     ) {
         if (s.speedApplies) SpeedChip(graph)
         SleepChip(graph, s)
-        if (s.chapters.isNotEmpty()) ChapterChip(graph, s)
+        // Chapter titles are text to read: not on a car screen while the car moves.
+        if (s.chapters.isNotEmpty() && !s.lockedHere()) ChapterChip(graph, s)
     }
 }
 

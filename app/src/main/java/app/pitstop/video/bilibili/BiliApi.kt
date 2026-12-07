@@ -241,6 +241,8 @@ class BiliApi(
 
     suspend fun cidOf(bvid: String): Long = view(bvid).cid
 
+    private class OwnerCancelled : java.io.IOException("player info cancelled")
+
     private val playerInfoLock = Mutex()
     private val playerInfos = HashMap<String, Pair<Long, CompletableDeferred<JSONObject>>>()
 
@@ -261,13 +263,20 @@ class BiliApi(
             try {
                 pending.complete(wbiData("https://api.bilibili.com/x/player/wbi/v2", mapOf("bvid" to bvid, "cid" to cid.toString())))
             } catch (e: Throwable) {
-                playerInfoLock.withLock { if (playerInfos[key]?.second === pending) playerInfos.remove(key) }
-                // Waiters get a plain failure, not this caller's cancellation.
-                pending.completeExceptionally(if (e is CancellationException) java.io.IOException("player info cancelled") else e)
+                // Waiters first (this caller may be cancelled, and then the lock below could throw).
+                pending.completeExceptionally(if (e is CancellationException) OwnerCancelled() else e)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    playerInfoLock.withLock { if (playerInfos[key]?.second === pending) playerInfos.remove(key) }
+                }
                 throw e
             }
         }
-        return pending.await()
+        return try {
+            pending.await()
+        } catch (e: OwnerCancelled) {
+            // The caller that was fetching gave up (a prefetch dropped): this one asks itself.
+            if (owner) throw e else playerInfo(bvid, cid)
+        }
     }
 
     /** The uploader's chapters of one part (cid), uncleaned; empty when it has none. */

@@ -86,7 +86,7 @@ class HistoryTracker(private val hub: PlaybackHub, private val store: HistorySto
         val item = s.current ?: return
         val player = hub.player
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        val holds = !s.loading && !s.restored && player.currentMediaItem?.mediaId == item.id
+        val holds = !s.loading && !s.restored && player.currentMediaItem?.mediaId == keyOf(item)
         val at = HistoryPlan.placeToSave(holds, player.playbackState == Player.STATE_ENDED, player.currentPosition, duration) ?: return
         store.savePosition(item, at, duration)
     }

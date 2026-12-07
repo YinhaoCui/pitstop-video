@@ -497,7 +497,7 @@ class PlaybackHub(
         val position = when {
             // The player is empty or still holds the item before.
             s.restored || s.loading -> resumeAtMs
-            player.playbackState == Player.STATE_ENDED || player.currentMediaItem?.mediaId != s.current?.id -> 0
+            player.playbackState == Player.STATE_ENDED || player.currentMediaItem?.mediaId != s.current?.let(::keyOf) -> 0
             else -> player.currentPosition
         }
         return QueuePlace(s.index, position, endless.relatedMode)
@@ -715,6 +715,8 @@ class PlaybackHub(
     private var refusalRetries = 0
 
     private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false) {
+        // Anything but a reconnect is a new start: the sleep timer's pause is over.
+        if (!keepError) sleptPause = false
         resolveJob?.cancel()
         // The player reads this item itself now; a half-written head would only be fetched twice.
         preload.cancelPrecache()
@@ -807,7 +809,8 @@ class PlaybackHub(
                 // Live: rejoin at the live edge, not at the old position.
                 if (resumeAtMs > 0 && !stream.live) player.seekTo(resumeAtMs)
                 resumeAtMs = 0
-                player.playWhenReady = playAllowed()
+                // The sleep timer went off while this was loading or reconnecting: it stays paused.
+                player.playWhenReady = playAllowed() && !sleptPause
                 _state.update { it.copy(loading = false) }
                 endless.topUp(i, q.lastIndex)
             } catch (e: CancellationException) {
@@ -1028,11 +1031,7 @@ class PlaybackHub(
         }
         if (!playAllowed()) return
         if (startRestored()) return
-        // Paused by the sleep timer at the end of an item: play goes on with the next one.
-        if (sleptAtEnd.also { sleptAtEnd = false } && player.playbackState == Player.STATE_ENDED && _state.value.upNext.isNotEmpty()) {
-            next()
-            return
-        }
+        if (playAfterSleep()) return
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         player.play()
     }
@@ -1107,6 +1106,21 @@ class PlaybackHub(
     private var sleepJob: Job? = null
     /** The sleep timer paused at the end of an item: play goes on with the next one ([togglePause]). */
     private var sleptAtEnd = false
+    /** The sleep timer paused playback: a load or reconnect under way must not start it again ([playAt]). */
+    private var sleptPause = false
+
+    /**
+     * Play was pressed (in the app, the notification, a headset, the car): the sleep timer's pause is
+     * over. True when it had paused at the end of an item and play went on with the next one.
+     */
+    fun playAfterSleep(): Boolean {
+        sleptPause = false
+        if (sleptAtEnd.also { sleptAtEnd = false } && player.playbackState == Player.STATE_ENDED && _state.value.upNext.isNotEmpty()) {
+            next()
+            return true
+        }
+        return false
+    }
 
     /** Starts (or turns off) the sleep timer. Not kept across app restarts. */
     fun setSleepTimer(choice: SleepChoice) {
@@ -1130,6 +1144,7 @@ class PlaybackHub(
     private fun sleepNow(ended: Boolean) {
         sleepJob?.cancel()
         sleptAtEnd = ended
+        sleptPause = true
         editQueue { it.copy(sleep = SleepTimer()) }
         player.pause()
         preload.prefetchNext()
@@ -1244,7 +1259,8 @@ class PlaybackHub(
         }
         val mediaItem = MediaItem.Builder()
             .setUri(stream.videoUri)
-            .setMediaId(item.id)
+            // The queue key, not the id: the parts of one Bilibili video share an id.
+            .setMediaId(keyOf(item))
             .setMimeType(
                 when (stream.kind) {
                     PlayableStream.Kind.HLS -> MimeTypes.APPLICATION_M3U8

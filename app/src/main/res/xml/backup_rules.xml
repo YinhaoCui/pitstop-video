@@ -10,4 +10,8 @@
     <exclude domain="sharedpref" path="device.xml" />
     <exclude domain="root" path="app_webview" />
     <exclude domain="file" path="errors.json" />
+    <!-- Recently played and the queue stay on this device. -->
+    <exclude domain="file" path="history.json" />
+    <exclude domain="file" path="queue.json" />
+    <exclude domain="file" path="queue_place.json" />
 </full-backup-content>

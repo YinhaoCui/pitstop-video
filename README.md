@@ -104,6 +104,12 @@ or NetEase instead.
   song by song on the platforms you choose. Short share links are resolved first.
 - **Export**: a re-importable Pitstop file (one playlist or all), CSV or plain text through the
   share sheet.
+- **Backup**: one file with any of playlists, settings, followed creators, the block list, Watch /
+  Listen later and Recently played; on import each part is merged into what's there or replaces it.
+  Sign-ins are never in the file, and they are left out of Android's cloud backup and phone-to-phone
+  transfer as well: you sign in again on a new phone.
+- **Recently played** (next to Watch later): the last 500 things you played, on this device only.
+  Remove single entries, clear the list, or turn it off in *Settings → Playback*.
 
 ### Playback
 
@@ -131,6 +137,14 @@ or NetEase instead.
   middle, translations under their lines. On the phone, drag the list to look ahead (it comes back
   after a few seconds) and tap a line to jump to it. Off / KTV / Scrolling is set separately for the
   phone and the car in *Settings → Playback*; the car screen shows lyrics only while parked.
+- **Continue where you left off**: videos longer than 10 minutes and podcast episodes start again
+  where they were stopped (not in their last 5%, which counts as finished). Songs and live streams
+  always start at the beginning. Needs Recently played to be on.
+- **Speed** 0.5× to 2× for videos and podcasts, remembered for the next one. Songs and live streams
+  play at 1×.
+- **Sleep timer**: pause after 15, 30 or 60 minutes, or at the end of the current item.
+- **Chapters** (YouTube, Bilibili): marks on the progress bar, the current chapter under the player,
+  tap one to jump to it.
 
 ### Downloads
 
@@ -158,6 +172,11 @@ is what developer head units show.
 - **Parked-only lock**: when the car moves, video on the car screen is hidden. By default the sound
   keeps playing (audio-only); you can choose to pause instead. Music is not affected. Speed comes
   from the car, or GPS as a fallback. The lock can't be turned off.
+- The queue panel also has the speed, the sleep timer and, while parked, the video's chapters.
+- **Android Auto's media app** (the music player with the album art) lists your playlists, Watch /
+  Listen later, Recently played, followed music and the music platforms, podcasts and radio
+  included. Videos picked there play as sound only. Voice search ("play … on Pitstop") looks in
+  your playlists first, then on your first music platform, and goes on with its recommendations.
 
 ### Look and language
 
@@ -227,6 +246,15 @@ See [Put it on the car screen](#put-it-on-the-car-screen) for the difference.
 
 Install on the phone: `adb install -r app/build/outputs/apk/parked/debug/app-parked-debug.apk`
 (Mirror Video: `tools/install-mirror-video.sh app/build/outputs/apk/nav/debug/app-nav-debug.apk`).
+
+Release builds are shrunk with R8 (`app/proguard-rules.pro`; names are kept, so stack traces stay
+readable). CI also runs lint, and `.github/workflows/platform-health.yml` asks every platform once a
+day for a feed, a search and a playable link, and opens an issue when one stops answering (Bilibili
+and NetEase often refuse GitHub's servers abroad: those are reported as warnings only).
+
+When something fails (a platform, a stream, a download, a crash), *Settings → Updates & about → Error
+log* keeps what failed and when, on the device only: no links' parameters, no titles, no search
+words. You can read it, share it or clear it.
 
 ### Releases
 

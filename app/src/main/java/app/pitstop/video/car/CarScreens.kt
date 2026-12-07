@@ -196,7 +196,7 @@ class QueueScreen(carContext: CarContext, private val hub: PlaybackHub) : Screen
         if (s.speedApplies) {
             val speed = app.pitstop.video.core.Settings.playbackSpeed.value
             list.addItem(
-                Row.Builder().setTitle("${t.playbackSpeed}: ${PlaybackSpeed.label(speed)}")
+                Row.Builder().setTitle(t.playbackSpeed).addText(PlaybackSpeed.label(speed))
                     .setOnClickListener { hub.setSpeed(PlaybackSpeed.cycle(speed)); invalidate() }.build()
             )
             options++
@@ -208,7 +208,7 @@ class QueueScreen(carContext: CarContext, private val hub: PlaybackHub) : Screen
             else -> s.sleep.minutesLeft(now)?.let(t::sleepMinutesLeft) ?: t.sleepOff
         }
         list.addItem(
-            Row.Builder().setTitle("${t.sleepTimer}: $sleepText").setImage(carContext.icon(R.drawable.ic_schedule))
+            Row.Builder().setTitle(t.sleepTimer).addText(sleepText).setImage(carContext.icon(R.drawable.ic_schedule))
                 .setOnClickListener { hub.setSleepTimer(s.sleep.choice.next()) }.build()
         )
         options++

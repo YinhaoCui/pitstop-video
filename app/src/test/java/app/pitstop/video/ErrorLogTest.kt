@@ -11,9 +11,26 @@ import org.junit.Test
 class ErrorLogTest {
     @Test fun linkParametersAndTokensAreDropped() {
         val cleaned = ErrorLog.clean("HTTP 403 for https://api.example.com/search?keyword=secret+song&token=abc\n  retry")
-        assertEquals("HTTP 403 for https://api.example.com/search?… retry", cleaned)
+        assertEquals("HTTP 403 for https://api.example.com/… retry", cleaned)
         assertFalse("secret" in cleaned)
         assertFalse("A".repeat(60) in ErrorLog.clean("bad cookie " + "A".repeat(60)))
+    }
+
+    @Test fun filesAndLinkPathsAreDropped() {
+        assertEquals(
+            "FileNotFoundException: (file): open failed: ENOSPC (No space left on device)",
+            ErrorLog.clean("FileNotFoundException: /data/user/0/app/cache/downloads/7/Some Song - An Artist.mp4: open failed: ENOSPC (No space left on device)"),
+        )
+        assertEquals("Can't open content://…", ErrorLog.clean("Can't open content://media/external/audio/media/42"))
+        assertEquals("404 at https://soundcloud.com/…", ErrorLog.clean("404 at https://soundcloud.com/artist/a-song-title"))
+        assertEquals("HTTP 502 from itunes.apple.com", ErrorLog.clean("HTTP 502 from itunes.apple.com"))
+    }
+
+    @Test fun jsonErrorsKeepOnlyTheirKind() {
+        ErrorLog.clear()
+        ErrorLog.record("YOUTUBE", "feed", org.json.JSONException("Value My Secret Title of type String cannot be converted"))
+        assertEquals("JSONException", ErrorLog.entries.value.first().message)
+        ErrorLog.clear()
     }
 
     @Test fun messagesAreCut() {
@@ -35,7 +52,7 @@ class ErrorLogTest {
 
     /** Sign-ins stay on the device: both backup rule files leave the cookie stores and the error log out. */
     @Test fun backupLeavesSignInsOut() {
-        val needed = listOf("bilibili.xml", "netease.xml", "yt_cookies.xml", "device.xml", "app_webview", "errors.json")
+        val needed = listOf("bilibili.xml", "netease.xml", "yt_cookies.xml", "device.xml", "app_webview", "errors.json", "history.json", "queue.json", "queue_place.json")
         for (name in listOf("backup_rules.xml", "data_extraction_rules.xml")) {
             val xml = File("src/main/res/xml/$name").readText()
             needed.forEach { assertTrue("$name must exclude $it", "path=\"$it\"" in xml) }

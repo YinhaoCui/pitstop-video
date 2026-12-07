@@ -1,5 +1,6 @@
 # Release builds shrink unused code but keep every name: this is free software, and readable names keep
-# the error log (Settings -> Updates & about) and crash traces useful.
+# the error log (Settings -> Updates & about) and crash traces useful. R8 still renumbers lines: the
+# release workflow keeps mapping.txt next to the APK to look them up.
 -dontobfuscate
 -keepattributes SourceFile,LineNumberTable,Signature,*Annotation*,InnerClasses,EnclosingMethod
 

@@ -83,10 +83,16 @@ enum class RestoreMode { MERGE, REPLACE }
 
 /** The merge rules for restoring a backup (pure, unit-tested). */
 object BackupMerge {
-    /** Merge: the file's playlists are added as new playlists with new ids (as importing always did). Replace: only the file's. */
+    /**
+     * Merge: the file's playlists are added as new playlists with new ids (as importing always did),
+     * except one that is already here with the same name and items (the same file restored twice).
+     * Replace: only the file's.
+     */
     fun playlists(
         have: List<Playlist>, file: List<Playlist>, mode: RestoreMode, newId: () -> String = { UUID.randomUUID().toString() },
-    ): List<Playlist> = if (mode == RestoreMode.REPLACE) file.distinctBy { it.id } else have + file.map { it.copy(id = newId()) }
+    ): List<Playlist> = if (mode == RestoreMode.REPLACE) file.distinctBy { it.id } else {
+        have + file.filter { f -> have.none { it.name == f.name && it.items == f.items } }.map { it.copy(id = newId()) }
+    }
 
     /** Union without duplicates (same platform and id). */
     fun follows(have: List<Creator>, file: List<Creator>, mode: RestoreMode): List<Creator> =
