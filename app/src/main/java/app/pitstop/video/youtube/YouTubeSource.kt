@@ -1,6 +1,8 @@
 package app.pitstop.video.youtube
 
 import app.pitstop.video.core.COLLECTION_PREFIX
+import app.pitstop.video.core.Chapter
+import app.pitstop.video.core.cleanChapters
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.Feed
 import app.pitstop.video.core.FeedPage
@@ -276,6 +278,15 @@ class YouTubeSource(private val account: YouTubeAccount) : VideoSource {
     /** YouTube's "up next" videos from the watch page (the one just loaded to play it), no live streams. */
     override suspend fun related(item: VideoItem): List<VideoItem> = withContext(Dispatchers.IO) {
         StreamInfoCache.cached(ServiceList.YouTube, item.id).relatedItems.mapNotNull(::toVideo)
+    }
+
+    /** The video's chapters (stream segments), from the watch page loaded to play it. */
+    override suspend fun chapters(item: VideoItem): List<Chapter> = withContext(Dispatchers.IO) {
+        val info = StreamInfoCache.cached(ServiceList.YouTube, item.id)
+        cleanChapters(
+            info.streamSegments.orEmpty().map { Chapter(it.startTimeSeconds * 1000L, it.title.orEmpty()) },
+            info.duration * 1000,
+        )
     }
 
     private fun toItem(s: StreamInfoItem) = VideoItem(
