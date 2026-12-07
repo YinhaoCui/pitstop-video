@@ -67,6 +67,11 @@ android {
         }
     }
 
+    lint {
+        // Voice search goes to the media library service (PlaybackService), not to an activity.
+        disable += "MissingIntentFilterForMediaSearch"
+    }
+
     // Public releases are signed with a fixed key from the environment (CI secrets), so updates install
     // over older versions. Without it, release builds fall back to the debug key for personal use.
     val releaseKeystore = System.getenv("PITSTOP_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }

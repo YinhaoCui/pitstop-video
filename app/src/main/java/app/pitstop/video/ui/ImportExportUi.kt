@@ -50,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,7 +98,7 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var music by remember { mutableStateOf(true) }
-    val hidden = Settings.hiddenSources.value
+    val hidden by Settings.hiddenSources.collectAsState()
     var matchOn by remember(music) { mutableStateOf((if (music) MUSIC_MATCH else VIDEO_MATCH).filter { it !in hidden }) }
     var phase by remember { mutableStateOf(0) } // 0 input, 1 reading, 2 matching / done
     var error by remember { mutableStateOf<String?>(null) }
@@ -309,15 +310,18 @@ private fun BackupDialog(graph: AppGraph, onDismiss: () -> Unit) {
         }
         onDismiss()
     }
-    val blocked = Blocklist.rules.value
-    val later = graph.later.items.value
+    val blocked by Blocklist.rules.collectAsState()
+    val later by graph.later.items.collectAsState()
+    val playlists by graph.playlists.playlists.collectAsState()
+    val creators by graph.creators.creators.collectAsState()
+    val history by graph.history.entries.collectAsState()
     val labels = listOf(
-        BackupSection.PLAYLISTS to S.backupPlaylists(graph.playlists.playlists.value.size),
+        BackupSection.PLAYLISTS to S.backupPlaylists(playlists.size),
         BackupSection.SETTINGS to S.backupSettings,
-        BackupSection.FOLLOWS to S.backupFollows(graph.creators.creators.value.size),
+        BackupSection.FOLLOWS to S.backupFollows(creators.size),
         BackupSection.BLOCKLIST to S.backupBlocklist(blocked.creators.size + blocked.videos.size + blocked.categories.size),
         BackupSection.LATER to S.backupLater(later.watch.size + later.listen.size),
-        BackupSection.HISTORY to S.backupHistory(graph.history.entries.value.size),
+        BackupSection.HISTORY to S.backupHistory(history.size),
     )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -375,7 +379,7 @@ fun shareLink(v: VideoItem): String? = when (v.source) {
 @Composable
 fun ExportMenu(graph: AppGraph, p: Playlist?, expanded: Boolean, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val all = graph.playlists.playlists.value
+    val all by graph.playlists.playlists.collectAsState()
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) runCatching {
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(PlaylistFiles.toPitstop(p?.let(::listOf) ?: all).toByteArray()) }

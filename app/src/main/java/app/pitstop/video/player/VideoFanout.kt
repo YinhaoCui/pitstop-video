@@ -86,6 +86,7 @@ class VideoFanout(private val player: ExoPlayer) {
  * The player for one video view. Its surface joins [VideoFanout] instead of taking the player's only
  * video output, so the phone and the car can both show the picture.
  */
+@OptIn(UnstableApi::class)
 internal class ScreenPlayer(base: Player, private val fanout: VideoFanout) : ForwardingPlayer(base) {
     private var holder: SurfaceHolder? = null
     private val callback = object : SurfaceHolder.Callback {

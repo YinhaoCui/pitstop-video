@@ -22,7 +22,8 @@ import app.pitstop.video.graph
  * so the page gets a plain mobile Chrome user agent and no `X-Requested-With` app header.
  */
 class YouTubeLoginActivity : ComponentActivity() {
-    @SuppressLint("SetJavaScriptEnabled")
+    // RestrictedApi: lint takes the WebViewFeature constant for a library-internal one; it is public.
+    @SuppressLint("SetJavaScriptEnabled", "RestrictedApi")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
