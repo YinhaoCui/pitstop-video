@@ -4,6 +4,8 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** How subtitles look and which language is preferred. Applied on the phone and the car screen. */
 data class SubtitleStyle(
@@ -49,6 +51,15 @@ object Settings {
     private val _removeLaterWhenDone = MutableStateFlow(true)
     /** Watch later / Listen later: an item leaves its list once it has been played to the end (or past 90%). */
     val removeLaterWhenDone: StateFlow<Boolean> = _removeLaterWhenDone.asStateFlow()
+
+    private val _historyEnabled = MutableStateFlow(true)
+    /** Recently played and resume positions are recorded (see HistoryStore); off keeps what is there. */
+    val historyEnabled: StateFlow<Boolean> = _historyEnabled.asStateFlow()
+
+    fun setHistoryEnabled(value: Boolean) {
+        _historyEnabled.value = value
+        prefs?.edit()?.putBoolean("history_enabled", value)?.apply()
+    }
 
     fun setRemoveLaterWhenDone(value: Boolean) {
         _removeLaterWhenDone.value = value
@@ -159,6 +170,7 @@ object Settings {
         _audioOnlyWhileDriving.value = p.getBoolean("audio_only_driving", true)
         _backgroundPlay.value = p.getBoolean("background_play", true)
         _removeLaterWhenDone.value = p.getBoolean("later_auto_remove", true)
+        _historyEnabled.value = p.getBoolean("history_enabled", true)
         _carVideoOnly.value = p.getBoolean("car_video_only", true)
         _carLyrics.value = p.getBoolean("car_lyrics", true)
         _chatTextScale.value = p.getFloat("chat_text_scale", 1f).coerceIn(CHAT_SCALE_MIN, CHAT_SCALE_MAX)
@@ -248,6 +260,91 @@ object Settings {
     fun setAudioOnlyWhileDriving(value: Boolean) {
         _audioOnlyWhileDriving.value = value
         prefs?.edit()?.putBoolean("audio_only_driving", value)?.apply()
+    }
+
+    private fun setHiddenSources(s: Set<SourceId>) {
+        _hiddenSources.value = s
+        prefs?.edit()?.putStringSet("hidden_sources", s.mapTo(HashSet()) { it.name })?.apply()
+    }
+
+    private fun setSourceOrder(saved: List<SourceId>) {
+        val o = fullSourceOrder(saved)
+        _sourceOrder.value = o
+        prefs?.edit()?.putString("source_order", o.joinToString(",") { it.name })?.apply()
+    }
+
+    /**
+     * The user's choices for a backup file, with named keys, plus the app language. Sign-ins, the
+     * background picture and search history are not part of it.
+     */
+    fun exportJson(): JSONObject {
+        val s = _subtitles.value
+        return JSONObject()
+            .put("language", I18n.language.value.name)
+            .put("theme", _themeMode.value.name)
+            .put("playerStyle", _playerStyle.value.name)
+            .put("subtitles", JSONObject()
+                .put("show", s.showByDefault)
+                .put("language", s.language)
+                .put("size", s.sizePercent)
+                .put("color", s.textColor)
+                .put("textOpacity", s.textOpacity)
+                .put("backgroundOpacity", s.backgroundOpacity)
+                .put("edge", s.edge.name))
+            .put("qualityWifi", _qualityWifi.value.name)
+            .put("qualityMobile", _qualityMobile.value.name)
+            .put("sourceOrder", JSONArray(_sourceOrder.value.map { it.name }))
+            .put("hiddenSources", JSONArray(_hiddenSources.value.map { it.name }.sorted()))
+            .put("audioOnlyWhileDriving", _audioOnlyWhileDriving.value)
+            .put("backgroundPlay", _backgroundPlay.value)
+            .put("removeLaterWhenDone", _removeLaterWhenDone.value)
+            .put("historyEnabled", _historyEnabled.value)
+            .put("carVideoOnly", _carVideoOnly.value)
+            .put("carLyrics", _carLyrics.value)
+            .put("chatTextScale", _chatTextScale.value.toDouble())
+            .put("chatBlockedWords", JSONArray(_chatBlockedWords.value))
+    }
+
+    /** Applies what [o] holds (see [exportJson]); unknown keys and values of the wrong type or range are ignored. */
+    fun importJson(o: JSONObject) {
+        fun bool(k: String, set: (Boolean) -> Unit) { (o.opt(k) as? Boolean)?.let(set) }
+        fun <E : Enum<E>> enum(k: String, values: Array<E>, set: (E) -> Unit) {
+            (o.opt(k) as? String)?.let { n -> values.firstOrNull { it.name == n } }?.let(set)
+        }
+        fun sources(k: String): List<SourceId>? = (o.opt(k) as? JSONArray)?.let { a ->
+            (0 until a.length()).mapNotNull { i -> (a.opt(i) as? String)?.let { n -> SourceId.entries.firstOrNull { it.name == n } } }
+        }
+        enum("language", AppLanguage.entries.toTypedArray()) { I18n.set(it) }
+        enum("theme", ThemeMode.entries.toTypedArray(), ::setThemeMode)
+        enum("playerStyle", PlayerStyle.entries.toTypedArray(), ::setPlayerStyle)
+        (o.opt("subtitles") as? JSONObject)?.let { j ->
+            fun int(k: String, range: IntRange) = (j.opt(k) as? Number)?.toInt()?.takeIf { it in range }
+            updateSubtitles { s ->
+                s.copy(
+                    showByDefault = j.opt("show") as? Boolean ?: s.showByDefault,
+                    language = (j.opt("language") as? String)?.takeIf { it.length <= 20 } ?: s.language,
+                    sizePercent = int("size", 50..200) ?: s.sizePercent,
+                    textColor = (j.opt("color") as? Number)?.toInt() ?: s.textColor,
+                    textOpacity = int("textOpacity", 0..100) ?: s.textOpacity,
+                    backgroundOpacity = int("backgroundOpacity", 0..100) ?: s.backgroundOpacity,
+                    edge = (j.opt("edge") as? String)?.let { n -> SubtitleStyle.Edge.entries.firstOrNull { it.name == n } } ?: s.edge,
+                )
+            }
+        }
+        enum("qualityWifi", VideoQuality.entries.toTypedArray()) { setQuality(false, it) }
+        enum("qualityMobile", VideoQuality.entries.toTypedArray()) { setQuality(true, it) }
+        sources("sourceOrder")?.let(::setSourceOrder)
+        sources("hiddenSources")?.let { setHiddenSources(it.toSet()) }
+        bool("audioOnlyWhileDriving", ::setAudioOnlyWhileDriving)
+        bool("backgroundPlay", ::setBackgroundPlay)
+        bool("removeLaterWhenDone", ::setRemoveLaterWhenDone)
+        bool("historyEnabled", ::setHistoryEnabled)
+        bool("carVideoOnly", ::setCarVideoOnly)
+        bool("carLyrics", ::setCarLyrics)
+        (o.opt("chatTextScale") as? Number)?.toFloat()?.takeIf { it in CHAT_SCALE_MIN..CHAT_SCALE_MAX }?.let(::setChatTextScale)
+        (o.opt("chatBlockedWords") as? JSONArray)?.let { a ->
+            setChatBlockedWords((0 until a.length()).mapNotNull { a.opt(it) as? String })
+        }
     }
 
     /** Preferred subtitle language: the explicit choice, else the app's UI language. */

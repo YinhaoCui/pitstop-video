@@ -5,6 +5,7 @@ import app.pitstop.video.core.ErrorLog
 import app.pitstop.video.core.LoggedSource
 import app.pitstop.video.local.PermissionSource
 import app.pitstop.video.core.LaterStore
+import app.pitstop.video.core.HistoryStore
 import app.pitstop.video.core.followTarget
 import app.pitstop.video.core.creatorsOf
 import app.pitstop.video.core.PlaylistOps
@@ -115,6 +116,8 @@ class AppGraph(app: Application) {
         .also { Blocklist.init(File(app.filesDir, "blocked.json")) }
     /** Watch later / Listen later: a section of its own, not a playlist. */
     val later = LaterStore(File(app.filesDir, "later.json"))
+    /** Recently played and resume positions, on this device only. */
+    val history = HistoryStore(File(app.filesDir, "history.json"))
     /** Timed lyrics for the KTV view on the car screen. */
     val lyrics = LyricsFinder(http, neteaseApi)
     /** Live rooms' chat (弹幕) under the live player. */

@@ -43,6 +43,12 @@ class CreatorStore(private val file: File) {
         write(_creators.value)
     }
 
+    /** Every follow replaced by [list] (restoring a backup). */
+    fun replaceAll(list: List<Creator>) {
+        _creators.value = list.distinctBy { it.source to it.id }
+        write(_creators.value)
+    }
+
     fun forSource(source: SourceId) = _creators.value.filter { it.source == source }
 
     private fun read(): List<Creator> = runCatching { CreatorCodec.decode(file.readText()) }.getOrDefault(emptyList())

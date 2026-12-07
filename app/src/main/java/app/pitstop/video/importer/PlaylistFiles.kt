@@ -11,17 +11,18 @@ import org.json.JSONObject
  */
 object PlaylistFiles {
     const val FORMAT = "pitstop-playlists"
-    const val VERSION = 1
+    /** 2 adds optional whole-app sections (see [BackupFile]); version 1 files hold playlists only. */
+    const val VERSION = 2
     /** Longest title / artist / album kept from a pasted or imported line (no song name is longer). */
     const val MAX_FIELD = 500
 
-    /** Pitstop file: `{"format":"pitstop-playlists","version":1,"playlists":[...]}`. */
+    /** Pitstop file with playlists only: `{"format":"pitstop-playlists","version":2,"playlists":[...]}`. */
     fun toPitstop(playlists: List<Playlist>): String =
         JSONObject().put("format", FORMAT).put("version", VERSION)
             .put("playlists", org.json.JSONArray(PlaylistOps.toJson(playlists)))
             .toString(2)
 
-    /** Playlists from a Pitstop file, or null when [text] isn't one. */
+    /** Playlists from a Pitstop file of any version, or null when [text] isn't one. */
     fun fromPitstop(text: String): List<Playlist>? = runCatching {
         val o = JSONObject(text.trim())
         if (o.optString("format") != FORMAT) return null
