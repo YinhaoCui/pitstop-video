@@ -48,6 +48,7 @@ import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.Settings
 import app.pitstop.video.core.ThemeMode
 import app.pitstop.video.core.PlayerStyle
+import app.pitstop.video.core.LyricsStyle
 import androidx.compose.foundation.clickable
 import app.pitstop.video.core.SubtitleStyle
 
@@ -293,13 +294,24 @@ fun DrivingAudioSection() {
             }
             Switch(checked = videoOnly, onCheckedChange = Settings::setCarVideoOnly)
         }
-        val lyrics by Settings.carLyrics.collectAsStateWithLifecycle()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.carLyrics, style = MaterialTheme.typography.bodyLarge)
-                Text(S.carLyricsText, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Lyrics for songs: off, KTV or scrolling, chosen separately for the phone and the car screen. */
+@Composable
+fun LyricsSection() {
+    val phone by Settings.phoneLyrics.collectAsStateWithLifecycle()
+    val car by Settings.carLyrics.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(S.lyrics, style = MaterialTheme.typography.titleMedium)
+        Text(S.carLyricsText, style = MaterialTheme.typography.bodySmall)
+        listOf(Triple(S.phoneLyrics, phone, Settings::setPhoneLyrics), Triple(S.carLyrics, car, Settings::setCarLyrics)).forEach { (label, current, set) ->
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(LyricsStyle.OFF to S.lyricsOff, LyricsStyle.KTV to S.lyricsKtv, LyricsStyle.SCROLLING to S.lyricsScrolling).forEach { (style, name) ->
+                    FilterChip(selected = current == style, onClick = { set(style) }, label = { Text(name) })
+                }
             }
-            Switch(checked = lyrics, onCheckedChange = Settings::setCarLyrics)
         }
     }
 }

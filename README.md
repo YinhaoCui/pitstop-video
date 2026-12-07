@@ -126,6 +126,11 @@ or NetEase instead.
   picture (automatic on Android 12+). The screen stays on while a video plays.
 - **Data saver** on mobile data and hotspots: audio capped at about 128 kbps, a shorter buffer,
   no lookahead for the next track, and thumbnails at the size shown.
+- **Lyrics** for songs, looked up online (NetEase Cloud Music, LRCLIB): *KTV* shows the line being
+  sung and colours it in as it is sung; *Scrolling* shows the whole song with the sung line in the
+  middle, translations under their lines. On the phone, drag the list to look ahead (it comes back
+  after a few seconds) and tap a line to jump to it. Off / KTV / Scrolling is set separately for the
+  phone and the car in *Settings → Playback*; the car screen shows lyrics only while parked.
 
 ### Downloads
 

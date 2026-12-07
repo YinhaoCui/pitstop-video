@@ -3,6 +3,7 @@ package app.pitstop.video.car
 import app.pitstop.video.graph
 
 import app.pitstop.video.core.I18n
+import app.pitstop.video.core.LyricsStyle
 import app.pitstop.video.core.Settings
 import app.pitstop.video.player.SubtitleStyling
 import android.app.Presentation
@@ -81,8 +82,9 @@ class CarPresentation(
     /** While driving: why there is no picture. */
     private lateinit var musicNote: TextView
     private var musicArtFor: String? = null
-    /** Songs while parked: KTV lyrics instead of the cover card, when lyrics were found. */
+    /** Songs while parked: KTV or scrolling lyrics (Settings.carLyrics) instead of the cover card, when lyrics were found. */
     private lateinit var ktv: KtvLyricsView
+    private lateinit var scrolling: ScrollingLyricsView
     private var lyricsFor: String? = null
     private var lyricsReady = false
     private var frameW = 0
@@ -150,11 +152,16 @@ class CarPresentation(
             visibility = View.GONE
         }
         ktv = KtvLyricsView(ctx) { hub.state.value.scrubMs ?: hub.player.currentPosition }.apply { visibility = View.GONE }
+        scrolling = ScrollingLyricsView(ctx, { hub.state.value.scrubMs ?: hub.player.currentPosition }, car = true).apply {
+            visibility = View.GONE
+            player = hub.player
+        }
         videoFrame = FrameLayout(ctx).apply {
             setBackgroundColor(Color.BLACK)
             addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(musicView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(ktv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(scrolling, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             // Car screens range from small and wide to tall: the song card is sized from the space it gets.
             addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
                 if (r - l != frameW || b - t != frameH) {
@@ -326,13 +333,16 @@ class CarPresentation(
         val locked = s.drivingLocked && !s.isMusic
         val cover = s.isMusic || locked
         loadLyrics(s)
-        // KTV lyrics: songs, parked only (like the picture, moving text stays off the screen while driving).
-        val showKtv = s.isMusic && !s.drivingLocked && Settings.carLyrics.value && lyricsReady && ktv.hasLines
+        // Lyrics: songs, parked only (like the picture, moving text stays off the screen while driving).
+        val style = Settings.carLyrics.value
+        val showLyrics = s.isMusic && !s.drivingLocked && style != LyricsStyle.OFF && lyricsReady && ktv.hasLines
         playerView.visibility = if (locked) View.INVISIBLE else View.VISIBLE
-        musicView.visibility = if (cover && !showKtv) View.VISIBLE else View.GONE
-        ktv.visibility = if (showKtv) View.VISIBLE else View.GONE
-        ktv.playing = showKtv && s.wantsToPlay
-        if (showKtv) ktv.invalidate()
+        musicView.visibility = if (cover && !showLyrics) View.VISIBLE else View.GONE
+        for ((view, shown) in listOf<Pair<View, Boolean>>(ktv to (showLyrics && style == LyricsStyle.KTV), scrolling to (showLyrics && style == LyricsStyle.SCROLLING))) {
+            view.visibility = if (shown) View.VISIBLE else View.GONE
+            (view as LyricsPane).playing = shown && s.wantsToPlay
+            if (shown) view.invalidate()
+        }
         musicNote.visibility = if (locked) View.VISIBLE else View.GONE
         if (locked) {
             musicNote.text = when {
@@ -345,14 +355,16 @@ class CarPresentation(
             musicTitle.text = item.title
             musicAuthor.text = item.author.orEmpty()
             ktv.setSong(item.title, item.author)
+            scrolling.setSong(item.title, item.author)
             val key = item.thumbnailUrl ?: item.id
             if (musicArtFor != key) {
                 musicArtFor = key
                 musicArt.setImageDrawable(null)
                 ktv.setCover(null)
+                scrolling.setCover(null)
                 scope.launch {
                     val bmp = context.graph.thumbnails.load(item, 480)
-                    if (musicArtFor == key && bmp != null) { musicArt.setImageBitmap(bmp); ktv.setCover(bmp) }
+                    if (musicArtFor == key && bmp != null) { musicArt.setImageBitmap(bmp); ktv.setCover(bmp); scrolling.setCover(bmp) }
                 }
             }
         }
@@ -364,16 +376,18 @@ class CarPresentation(
     private fun loadLyrics(s: HubState) {
         val item = s.current
         val finder = context.graph.lyrics
-        val key = item?.takeIf { s.isMusic && Settings.carLyrics.value && finder.hasLyrics(it) }?.let { "${it.source}:${it.id}:${it.part}" }
+        val key = item?.takeIf { s.isMusic && Settings.carLyrics.value != LyricsStyle.OFF && finder.hasLyrics(it) }?.let { "${it.source}:${it.id}:${it.part}" }
         if (key == lyricsFor) return
         lyricsFor = key
         lyricsReady = false
         ktv.setLyrics(null)
+        scrolling.setLyrics(null)
         if (key == null || item == null) return
         scope.launch {
             val found = finder.find(item)
             if (lyricsFor != key) return@launch
             ktv.setLyrics(found)
+            scrolling.setLyrics(found)
             lyricsReady = true
             render(hub.state.value)
         }

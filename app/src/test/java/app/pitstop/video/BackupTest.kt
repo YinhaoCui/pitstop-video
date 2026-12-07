@@ -122,7 +122,7 @@ class BackupTest {
         try {
             val o = Settings.exportJson()
             for (k in listOf("language", "theme", "playerStyle", "subtitles", "qualityWifi", "qualityMobile", "sourceOrder",
-                "hiddenSources", "audioOnlyWhileDriving", "backgroundPlay", "carVideoOnly", "carLyrics", "chatTextScale",
+                "hiddenSources", "audioOnlyWhileDriving", "backgroundPlay", "carVideoOnly", "carLyrics", "carLyricsStyle", "phoneLyricsStyle", "chatTextScale",
                 "chatBlockedWords", "historyEnabled")) assertTrue("missing $k", o.has(k))
             assertFalse(o.has("background"))
             assertFalse(o.has("searchHistory"))

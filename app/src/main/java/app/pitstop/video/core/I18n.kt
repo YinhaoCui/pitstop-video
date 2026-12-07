@@ -545,6 +545,10 @@ class Strings(val language: AppLanguage) {
     val lyrics get() = t("Lyrics", "歌词")
     val lyricsLoading get() = t("Looking up lyrics…", "正在查找歌词…")
     val noLyrics get() = t("No lyrics found for this song", "没有找到这首歌的歌词")
+    val phoneLyrics get() = t("Phone", "手机")
+    val lyricsOff get() = t("Off", "关闭")
+    val lyricsKtv get() = t("KTV", "KTV 歌词")
+    val lyricsScrolling get() = t("Scrolling", "滚动歌词")
     val account get() = t("Settings", "设置")
     val accounts get() = t("Accounts", "账户")
     // Settings categories (each opens its own page)
@@ -553,7 +557,7 @@ class Strings(val language: AppLanguage) {
     val settingsAppearance get() = t("Appearance & language", "外观与语言")
     val settingsAbout get() = t("Updates & about", "更新与关于")
     val settingsAccountsText get() = t("YouTube, Bilibili and NetEase sign-in", "YouTube、哔哩哔哩和网易云音乐登录")
-    val settingsPlaybackText get() = t("Player, background playback, video quality and data", "播放器、后台播放、画质与流量")
+    val settingsPlaybackText get() = t("Player, background playback, lyrics, video quality and data", "播放器、后台播放、歌词、画质与流量")
     val settingsSubtitlesText get() = t("Language, size and style", "语言、大小和样式")
     val settingsPlatformsText get() = t("Which platforms show, and their order", "显示哪些平台及其顺序")
     val settingsCarText get() = t("Parked-only lock, sound while driving, car setup", "仅停车时播放、行驶时的声音、车机设置")
@@ -885,10 +889,10 @@ class Strings(val language: AppLanguage) {
     val liveChatRetrying get() = t("Chat disconnected, reconnecting…", "聊天已断开，正在重连…")
     val liveChatNew get() = t("New messages", "新消息")
     val liveChatNone get() = t("This platform's chat isn't available.", "该平台暂不支持查看聊天。")
-    val carLyrics get() = t("Car screen: KTV lyrics", "车机屏幕：KTV 歌词")
+    val carLyrics get() = t("Car", "车机")
     val carLyricsText get() = t(
-        "While parked, songs show karaoke-style lyrics on the car screen, colouring in as they are sung. Lyrics are looked up online (NetEase Cloud Music, LRCLIB). Hidden while driving.",
-        "停车时，车机屏幕会为歌曲显示卡拉 OK 式歌词，随演唱逐字变色。歌词从网络获取（网易云音乐、LRCLIB）。行驶中不显示。",
+        "Songs show their lyrics, looked up online (NetEase Cloud Music, LRCLIB). KTV shows the line being sung, colouring in as it is sung; scrolling shows the whole song and follows along (on the phone, tap a line to jump to it). The car screen shows lyrics only while parked.",
+        "歌曲会显示歌词，歌词从网络获取（网易云音乐、LRCLIB）。KTV 歌词显示正在唱的一句，随演唱逐字变色；滚动歌词显示整首歌并跟着演唱滚动（在手机上点一句可跳到那里）。车机屏幕只在停车时显示歌词。",
     )
     val carPickOnPhone get() = t("Pick something on your phone", "请在手机上选择内容")
     val backgroundPlay get() = t("Background playback", "后台播放")

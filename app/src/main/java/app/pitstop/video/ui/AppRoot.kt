@@ -186,11 +186,12 @@ private fun CarVideoOnly(graph: AppGraph) {
     }
 }
 
-/** A song on the car screen (parked app): KTV lyrics when there are some, else the cover card. */
+/** A song on the car screen (parked app): KTV or scrolling lyrics (Settings.carLyrics) when there are some, else the cover card. */
 @Composable
 private fun CarMusic(graph: AppGraph, s: HubState) {
     val item = s.current ?: return
-    val enabled by Settings.carLyrics.collectAsStateWithLifecycle()
+    val style by Settings.carLyrics.collectAsStateWithLifecycle()
+    val enabled = style != app.pitstop.video.core.LyricsStyle.OFF
     val lyrics by produceState<app.pitstop.video.core.Lyrics?>(null, item, enabled) {
         value = null
         if (enabled) value = graph.lyrics.find(item)
@@ -202,18 +203,24 @@ private fun CarMusic(graph: AppGraph, s: HubState) {
         MusicStage(graph, Modifier.fillMaxSize())
         return
     }
-    AndroidView(
+    // A new view when the style changes.
+    androidx.compose.runtime.key(style) { AndroidView<android.view.View>(
         modifier = Modifier.fillMaxSize(),
-        factory = { ctx -> app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition } },
-        update = { v ->
+        factory = { ctx ->
+            if (style == app.pitstop.video.core.LyricsStyle.SCROLLING) {
+                app.pitstop.video.car.ScrollingLyricsView(ctx, { graph.hub.player.currentPosition }, car = true).apply { player = graph.hub.player }
+            } else app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition }
+        },
+        update = { view ->
+            val v = view as app.pitstop.video.car.LyricsPane
             v.setSong(item.title, item.author)
             v.setLyrics(found)
             v.setCover(art)
             v.playing = s.wantsToPlay
-            v.invalidate()
+            view.invalidate()
         },
-        onRelease = { it.playing = false },
-    )
+        onRelease = { (it as app.pitstop.video.car.LyricsPane).playing = false },
+    ) }
 }
 
 @Composable

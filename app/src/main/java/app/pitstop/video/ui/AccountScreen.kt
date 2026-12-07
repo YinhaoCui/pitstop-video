@@ -147,6 +147,7 @@ fun AccountScreen(graph: AppGraph) {
                 }
                 SettingsPage.PLAYBACK -> {
                     PhonePlaybackSection()
+                    LyricsSection()
                     DataSaverSection()
                 }
                 SettingsPage.SUBTITLES -> SubtitleSettingsSection()
