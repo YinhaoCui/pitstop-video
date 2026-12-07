@@ -156,7 +156,7 @@ internal class GaplessPreload(
     private fun queueGapless(next: VideoItem, stream: PlayableStream) {
         val s = state()
         val cur = s.current ?: return
-        if (s.loading || queued != null || player.mediaItemCount != 1 || s.repeat == RepeatMode.ONE) return
+        if (s.loading || queued != null || player.mediaItemCount != 1 || s.repeat == RepeatMode.ONE || s.sleep.atEnd) return
         if (!cur.source.music || !next.source.music || stream.live || s.noPicture != stream.audioOnly) return
         if (s.queue.getOrNull(s.index + 1)?.let(::keyOf) != keyOf(next)) return
         queued = keyOf(next)
@@ -196,9 +196,10 @@ internal class GaplessPreload(
     companion object {
         /**
          * The appended song [queued] still belongs in the player in [s]: it is the next item, and repeat one
-         * isn't on (the song must replay, not run on into the next one). The same rules [queueGapless] adds it by.
+         * isn't on (the song must replay, not run on into the next one), nor the sleep timer's "end of current
+         * item" (playback pauses there). The same rules [queueGapless] adds it by.
          */
         fun keeps(queued: String?, s: HubState): Boolean =
-            s.repeat != RepeatMode.ONE && queued == s.queue.getOrNull(s.index + 1)?.let(::keyOf)
+            s.repeat != RepeatMode.ONE && !s.sleep.atEnd && queued == s.queue.getOrNull(s.index + 1)?.let(::keyOf)
     }
 }

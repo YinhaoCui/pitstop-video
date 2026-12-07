@@ -177,7 +177,8 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
      * player and always seek.
      */
     private fun hidden(): IntArray = when {
-        !forSession -> intArrayOf()
+        // The speed is the hub's own setting (PlaybackSpeed, 1× for songs and live), not the video view's settings menu.
+        !forSession -> intArrayOf(Player.COMMAND_SET_SPEED_AND_PITCH)
         inCar -> intArrayOf(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         else -> intArrayOf(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
     }

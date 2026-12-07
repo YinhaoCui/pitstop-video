@@ -120,6 +120,19 @@ object Settings {
     const val CHAT_SCALE_MIN = 0.8f
     const val CHAT_SCALE_MAX = 1.8f
 
+    private val _playbackSpeed = MutableStateFlow(1f)
+    /** Speed of videos and podcasts (0.5×–2×); songs and live streams always play at 1× (see PlaybackSpeed). */
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    fun setPlaybackSpeed(value: Float) {
+        val v = value.coerceIn(SPEED_MIN, SPEED_MAX)
+        _playbackSpeed.value = v
+        prefs?.edit()?.putFloat("playback_speed", v)?.apply()
+    }
+
+    const val SPEED_MIN = 0.5f
+    const val SPEED_MAX = 2f
+
     private val _chatBlockedWords = MutableStateFlow<List<String>>(emptyList())
     /** Live chat messages containing any of these are hidden (see ChatFilter). */
     val chatBlockedWords: StateFlow<List<String>> = _chatBlockedWords.asStateFlow()
@@ -200,6 +213,7 @@ object Settings {
             LyricsStyle.KTV,
         )
         _chatTextScale.value = p.getFloat("chat_text_scale", 1f).coerceIn(CHAT_SCALE_MIN, CHAT_SCALE_MAX)
+        _playbackSpeed.value = p.getFloat("playback_speed", 1f).coerceIn(SPEED_MIN, SPEED_MAX)
         _chatBlockedWords.value = p.getString("chat_blocked_words", null).orEmpty().split('\n').filter { it.isNotBlank() }
         _themeMode.value = runCatching { ThemeMode.valueOf(p.getString("theme_mode", null)!!) }.getOrDefault(ThemeMode.LIGHT)
         _background.value = p.getString("background_uri", null)

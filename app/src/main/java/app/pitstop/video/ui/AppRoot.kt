@@ -489,6 +489,8 @@ internal fun NowPlayingCard(
         if (s.noPicture && hasQualityChoice(s.current)) {
             Box(Modifier.padding(horizontal = 4.dp)) { QualityButton(graph) }
         }
+        // Speed, sleep timer and chapters.
+        PlayerExtrasRow(graph, s)
         if (videoHere) return@Column
         Spacer(Modifier.height(4.dp))
         PlayerButtonRow(graph, s, s.soloLive, playerActions(graph, s, queue = !queueBelow, queueOnBar = true, onCreator = onCreator))
@@ -757,6 +759,9 @@ fun PhonePlayer(
     var zoomed by rememberSaveable { mutableStateOf(false) }
     var zoomHint by remember { mutableStateOf<String?>(null) }
     val locked = s.lockedHere()
+    val chapterMarks = remember(s.chapters) { app.pitstop.video.player.ChapterMarks.times(s.chapters) }
+    // The marks last given to the time bar (set again only when the chapters change).
+    val marksShown = remember { arrayOfNulls<LongArray>(1) }
     val pinchable by rememberUpdatedState(isFullscreen && !locked)
     LaunchedEffect(zoomHint) { if (zoomHint != null) { kotlinx.coroutines.delay(1200); zoomHint = null } }
     Box(modifier.background(Color.Black)) {
@@ -767,6 +772,9 @@ fun PhonePlayer(
                     setShowNextButton(false); setShowPreviousButton(false); setShowSubtitleButton(true)
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controlsShown = v == android.view.View.VISIBLE })
                     tag = BarButtons.addTo(this, onShuffle = graph.hub::toggleShuffle, onRepeat = graph.hub::cycleRepeat)
+                    // Chapter marks are drawn as the time bar's ad markers: light, like the bar itself.
+                    findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)
+                        ?.setAdMarkerColor(0xCCFFFFFF.toInt())
                     var pinchScale = 1f
                     var pinched = false
                     val pinch = android.view.ScaleGestureDetector(ctx, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -793,6 +801,11 @@ fun PhonePlayer(
                 SubtitleStyling.apply(view.subtitleView, subtitleStyle)
                 view.resizeMode = if (isFullscreen && zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 view.useController = showControls && !locked
+                // A mark on the time bar where each chapter starts.
+                if (marksShown[0] !== chapterMarks) {
+                    marksShown[0] = chapterMarks
+                    view.setExtraAdGroupMarkers(chapterMarks, BooleanArray(chapterMarks.size))
+                }
                 // Previous / next go to the hub's queue (a live stream playing alone has none).
                 view.setShowPreviousButton(queueButtons && !s.soloLive)
                 view.setShowNextButton(queueButtons && !s.soloLive)
