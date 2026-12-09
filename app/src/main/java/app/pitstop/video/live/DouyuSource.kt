@@ -120,7 +120,11 @@ class DouyuSource(private val context: Context, private val http: OkHttpClient) 
             play(rid, "-1", cdn)
         } catch (e: UserFacingException) {
             throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            // A lost connection is not "unavailable": the player waits for the network and tries again.
+            if (app.pitstop.video.core.isConnectionLoss(e)) throw e
             throw UserFacingException(I18n.s.liveUnavailable)
         }
         val (signed, ok) = first

@@ -36,6 +36,14 @@ class NeteaseApi(private val http: OkHttpClient, private val cookies: NeteaseCoo
             .build()
         val json = JSONObject(http.getString(req))
         val code = json.optInt("code", 200)
+        // "Sign in first" while the app holds a session: when the account really is gone (expired, or signed
+        // out everywhere on the website), the session is dropped so the app asks to sign in again.
+        if (code == NEED_LOGIN && path != ACCOUNT && cookies.signedIn.value &&
+            runCatching { weapi(ACCOUNT, JSONObject()).optJSONObject("account") == null }.getOrDefault(false)
+        ) {
+            cookies.clear()
+            throw UserFacingException(I18n.s.needNeteaseLogin)
+        }
         if (code != 200 && path != QR_POLL) throw NeteaseException(code, json.optString("message", json.optString("msg")))
         return json
     }
@@ -172,7 +180,7 @@ class NeteaseApi(private val http: OkHttpClient, private val cookies: NeteaseCoo
     /** (user id, nickname) of the signed-in account, or null. */
     suspend fun account(): Pair<Long, String?>? {
         if (!cookies.signedIn.value) return null
-        val j = weapi("w/nuser/account/get", JSONObject())
+        val j = weapi(ACCOUNT, JSONObject())
         val id = j.optJSONObject("account")?.optLong("id")?.takeIf { it > 0 } ?: return null
         return id to j.optJSONObject("profile")?.optString("nickname")
     }
@@ -210,6 +218,8 @@ class NeteaseApi(private val http: OkHttpClient, private val cookies: NeteaseCoo
 
     companion object {
         private const val QR_POLL = "login/qrcode/client/login"
+        private const val ACCOUNT = "w/nuser/account/get"
+        private const val NEED_LOGIN = 301
         const val TOPLIST_HOT = 3778678L
         const val TOPLIST_NEW = 3779629L
         const val TOPLIST_RISING = 19723756L

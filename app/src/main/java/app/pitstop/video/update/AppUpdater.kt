@@ -93,12 +93,15 @@ class AppUpdater(private val context: Context, private val http: OkHttpClient) {
 
     /** Asks GitHub for the latest release (or the newest pre-release, on the beta channel). */
     suspend fun check(): State {
+        val before = _state.value
         _state.value = State.Checking
         val result = try {
             val release = latestRelease()
             prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
             if (release != null && Updates.isNewer(release.version, currentVersion)) State.Available(release) else State.UpToDate
         } catch (e: CancellationException) {
+            // The screen that asked went away (full screen, picture-in-picture): not "checking" for ever.
+            if (_state.value is State.Checking) _state.value = before
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "update check failed", e)
@@ -131,7 +134,14 @@ class AppUpdater(private val context: Context, private val http: OkHttpClient) {
     fun start(release: AppRelease) {
         // Mirror Video is never installed the usual way: that would make Android Auto hide it (see PlayInstall).
         if (!canInstall) return
-        if (_state.value is State.Downloading || _state.value is State.Installing) return
+        if (_state.value is State.Downloading) return
+        // Android doesn't open its install screen while the app is in the background (the download ended
+        // after the user left): "Update now" opens it now.
+        if (_state.value is State.Installing) {
+            pendingConfirm?.let { runCatching { context.startActivity(it) } }
+            return
+        }
+        pendingConfirm = null
         _state.value = State.Downloading(release, null)
         scope.launch { downloadAndInstall(release) }
     }
@@ -288,7 +298,16 @@ class AppUpdater(private val context: Context, private val http: OkHttpClient) {
     }
 
     /** The installer's answer (see [InstallResultReceiver]). */
+    /** The system's "install this update?" screen of the running install, to open it again. */
+    private var pendingConfirm: Intent? = null
+
+    internal fun confirmInstall(confirm: Intent) {
+        pendingConfirm = confirm
+        runCatching { context.startActivity(confirm) }
+    }
+
     internal fun onInstallResult(status: Int, message: String?) {
+        pendingConfirm = null
         val release = (_state.value as? State.Installing)?.release
         _state.value = when (status) {
             PackageInstaller.STATUS_SUCCESS -> State.Idle
@@ -347,7 +366,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
             } else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-            confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { context.startActivity(it) } }
+            confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { context.graph.updater.confirmInstall(it) }
             return
         }
         context.graph.updater.onInstallResult(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))

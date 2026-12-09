@@ -93,13 +93,17 @@ class LaterStore(private val file: File) {
 
     private fun mutate(f: (LaterItems) -> LaterItems) {
         _items.update(f)
-        val snapshot = _items.value
         scope.launch {
             writeLock.withLock {
-                val tmp = File(file.parentFile, file.name + ".tmp")
-                // The playlist codec stores both lists (same item format as playlists.json).
-                tmp.writeText(PlaylistOps.toJson(listOf(Playlist(LaterLists.WATCH, "watch", snapshot.watch), Playlist(LaterLists.LISTEN, "listen", snapshot.listen))))
-                if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                // Read here, not before the launch: writes can run in any order, and the last one must hold the newest lists.
+                val snapshot = _items.value
+                // A full disk must not crash the app; the lists stay in memory and the next change writes again.
+                runCatching {
+                    val tmp = File(file.parentFile, file.name + ".tmp")
+                    // The playlist codec stores both lists (same item format as playlists.json).
+                    tmp.writeText(PlaylistOps.toJson(listOf(Playlist(LaterLists.WATCH, "watch", snapshot.watch), Playlist(LaterLists.LISTEN, "listen", snapshot.listen))))
+                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                }.onFailure { ErrorLog.record("later", "save", it.javaClass.simpleName) }
             }
         }
     }

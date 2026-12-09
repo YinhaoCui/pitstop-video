@@ -240,7 +240,7 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
     override fun seekToPreviousMediaItem() = hub.previous()
 
     override fun play() {
-        if (hub.playAllowed() && !hub.startRestored() && !hub.playAfterSleep()) super.play()
+        if (hub.playAllowed() && !hub.startRestored() && !hub.playAfterSleep() && !hub.retryFailed()) super.play()
     }
 
     /**
@@ -250,11 +250,12 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
      */
     override fun prepare() {
         // A queue from last time has nothing in the player yet: play() loads it.
-        if (!hub.state.value.loading && !hub.state.value.restored) super.prepare()
+        // An item that failed is fetched again: the player may still hold the one before it.
+        if (!hub.state.value.loading && !hub.state.value.restored && !hub.retryFailed()) super.prepare()
     }
 
     override fun setPlayWhenReady(playWhenReady: Boolean) {
-        if (playWhenReady && hub.playAllowed() && hub.startRestored()) return
+        if (playWhenReady && hub.playAllowed() && (hub.startRestored() || hub.retryFailed())) return
         if (!playWhenReady || hub.playAllowed()) super.setPlayWhenReady(playWhenReady)
     }
 }

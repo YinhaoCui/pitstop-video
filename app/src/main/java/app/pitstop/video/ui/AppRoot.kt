@@ -938,6 +938,10 @@ internal fun SourceTab(
     LaunchedEffect(pendingQuery, source.id) {
         pendingQuery?.let { query = it; activeQuery = it; everywhere = false; categoryKey = null; onPendingConsumed() }
     }
+    // Back leaves the search results, then the picked category, before it leaves the app.
+    BackHandler(enabled = activeQuery != null || categoryKey != null) {
+        if (activeQuery != null) { activeQuery = null; query = "" } else categoryKey = null
+    }
     var reload by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf<VideoItem?>(null) }
     adding?.let { AddToPlaylistDialog(graph, it) { adding = null } }

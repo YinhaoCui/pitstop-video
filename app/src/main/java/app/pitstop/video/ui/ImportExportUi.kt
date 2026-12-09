@@ -124,6 +124,11 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
                     phase = 0
                     return@launch
                 }
+                if (BackupFile.claimsFormat(text)) {
+                    error = app.pitstop.video.core.I18n.s.backupDamaged
+                    phase = 0
+                    return@launch
+                }
                 val r = withContext(Dispatchers.IO) { graph.importer.read(text, music) }
                 read = r
                 name = r.name
@@ -233,6 +238,21 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
 }
 
 /** Composables can't read S outside composition; the count text for a restored Pitstop file. */
+private fun toastSaveFailed(ctx: android.content.Context) =
+    android.widget.Toast.makeText(ctx, app.pitstop.video.core.I18n.s.saveFailed, android.widget.Toast.LENGTH_LONG).show()
+
+/** Writes [text] to the file the user picked, and says so when that failed: a backup that isn't there must not look saved. */
+private fun saveText(ctx: android.content.Context, uri: android.net.Uri, text: () -> String) {
+    runCatching {
+        val out = ctx.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("no stream")
+        out.use { it.write(text().toByteArray()) }
+    }.onFailure {
+        // An empty or half-written file would be taken for a backup later.
+        runCatching { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) }
+        toastSaveFailed(ctx)
+    }
+}
+
 private fun S_importedPlaylists(n: Int) = app.pitstop.video.core.I18n.s.importedPlaylists(n)
 private fun S_restoreDone() = app.pitstop.video.core.I18n.s.restoreDone
 
@@ -304,10 +324,7 @@ private fun BackupDialog(graph: AppGraph, onDismiss: () -> Unit) {
     val chosen = remember { mutableStateMapOf<BackupSection, Boolean>() }
     fun on(s: BackupSection) = chosen[s] ?: true
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) runCatching {
-            val text = BackupFile.encode(backupOf(graph, BackupSection.entries.filter(::on).toSet()))
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
-        }
+        if (uri != null) saveText(ctx, uri) { BackupFile.encode(backupOf(graph, BackupSection.entries.filter(::on).toSet())) }
         onDismiss()
     }
     val blocked by Blocklist.rules.collectAsState()
@@ -381,14 +398,13 @@ fun ExportMenu(graph: AppGraph, p: Playlist?, expanded: Boolean, onDismiss: () -
     val ctx = LocalContext.current
     val all by graph.playlists.playlists.collectAsState()
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) runCatching {
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(PlaylistFiles.toPitstop(p?.let(::listOf) ?: all).toByteArray()) }
-        }
+        if (uri != null) saveText(ctx, uri) { PlaylistFiles.toPitstop(p?.let(::listOf) ?: all) }
     }
     fun share(text: String, mime: String) {
         val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_TEXT, text)
             .putExtra(Intent.EXTRA_SUBJECT, p?.name ?: "Pitstop")
-        ctx.startActivity(Intent.createChooser(send, null))
+        // A very long list is more than one share can carry.
+        runCatching { ctx.startActivity(Intent.createChooser(send, null)) }.onFailure { toastSaveFailed(ctx) }
     }
     var full by remember { mutableStateOf(false) }
     if (full) BackupDialog(graph) { full = false }

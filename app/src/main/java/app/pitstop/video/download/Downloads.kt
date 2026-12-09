@@ -166,6 +166,10 @@ class Downloads(
     private suspend fun run(task: DownloadTask) {
         val id = task.id
         val dir = File(context.cacheDir, "downloads/$id").apply { deleteRecursively(); mkdirs() }
+        // Merging and saving are blocking calls: they are asked between steps whether the task was cancelled.
+        val job = kotlinx.coroutines.currentCoroutineContext()
+        // The copy this run saved to the phone, removed again when the task is cancelled after it.
+        var savedNow: Uri? = null
         try {
             stage(id, DownloadTask.Stage.PREPARING)
             val src = source(task.item.source)
@@ -194,7 +198,7 @@ class Downloads(
             if (probe.container != null) {
                 ext = if (probe.hasVideo == true) probe.container.ext else probe.container.audioExt
                 out = File(dir, "$base.$ext")
-                Remuxer.mux(files, out, probe.container) { p -> set(id) { it.copy(progress = p) } }
+                Remuxer.mux(files, out, probe.container) { p -> job.ensureActive(); set(id) { it.copy(progress = p) } }
             } else if (files.size == 1) {
                 val type = parts[0].second
                 ext = DownloadNames.extensionFor(type) ?: DownloadNames.extensionFromUrl(urls[0])
@@ -205,11 +209,15 @@ class Downloads(
                 throw UserFacingException(I18n.s.cantMerge)
             }
             val mime = DownloadNames.mimeFor(ext)
+            job.ensureActive()
             set(id) { it.copy(fileName = out.name) }
 
-            if (task.toPhone) {
+            // A retry after a failed upload: the phone already has its copy.
+            if (task.toPhone && task.savedUri == null) {
                 stage(id, DownloadTask.Stage.SAVING)
                 val uri = saveToPhone(out, mime)
+                savedNow = uri
+                job.ensureActive()
                 set(id) { it.copy(savedUri = uri.toString()) }
             }
             if (task.toDrive) {
@@ -218,13 +226,25 @@ class Downloads(
             }
             stage(id, DownloadTask.Stage.DONE, 1f)
         } catch (e: CancellationException) {
-            set(id) { it.copy(stage = DownloadTask.Stage.CANCELLED) }
+            if (_tasks.value.firstOrNull { it.id == id }?.savedUri == null) savedNow?.let(::deleteSaved)
+            // Retry pressed while this run was still stopping: the task waits in the queue again.
+            set(id) { if (it.stage == DownloadTask.Stage.QUEUED) it else it.copy(stage = DownloadTask.Stage.CANCELLED) }
         } catch (e: Exception) {
             android.util.Log.w(TAG, "download ${task.item.id} failed", e)
             app.pitstop.video.core.ErrorLog.record(task.item.source.name, "download", e)
             set(id) { it.copy(stage = DownloadTask.Stage.FAILED, error = e.message ?: e.javaClass.simpleName) }
         } finally {
             dir.deleteRecursively()
+        }
+    }
+
+    private fun deleteSaved(uri: Uri) {
+        runCatching {
+            when {
+                uri.scheme == "file" -> uri.path?.let { File(it).delete() }
+                DocumentsContract.isDocumentUri(context, uri) -> DocumentsContract.deleteDocument(context.contentResolver, uri)
+                else -> context.contentResolver.delete(uri, null, null)
+            }
         }
     }
 

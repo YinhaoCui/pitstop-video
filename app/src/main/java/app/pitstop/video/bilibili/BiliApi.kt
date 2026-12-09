@@ -32,6 +32,9 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Bilibili's "not signed in" answer. */
+private const val NOT_SIGNED_IN = -101
+
 class BiliException(val code: Int, message: String) : Exception("Bilibili error $code: $message")
 
 /** Minimal client for the public bilibili.com web API. */
@@ -55,8 +58,22 @@ class BiliApi(
     private suspend fun data(url: String, referer: String? = null): JSONObject {
         val json = raw(url, referer)
         val code = json.optInt("code")
+        if (code == NOT_SIGNED_IN && sessionEnded()) throw UserFacingException(I18n.s.needBiliLogin)
         if (code != 0) throw BiliException(code, json.optString("message"))
         return json.optJSONObject("data") ?: JSONObject()
+    }
+
+    /**
+     * "Not signed in" (-101) while the app holds a session: asks /nav whether the session still counts
+     * (the same code also ends some anonymous lists). An expired one is signed out here, so the app
+     * shows "sign in" instead of the same error for ever. True when it was signed out.
+     */
+    private suspend fun sessionEnded(): Boolean {
+        if (!cookies.loggedIn.value) return false
+        val nav = runCatching { raw("https://api.bilibili.com/x/web-interface/nav") }.getOrNull() ?: return false
+        if (nav.optInt("code") != NOT_SIGNED_IN || nav.optJSONObject("data")?.optBoolean("isLogin") != false) return false
+        cookies.logout()
+        return true
     }
 
     /** Anonymous device cookies; several endpoints return -412 / empty results without them. */

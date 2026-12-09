@@ -148,6 +148,8 @@ class TwitchSource(private val http: OkHttpClient) : VideoSource {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // A lost connection is not "unavailable": the player waits for the network and tries again.
+            if (app.pitstop.video.core.isConnectionLoss(e)) throw e
             throw UserFacingException(I18n.s.liveUnavailable)
         }
         if (d.optJSONObject("user")?.optJSONObject("stream") == null) throw UserFacingException(I18n.s.streamOffline)

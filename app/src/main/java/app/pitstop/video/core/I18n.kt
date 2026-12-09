@@ -326,6 +326,8 @@ class Strings(val language: AppLanguage) {
     val importNotFound get() = t("Playlist not found, or it is private. Make it public and try again.", "歌单不存在或未公开，请设为公开后再试。")
     val importEmpty get() = t("No readable tracks in this playlist.", "这个歌单里没有可读取的歌曲。")
     val importFailed get() = t("Could not read the playlist right now. Try again later.", "暂时无法读取歌单，请稍后再试。")
+    val backupDamaged get() = t("This Pitstop file is damaged or incomplete and can't be read.", "这个 Pitstop 文件已损坏或不完整，无法读取。")
+    val saveFailed get() = t("Could not save the file.", "文件保存失败。")
     val importKugouList get() = t("Kugou playlist", "酷狗歌单")
     val neteaseCharts get() = t("Charts", "排行榜")
 

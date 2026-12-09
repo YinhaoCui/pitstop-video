@@ -152,12 +152,16 @@ class PlaylistStore(private val file: File) {
 
     private fun mutate(f: (List<Playlist>) -> List<Playlist>) {
         _playlists.update(f)
-        val snapshot = _playlists.value
         scope.launch {
             writeLock.withLock {
-                val tmp = File(file.parentFile, file.name + ".tmp")
-                tmp.writeText(PlaylistOps.toJson(snapshot))
-                tmp.renameTo(file)
+                // Read here, not before the launch: writes can run in any order, and the last one must hold the newest list.
+                val snapshot = _playlists.value
+                // A full disk must not crash the app; the list stays in memory and the next change writes again.
+                runCatching {
+                    val tmp = File(file.parentFile, file.name + ".tmp")
+                    tmp.writeText(PlaylistOps.toJson(snapshot))
+                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                }.onFailure { ErrorLog.record("playlists", "save", it.javaClass.simpleName) }
             }
         }
     }

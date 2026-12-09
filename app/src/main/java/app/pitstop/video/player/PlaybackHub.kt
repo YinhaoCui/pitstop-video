@@ -316,7 +316,7 @@ class PlaybackHub(
                                 refreshedAt = now
                                 preload.forget()
                                 resumeAtMs = player.currentPosition
-                                playAt(s.queue, s.index)
+                                playAt(s.queue, s.index, auto = true)
                                 return
                             }
                         }
@@ -334,7 +334,7 @@ class PlaybackHub(
                     safeRetriedFor = key
                     safeNext = true
                     resumeAtMs = player.currentPosition
-                    playAt(s.queue, s.index)
+                    playAt(s.queue, s.index, auto = true)
                     return
                 }
                 ErrorLog.record(cur?.source?.name ?: "player", "stream", error.errorCodeName + (error.cause?.let { " (${it.javaClass.simpleName})" } ?: ""))
@@ -517,7 +517,11 @@ class PlaybackHub(
         val s = _state.value
         val item = s.current
         // Nothing in the player yet (the first item since the app started): play tries again.
-        val stop = { _state.update { it.copy(loading = false, error = message, restored = player.mediaItemCount == 0) } }
+        // Paused, so the button shows "play", and pressing it tries the item again ([retryFailed]).
+        val stop = {
+            player.pause()
+            _state.update { it.copy(loading = false, error = message, restored = player.mediaItemCount == 0) }
+        }
         val wraps = s.repeat == RepeatMode.ALL && s.queue.size > 1
         if (item == null || picked?.let { LaterLists.same(it, item) } == true || !player.playWhenReady || !online.value ||
             s.repeat == RepeatMode.ONE || (s.upNext.isEmpty() && !wraps && !s.endless) ||
@@ -714,7 +718,15 @@ class PlaybackHub(
     private var resolvedAt = 0L
     private var refusalRetries = 0
 
-    private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false) {
+    /** The reload under way keeps the pause it found; [pauseKnown] once the player was told to play or not. */
+    private var startPaused = false
+    private var pauseKnown = true
+
+    /**
+     * [auto]: the app reloads the playing item by itself (a new quality, a fresh link, a reconnect), so a
+     * paused item stays paused. Anything the user picked plays.
+     */
+    private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false, auto: Boolean = false) {
         // Anything but a reconnect is a new start: the sleep timer's pause is over.
         if (!keepError) sleptPause = false
         resolveJob?.cancel()
@@ -729,11 +741,16 @@ class PlaybackHub(
             stalls.reset()
         }
         val sameItem = _state.value.current?.let(::keyOf) == queue.getOrNull(index)?.let(::keyOf)
+        // A reload that was itself interrupted hands on what it found; the player wasn't told yet.
+        startPaused = auto && sameItem && (if (pauseKnown) !player.playWhenReady else startPaused)
+        pauseKnown = false
         // The position to resume at belongs to the item that was interrupted.
         if (!sameItem) resumeAtMs = 0
         // Leaving an item played past 90% counts as finishing it (an ended one was counted already).
         val leaving = _state.value
-        if (!sameItem && player.playbackState != Player.STATE_ENDED && LaterLists.finished(player.currentPosition, player.duration)) {
+        // Only when the player holds that item: while the next one loads or failed, it still holds the one before.
+        val holdsLeaving = !leaving.loading && !leaving.restored && player.currentMediaItem?.mediaId == leaving.current?.let(::keyOf)
+        if (!sameItem && holdsLeaving && player.playbackState != Player.STATE_ENDED && LaterLists.finished(player.currentPosition, player.duration)) {
             LaterLists.completes(leaving.queue, leaving.index)?.let(onFinished)
         }
         // Where the item being left was, for resuming it later.
@@ -810,7 +827,8 @@ class PlaybackHub(
                 if (resumeAtMs > 0 && !stream.live) player.seekTo(resumeAtMs)
                 resumeAtMs = 0
                 // The sleep timer went off while this was loading or reconnecting: it stays paused.
-                player.playWhenReady = playAllowed() && !sleptPause
+                player.playWhenReady = playAllowed() && !sleptPause && !startPaused
+                pauseKnown = true
                 _state.update { it.copy(loading = false) }
                 endless.topUp(i, q.lastIndex)
             } catch (e: CancellationException) {
@@ -904,7 +922,7 @@ class PlaybackHub(
                     if (was == q || s.loading || s.current == null) return@collect
                     preload.forget()
                     resumeAtMs = player.currentPosition
-                    playAt(s.queue, s.index)
+                    playAt(s.queue, s.index, auto = true)
                 }
         }
     }
@@ -923,7 +941,7 @@ class PlaybackHub(
             val now = _state.value
             if (now.current?.let(::keyOf) != s.current?.let(::keyOf)) return@launch
             resumeAtMs = position
-            playAt(now.queue, now.index, keepError = true)
+            playAt(now.queue, now.index, keepError = true, auto = true)
         }
     }
 
@@ -937,7 +955,7 @@ class PlaybackHub(
         val lower = QualityLadder.lower(StreamPolicy.maxHeight) ?: return
         StreamPolicy.capHeight = lower
         resumeAtMs = player.currentPosition
-        playAt(s.queue, s.index)
+        playAt(s.queue, s.index, auto = true)
         showBriefly(I18n.s.qualityLowered(lower))
     }
 
@@ -1020,7 +1038,24 @@ class PlaybackHub(
 
     fun previous() {
         val s = _state.value
-        if (player.currentPosition > 5_000 || s.index <= 0) player.seekTo(0) else playAt(s.queue, s.index - 1)
+        // While the current item loads or has failed, the player still holds the one before, at its old position.
+        val holds = !s.loading && player.currentMediaItem?.mediaId == s.current?.let(::keyOf)
+        if (s.index <= 0 || (holds && player.currentPosition > 5_000)) player.seekTo(0) else playAt(s.queue, s.index - 1)
+    }
+
+    /**
+     * Play was pressed while the current item is stopped by a failure: fetches it again, at the place it
+     * stopped when it had started. False when there is nothing to retry.
+     */
+    fun retryFailed(): Boolean {
+        val s = _state.value
+        val cur = s.current ?: return false
+        if (s.loading || s.restored || player.playbackState != Player.STATE_IDLE) return false
+        if (player.currentMediaItem?.mediaId == keyOf(cur) && player.currentPosition > 0) resumeAtMs = player.currentPosition
+        picked = cur
+        skips.reset()
+        playAt(s.queue, s.index)
+        return true
     }
 
     fun togglePause() {
@@ -1032,7 +1067,10 @@ class PlaybackHub(
         if (!playAllowed()) return
         if (startRestored()) return
         if (playAfterSleep()) return
+        if (retryFailed()) return
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        // Pressed while the app reloads a paused item: it plays once it is ready.
+        startPaused = false
         player.play()
     }
 

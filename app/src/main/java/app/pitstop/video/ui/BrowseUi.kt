@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -253,6 +254,7 @@ internal fun PagedVideoList(
 @Composable
 internal fun SearchField(source: VideoSource, query: String, onQuery: (String) -> Unit, onSearch: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     val history by Settings.searchHistory.collectAsStateWithLifecycle()
     // Suggestions: wait for a short typing pause, then ask the platform.
     val suggestions by produceState(emptyList<String>(), source.id, query, focused) {
@@ -268,7 +270,8 @@ internal fun SearchField(source: VideoSource, query: String, onQuery: (String) -
         onQuery(t)
         Settings.addSearch(t)
         onSearch(t)
-        focused = false
+        // Leaves the field, so the keyboard closes over the results; tapping it again brings the suggestions back.
+        focusManager.clearFocus()
     }
     Column {
         OutlinedTextField(

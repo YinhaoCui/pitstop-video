@@ -70,6 +70,13 @@ object BackupFile {
         )
     }.getOrNull()
 
+    /**
+     * [text] says it is a Pitstop file. When [decode] still gives null for it, the file is damaged:
+     * it must not be read as a pasted track list.
+     */
+    fun claimsFormat(text: String): Boolean =
+        Regex("\"format\"\\s*:\\s*\"" + Regex.escape(PlaylistFiles.FORMAT) + "\"").containsMatchIn(text)
+
     private fun <T> section(read: () -> T?): T? = runCatching(read).getOrNull()
 
     private fun items(list: List<VideoItem>) = JSONArray().apply { list.forEach { put(PlaylistOps.itemToJson(it)) } }

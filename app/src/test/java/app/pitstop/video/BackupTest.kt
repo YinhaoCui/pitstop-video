@@ -159,4 +159,15 @@ class BackupTest {
             assertFalse("backup contains $word", word in text)
         }
     }
+
+    @Test
+    fun damagedPitstopFileIsNotTakenForATrackList() {
+        val good = BackupFile.encode(full())
+        assertFalse(BackupFile.decode(good) == null)
+        // Cut off half way (a failed save): it still says what it is, but can't be read.
+        val cut = good.take(good.length / 2)
+        assertNull(BackupFile.decode(cut))
+        assertTrue(BackupFile.claimsFormat(cut))
+        assertFalse(BackupFile.claimsFormat("Song A - Artist, Song B - Artist"))
+    }
 }
