@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
@@ -102,6 +105,7 @@ private object ListMemory {
  * next page whenever the end scrolls into view. Pages that add nothing new are skipped; three in a row
  * end the list. [loadKey] restarts it (another feed, category, search ...).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PagedVideoList(
     graph: AppGraph,
@@ -120,6 +124,9 @@ internal fun PagedVideoList(
     inOrder: Boolean = false,
 ) {
     var reload by remember(loadKey) { mutableIntStateOf(0) }
+    // Pull-to-refresh: the list stays on screen while its first page loads again.
+    var refreshing by remember(loadKey) { mutableStateOf(false) }
+    val context = LocalContext.current
     val remembered = remember(loadKey) { ListMemory.get(loadKey) }
     var load by remember(loadKey) { mutableStateOf<LoadState>(remembered?.load ?: LoadState.Loading) }
     val listState = remember(loadKey) { LazyListState(remembered?.index ?: 0, remembered?.offset ?: 0) }
@@ -134,19 +141,28 @@ internal fun PagedVideoList(
     LaunchedEffect(loadKey, reload) {
         // Back to a remembered list: keep it (Retry or a refresh reloads).
         if (reload == 0 && remembered != null) return@LaunchedEffect
-        load = LoadState.Loading
-        load = try {
-            page(null).let { p -> LoadState.Loaded(p.items.distinctBy { it.id }, p.next) }
+        val previous = load as? LoadState.Loaded
+        if (!refreshing) load = LoadState.Loading
+        try {
+            load = page(null).let { p -> LoadState.Loaded(p.items.distinctBy { it.id }, p.next) }
+            if (refreshing) listState.scrollToItem(0)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            LoadState.Failed(e.message ?: e.javaClass.simpleName)
+            val message = e.message ?: e.javaClass.simpleName
+            // A failed refresh keeps the list that was there; the reason shows briefly.
+            if (refreshing && previous != null) {
+                load = previous
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            } else load = LoadState.Failed(message)
+        } finally {
+            refreshing = false
         }
     }
     var moreTry by remember { mutableIntStateOf(0) }
     suspend fun loadMore(from: LoadState.Loaded) {
         val cursor = from.next ?: return
-        load = try {
+        val result = try {
             val seen = from.items.mapTo(HashSet()) { it.id }
             var next: String? = cursor
             var fresh = emptyList<VideoItem>()
@@ -162,6 +178,8 @@ internal fun PagedVideoList(
         } catch (e: Exception) {
             from.copy(moreFailed = e.message ?: e.javaClass.simpleName)
         }
+        // A pull-to-refresh replaced the list meanwhile: this page belongs to the old one.
+        if (load === from) load = result
     }
 
     var following by remember { mutableStateOf<VideoItem?>(null) }
@@ -188,6 +206,12 @@ internal fun PagedVideoList(
             }
           } else Column(modifier.fillMaxSize()) {
            ItemSelectionHeader(graph, selection, shown.mapIndexedNotNull { i, it -> if (source.isFolder(it)) null else "$i:${it.id}" to it })
+           // Swipe down at the top to load the list again (new recommendations on a recommended feed).
+           PullToRefreshBox(
+               isRefreshing = refreshing,
+               onRefresh = { if (!refreshing) { refreshing = true; reload++ } },
+               modifier = Modifier.fillMaxSize(),
+           ) {
            LazyColumn(Modifier.fillMaxSize(), state = listState) {
             val hidden = visible.size - shown.size
             if (hidden > 0) item(key = "hidden") {
@@ -237,10 +261,11 @@ internal fun PagedVideoList(
                         }
                     } else {
                         CircularProgressIndicator(Modifier.size(28.dp))
-                        LaunchedEffect(l.next, moreTry) { loadMore(l) }
+                        LaunchedEffect(l, moreTry) { loadMore(l) }
                     }
                 }
             }
+           }
            }
           }
         }
