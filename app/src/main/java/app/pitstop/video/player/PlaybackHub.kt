@@ -131,6 +131,11 @@ data class HubState(
     val restored: Boolean = false,
     /** The picture's shape (width / height) once the video reports its size; the last video's until then. */
     val videoAspect: Float? = null,
+    /**
+     * The current item came on by itself (the one before ended or couldn't play), not because the user
+     * picked it: the player page doesn't open for it, so a list the user is browsing stays in front.
+     */
+    val movedOn: Boolean = false,
 ) {
     val current: VideoItem? get() = queue.getOrNull(index)
     /**
@@ -217,7 +222,7 @@ class PlaybackHub(
                         // A live stream never really ends (FLV is one long download): the server cut it off, so rejoin.
                         _state.value.current?.source?.live == true && reconnectAttempts < 6 -> reconnect()
                         _state.value.repeat == RepeatMode.ONE -> { player.seekTo(0); player.play() }
-                        else -> next()
+                        else -> moveOn()
                     }
                 }
             }
@@ -281,7 +286,7 @@ class PlaybackHub(
                 ) {
                     preload.dropQueued()
                     preload.forget()
-                    playAt(s.queue, s.index + 1)
+                    playAt(s.queue, s.index + 1, movedOn = true)
                     return
                 }
                 val cur = s.current
@@ -289,7 +294,7 @@ class PlaybackHub(
                 // A content:// file Android no longer lets us read (e.g. over the 512 file-grant limit).
                 if (isPermissionLoss(error)) {
                     // One unreadable file shouldn't stop a long queue: move on to the next song.
-                    if (s.index + 1 < s.queue.size) next() else _state.update { it.copy(error = I18n.s.fileAccessLost) }
+                    if (s.index + 1 < s.queue.size) moveOn() else _state.update { it.copy(error = I18n.s.fileAccessLost) }
                     return
                 }
                 // The server answered, but with an HTTP error: not a lost connection.
@@ -532,7 +537,7 @@ class PlaybackHub(
         }
         android.util.Log.i("PlaybackHub", "Skipping ${keyOf(item)}: $message")
         val skip = {
-            next()
+            moveOn()
             showBriefly(I18n.s.skippedUnplayable(item.title))
         }
         // Loading more of an endless queue normally happens when an item starts, which this one didn't.
@@ -726,7 +731,7 @@ class PlaybackHub(
      * [auto]: the app reloads the playing item by itself (a new quality, a fresh link, a reconnect), so a
      * paused item stays paused. Anything the user picked plays.
      */
-    private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false, auto: Boolean = false) {
+    private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false, auto: Boolean = false, movedOn: Boolean = false) {
         // Anything but a reconnect is a new start: the sleep timer's pause is over.
         if (!keepError) sleptPause = false
         resolveJob?.cancel()
@@ -762,6 +767,8 @@ class PlaybackHub(
             it.copy(
                 queue = queue, index = index, loading = true, error = if (keepError) it.error else null,
                 noPicture = sameItem && it.noPicture, restored = false,
+                // The app reloading the item itself keeps how it came on; anything else is as the caller says.
+                movedOn = if (auto && sameItem) it.movedOn else movedOn,
                 // The same room keeps its menu while it reloads (a new quality or line was picked).
                 liveOptions = if (sameItem) it.liveOptions else null,
             )
@@ -966,7 +973,7 @@ class PlaybackHub(
         val i = s.index + 1
         if (stream == null || s.queue.getOrNull(i)?.let(::keyOf) != key) {
             // Shouldn't happen (queue edits drop the appended song); start the right item the normal way.
-            next()
+            moveOn()
             return
         }
         if (ended) LaterLists.completes(s.queue, s.index)?.let(onFinished)
@@ -976,7 +983,7 @@ class PlaybackHub(
         resolvedQuality = null
         preload.forget()
         loadControl.fastStart = true
-        _state.update { it.copy(index = i, error = null, noPicture = stream.audioOnly) }
+        _state.update { it.copy(index = i, error = null, noPicture = stream.audioOnly, movedOn = true) }
         history?.advanced(s.current, ended, s.queue[i])?.let { player.seekTo(it) }
         pokeInfo()
         endless.topUp(i, s.queue.lastIndex)
@@ -1028,11 +1035,16 @@ class PlaybackHub(
         return f.label ?: f.language ?: "Subtitles"
     }
 
-    fun next() {
+    fun next() = advance(movedOn = false)
+
+    /** The queue goes on by itself (an item ended or couldn't play): unlike [next], the player page stays closed. */
+    private fun moveOn() = advance(movedOn = true)
+
+    private fun advance(movedOn: Boolean) {
         val s = _state.value
         when {
-            s.index + 1 < s.queue.size -> playAt(s.queue, s.index + 1)
-            s.repeat == RepeatMode.ALL && s.queue.isNotEmpty() -> playAt(s.queue, 0)
+            s.index + 1 < s.queue.size -> playAt(s.queue, s.index + 1, movedOn = movedOn)
+            s.repeat == RepeatMode.ALL && s.queue.isNotEmpty() -> playAt(s.queue, 0, movedOn = movedOn)
         }
     }
 

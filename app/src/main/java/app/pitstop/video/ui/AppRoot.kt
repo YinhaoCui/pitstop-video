@@ -335,11 +335,12 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
                 val current = state.current
                 val style by Settings.playerStyle.collectAsStateWithLifecycle()
                 val floating = style == PlayerStyle.FLOATING
-                LaunchedEffect(current?.id, state.isMusic, floating, state.restored) {
+                LaunchedEffect(current?.id, state.isMusic, floating, state.restored, state.movedOn) {
                     if (current == null) playerOpen = false
                     // The floating window already shows the video, so only the page style auto-opens.
-                    // The queue of last time waits in the mini bar until it's played.
-                    else if (!floating && !state.isMusic && !state.restored && autoOpenedFor != current.id) { autoOpenedFor = current.id; playerOpen = true }
+                    // The queue of last time waits in the mini bar until it's played, and the next item
+                    // that comes on by itself (the last one ended) doesn't pull the user out of a list.
+                    else if (!floating && !state.isMusic && !state.restored && !state.movedOn && autoOpenedFor != current.id) { autoOpenedFor = current.id; playerOpen = true }
                 }
                 // The library stays composed under the player, so open folders / scroll survive.
                 Box(Modifier.fillMaxSize()) {
