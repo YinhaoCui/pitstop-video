@@ -308,7 +308,7 @@ internal fun SearchField(source: VideoSource, query: String, onQuery: (String) -
             placeholder = { Text(S.searchIn(S.sourceName(source.id))) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
             trailingIcon = if (query.isNotEmpty()) {
-                { IconButton(onClick = { onQuery("") }) { Icon(painterResource(R.drawable.ic_close), S.clearHistory) } }
+                { IconButton(onClick = { onQuery("") }) { Icon(painterResource(R.drawable.ic_close), S.close) } }
             } else null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit(query) }),

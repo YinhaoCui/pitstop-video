@@ -234,7 +234,7 @@ class QueueScreen(carContext: CarContext, private val hub: PlaybackHub) : Screen
             if (sub.isNotEmpty()) row.addText(sub.joinToString(" · "))
             if (i == s.index) row.setImage(carContext.icon(R.drawable.ic_play))
             row.setOnClickListener {
-                if (i != s.index) hub.playQueue(s.queue, i)
+                if (i != s.index) hub.jumpTo(i)
                 screenManager.pop()
             }
             list.addItem(row.build())

@@ -206,6 +206,7 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
     private val wrapped = HashMap<Player.Listener, Player.Listener>()
 
     override fun addListener(listener: Player.Listener) {
+        if (listener in wrapped) return
         val w = CommandsListener(listener) { availableCommands }
         wrapped[listener] = w
         super.addListener(w)

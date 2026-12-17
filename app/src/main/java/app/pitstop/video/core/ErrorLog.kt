@@ -60,11 +60,7 @@ object ErrorLog {
     private fun save() {
         val f = file ?: return
         val text = toJson(_entries.value)
-        runCatching {
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(f)) { f.writeText(text); tmp.delete() }
-        }
+        runCatching { atomicWriteText(f, text) }
     }
 
     fun add(list: List<ErrorEntry>, entry: ErrorEntry): List<ErrorEntry> = (listOf(entry) + list).take(MAX_ENTRIES)
@@ -74,6 +70,7 @@ object ErrorLog {
     private val link = Regex("""\b(https?://[^/\s"'<>)\]]+)/[^\s"'<>)\]]*""")
     private val contentUri = Regex("""\b(content|file)://[^\s"'<>)\]]*""")
     private val filePath = Regex("""(?<![:/\w.…])/(?:[^/\n:]+/)+[^\n:]*""")
+    private val whitespace = Regex("""\s+""")
 
     /**
      * One line. Links keep only their server (paths and parameters carry titles, search words, sign-in
@@ -85,7 +82,7 @@ object ErrorLog {
         .replace(contentUri, "$1://…")
         .replace(filePath, "(file)")
         .replace(longToken, "…")
-        .replace(Regex("""\s+"""), " ")
+        .replace(whitespace, " ")
         .trim()
         .take(MAX_MESSAGE)
 
@@ -95,17 +92,23 @@ object ErrorLog {
 
     fun parse(text: String): List<ErrorEntry> {
         val arr = JSONArray(text)
-        return (0 until arr.length()).map { arr.getJSONObject(it) }
-            .map { ErrorEntry(it.getLong("at"), it.optString("where"), it.optString("action"), it.optString("message")) }
-            .take(MAX_ENTRIES)
+        return (0 until arr.length()).mapNotNull { i ->
+            runCatching {
+                val o = arr.getJSONObject(i)
+                ErrorEntry(o.getLong("at"), o.optString("where"), o.optString("action"), o.optString("message"))
+            }.getOrNull()
+        }.take(MAX_ENTRIES)
     }
 
-    fun formatTime(atMs: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(atMs))
+    private fun timeFormat() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+    fun formatTime(atMs: Long): String = timeFormat().format(Date(atMs))
 
     /** The log as text to share: a header line ([about]: app version, device), then one line per failure. */
     fun asText(list: List<ErrorEntry>, about: String): String = buildString {
         appendLine(about)
-        list.forEach { appendLine("${formatTime(it.atMs)}  ${it.where}  ${it.action}  ${it.message}") }
+        val fmt = timeFormat()
+        list.forEach { appendLine("${fmt.format(Date(it.atMs))}  ${it.where}  ${it.action}  ${it.message}") }
     }
 }
 

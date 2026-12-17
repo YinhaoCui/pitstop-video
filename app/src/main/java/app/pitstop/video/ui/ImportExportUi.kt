@@ -43,6 +43,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -106,11 +107,13 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
     val outcomes = remember { mutableStateListOf<MatchOutcome?>() }
     var name by remember { mutableStateOf("") }
     var backup by remember { mutableStateOf<Backup?>(null) }
+    var importJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun start(text: String) {
+        importJob?.cancel()
         error = null
         phase = 1
-        scope.launch {
+        importJob = scope.launch {
             try {
                 // A Pitstop file restores whole playlists, no matching; a full backup asks per section first.
                 withContext(Dispatchers.Default) { BackupFile.decode(text) }?.let { b ->
@@ -137,7 +140,10 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
                 phase = 2
                 val gate = Semaphore(4)
                 r.toMatch.mapIndexed { i, t ->
-                    async(Dispatchers.IO) { gate.withPermit { outcomes[i] = graph.importer.match(t, matchOn) } }
+                    async(Dispatchers.IO) {
+                        val result = gate.withPermit { graph.importer.match(t, matchOn) }
+                        withContext(Dispatchers.Main) { outcomes[i] = result }
+                    }
                 }.awaitAll()
             } catch (e: CancellationException) {
                 throw e
@@ -149,9 +155,19 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
     }
 
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) runCatching {
-            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-        }.getOrNull()?.let { start(it) }
+        if (uri != null) {
+            importJob?.cancel()
+            phase = 1
+            error = null
+            importJob = scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    }.getOrNull()
+                }
+                if (text != null) start(text) else phase = 0
+            }
+        }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -193,10 +209,12 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
                     3 -> {
                         val b = backup ?: return@Column
                         RestoreChoices(b, Modifier.weight(1f)) { modes, applySettings ->
-                            restoreBackup(graph, b, modes, applySettings)
-                            backup = null
-                            error = S_restoreDone()
-                            phase = 0
+                            scope.launch {
+                                withContext(Dispatchers.Default) { restoreBackup(graph, b, modes, applySettings) }
+                                backup = null
+                                error = S_restoreDone()
+                                phase = 0
+                            }
                         }
                     }
                     else -> {
@@ -241,15 +259,24 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
 private fun toastSaveFailed(ctx: android.content.Context) =
     android.widget.Toast.makeText(ctx, app.pitstop.video.core.I18n.s.saveFailed, android.widget.Toast.LENGTH_LONG).show()
 
-/** Writes [text] to the file the user picked, and says so when that failed: a backup that isn't there must not look saved. */
-private fun saveText(ctx: android.content.Context, uri: android.net.Uri, text: () -> String) {
-    runCatching {
-        val out = ctx.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("no stream")
-        out.use { it.write(text().toByteArray()) }
-    }.onFailure {
-        // An empty or half-written file would be taken for a backup later.
-        runCatching { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) }
-        toastSaveFailed(ctx)
+/** Writes [text] to the file the user picked off the main thread, and says so when that failed. */
+private fun saveText(
+    scope: kotlinx.coroutines.CoroutineScope,
+    ctx: android.content.Context,
+    uri: android.net.Uri,
+    text: () -> String,
+) {
+    val appCtx = ctx.applicationContext
+    scope.launch(Dispatchers.IO) {
+        val ok = runCatching {
+            val out = appCtx.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("no stream")
+            out.use { it.write(text().toByteArray()) }
+        }.isSuccess
+        if (!ok) {
+            // An empty or half-written file would be taken for a backup later.
+            runCatching { android.provider.DocumentsContract.deleteDocument(appCtx.contentResolver, uri) }
+            withContext(Dispatchers.Main) { toastSaveFailed(appCtx) }
+        }
     }
 }
 
@@ -321,17 +348,21 @@ private fun backupOf(graph: AppGraph, chosen: Set<BackupSection>) = Backup(
 @Composable
 private fun BackupDialog(graph: AppGraph, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val chosen = remember { mutableStateMapOf<BackupSection, Boolean>() }
     fun on(s: BackupSection) = chosen[s] ?: true
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) saveText(ctx, uri) { BackupFile.encode(backupOf(graph, BackupSection.entries.filter(::on).toSet())) }
+        if (uri != null) {
+            val snap = backupOf(graph, BackupSection.entries.filter(::on).toSet())
+            saveText(scope, ctx, uri) { BackupFile.encode(snap) }
+        }
         onDismiss()
     }
-    val blocked by Blocklist.rules.collectAsState()
-    val later by graph.later.items.collectAsState()
-    val playlists by graph.playlists.playlists.collectAsState()
-    val creators by graph.creators.creators.collectAsState()
-    val history by graph.history.entries.collectAsState()
+    val blocked by Blocklist.rules.collectAsStateWithLifecycle()
+    val later by graph.later.items.collectAsStateWithLifecycle()
+    val playlists by graph.playlists.playlists.collectAsStateWithLifecycle()
+    val creators by graph.creators.creators.collectAsStateWithLifecycle()
+    val history by graph.history.entries.collectAsStateWithLifecycle()
     val labels = listOf(
         BackupSection.PLAYLISTS to S.backupPlaylists(playlists.size),
         BackupSection.SETTINGS to S.backupSettings,
@@ -396,9 +427,13 @@ fun shareLink(v: VideoItem): String? = when (v.source) {
 @Composable
 fun ExportMenu(graph: AppGraph, p: Playlist?, expanded: Boolean, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val all by graph.playlists.playlists.collectAsState()
+    val scope = rememberCoroutineScope()
+    val all by graph.playlists.playlists.collectAsStateWithLifecycle()
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) saveText(ctx, uri) { PlaylistFiles.toPitstop(p?.let(::listOf) ?: all) }
+        if (uri != null) {
+            val list = p?.let(::listOf) ?: all
+            saveText(scope, ctx, uri) { PlaylistFiles.toPitstop(list) }
+        }
     }
     fun share(text: String, mime: String) {
         val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_TEXT, text)

@@ -330,12 +330,13 @@ fun AppearanceSection() {
             runCatching {
                 ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            picture?.let { old ->
+            val newUri = uri.toString()
+            picture?.takeIf { it != newUri }?.let { old ->
                 runCatching {
                     ctx.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
-            Settings.setBackground(uri.toString())
+            Settings.setBackground(newUri)
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

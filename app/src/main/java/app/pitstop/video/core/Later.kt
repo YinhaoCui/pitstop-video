@@ -1,16 +1,7 @@
 package app.pitstop.video.core
 
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * Watch later (videos) and Listen later (music): a section of its own, apart from playlists. Every
@@ -42,8 +33,17 @@ object LaterLists {
     fun same(a: VideoItem, b: VideoItem) = a.source == b.source && a.id == b.id
 
     fun contains(list: List<VideoItem>, item: VideoItem) = list.any { same(it, item) }
-    fun add(list: List<VideoItem>, items: List<VideoItem>) = items.fold(list) { acc, it -> if (contains(acc, it)) acc else acc + it }
-    fun remove(list: List<VideoItem>, items: List<VideoItem>) = list.filterNot { old -> items.any { same(it, old) } }
+    fun add(list: List<VideoItem>, items: List<VideoItem>): List<VideoItem> {
+        if (items.isEmpty()) return list
+        val seen = list.mapTo(HashSet(list.size + items.size)) { it.source to it.id }
+        val fresh = items.filter { seen.add(it.source to it.id) }
+        return if (fresh.isEmpty()) list else list + fresh
+    }
+    fun remove(list: List<VideoItem>, items: List<VideoItem>): List<VideoItem> {
+        if (items.isEmpty()) return list
+        val drop = items.mapTo(HashSet(items.size)) { it.source to it.id }
+        return list.filterNot { (it.source to it.id) in drop }
+    }
 
     fun move(list: List<VideoItem>, from: Int, to: Int) = Reorder.move(list, from, to)
 }
@@ -55,13 +55,26 @@ data class LaterItems(val watch: List<VideoItem> = emptyList(), val listen: List
 }
 
 /** Watch later / Listen later, saved as JSON next to the playlists (in its own file). Shared by phone and desktop. */
-class LaterStore(private val file: File) {
-    private val _items = MutableStateFlow(load())
-    val items: StateFlow<LaterItems> = _items.asStateFlow()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val writeLock = Mutex()
+class LaterStore(file: File) {
+    private val store = JsonFileStore(
+        file = file,
+        tag = "later",
+        default = { LaterItems() },
+        encode = { snapshot ->
+            PlaylistOps.toJson(listOf(Playlist(LaterLists.WATCH, "watch", snapshot.watch), Playlist(LaterLists.LISTEN, "listen", snapshot.listen)))
+        },
+        decode = { text ->
+            val lists = PlaylistOps.fromJson(text)
+            LaterItems(
+                watch = lists.firstOrNull { it.id == LaterLists.WATCH }?.items.orEmpty(),
+                listen = lists.firstOrNull { it.id == LaterLists.LISTEN }?.items.orEmpty(),
+            )
+        },
+        debounceMs = 200L,
+    )
+    val items: StateFlow<LaterItems> = store.state
 
-    fun contains(item: VideoItem) = LaterLists.contains(_items.value.of(LaterLists.idFor(item)), item)
+    fun contains(item: VideoItem) = LaterLists.contains(store.value.of(LaterLists.idFor(item)), item)
 
     /** Adds [item] to its list, or takes it out when it is there. Returns true when it is now in the list. */
     fun toggle(item: VideoItem): Boolean {
@@ -71,49 +84,37 @@ class LaterStore(private val file: File) {
     }
 
     /** Each item goes to its own list (a selection may mix videos and songs). */
-    fun add(items: List<VideoItem>) = items.groupBy(LaterLists::idFor).forEach { (id, group) ->
-        mutate { it.with(id, LaterLists.add(it.of(id), group)) }
+    fun add(items: List<VideoItem>) {
+        if (items.isEmpty()) return
+        val grouped = items.groupBy(LaterLists::idFor)
+        store.mutate { cur ->
+            var next = cur
+            grouped.forEach { (id, group) -> next = next.with(id, LaterLists.add(next.of(id), group)) }
+            next
+        }
     }
 
-    fun remove(items: List<VideoItem>) = items.groupBy(LaterLists::idFor).forEach { (id, group) ->
-        mutate { it.with(id, LaterLists.remove(it.of(id), group)) }
+    fun remove(items: List<VideoItem>) {
+        if (items.isEmpty()) return
+        val grouped = items.groupBy(LaterLists::idFor)
+        store.mutate { cur ->
+            var next = cur
+            grouped.forEach { (id, group) -> next = next.with(id, LaterLists.remove(next.of(id), group)) }
+            next
+        }
     }
 
-    fun clear(id: String) = mutate { it.with(id, emptyList()) }
+    fun clear(id: String) { store.mutate { it.with(id, emptyList()) } }
 
     /** Both lists replaced (restoring a backup). */
-    fun replaceAll(items: LaterItems) = mutate { items }
+    fun replaceAll(items: LaterItems) { store.mutate { items } }
 
-    fun move(id: String, from: Int, to: Int) = mutate { it.with(id, LaterLists.move(it.of(id), from, to)) }
+    fun move(id: String, from: Int, to: Int) { store.mutate { it.with(id, LaterLists.move(it.of(id), from, to)) } }
+
+    fun flush() = store.flushAsync()
 
     /** Playback finished [item]: it leaves its list when the user chose so (Settings → Playback). */
     fun finished(item: VideoItem) {
         if (Settings.removeLaterWhenDone.value && contains(item)) remove(listOf(item))
     }
-
-    private fun mutate(f: (LaterItems) -> LaterItems) {
-        _items.update(f)
-        scope.launch {
-            writeLock.withLock {
-                // Read here, not before the launch: writes can run in any order, and the last one must hold the newest lists.
-                val snapshot = _items.value
-                // A full disk must not crash the app; the lists stay in memory and the next change writes again.
-                runCatching {
-                    val tmp = File(file.parentFile, file.name + ".tmp")
-                    // The playlist codec stores both lists (same item format as playlists.json).
-                    tmp.writeText(PlaylistOps.toJson(listOf(Playlist(LaterLists.WATCH, "watch", snapshot.watch), Playlist(LaterLists.LISTEN, "listen", snapshot.listen))))
-                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-                }.onFailure { ErrorLog.record("later", "save", it.javaClass.simpleName) }
-            }
-        }
-    }
-
-    private fun load(): LaterItems = runCatching {
-        if (!file.exists()) return@runCatching LaterItems()
-        val lists = PlaylistOps.fromJson(file.readText())
-        LaterItems(
-            watch = lists.firstOrNull { it.id == LaterLists.WATCH }?.items.orEmpty(),
-            listen = lists.firstOrNull { it.id == LaterLists.LISTEN }?.items.orEmpty(),
-        )
-    }.getOrDefault(LaterItems())
 }

@@ -15,9 +15,10 @@ object Duplicates {
     private val BRACKETS = Regex("""[(\[【（《「][^)\]】）》」]*[)\]】）》」]""")
     private val EXTENSION = Regex("""\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|wma|aiff?|alac|ape|mka|amr|mp4|mkv|webm)$""", RegexOption.IGNORE_CASE)
     private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
+    private val SPACES = Regex(" +")
     private val CHANNEL_SUFFIX = Regex("""(vevo|\s*-\s*topic|\s*official|官方)$""", RegexOption.IGNORE_CASE)
 
-    private fun words(text: String) = text.lowercase().replace(NOT_WORD, " ").trim().replace(Regex(" +"), " ")
+    private fun words(text: String) = text.lowercase().replace(NOT_WORD, " ").trim().replace(SPACES, " ")
 
     /** Title as written, file extension dropped: two copies with this equal are certainly the same. */
     fun exactKey(item: VideoItem): String = words(item.title.replace(EXTENSION, ""))
@@ -41,15 +42,17 @@ object Duplicates {
     /** Groups of 2+ similar items, in list order; each group's first item is the one to keep. */
     fun groups(items: List<VideoItem>): List<Group> {
         val byKey = LinkedHashMap<String, MutableList<Int>>()
+        val seenIdKey = HashMap<Triple<SourceId, String, Int?>, String>(items.size)
         items.forEachIndexed { i, item ->
+            val idKey = Triple(item.source, item.id, item.part)
             // An exact copy of an earlier item always joins that item's group.
-            val earlier = items.subList(0, i).indexOfFirst { sameItem(it, item) }
-            val key = if (earlier >= 0) similarityKey(items[earlier]) else similarityKey(item)
-            byKey.getOrPut(key.ifEmpty { "#$i" }) { mutableListOf() } += i
+            val key = seenIdKey[idKey] ?: similarityKey(item).ifEmpty { "#$i" }.also { seenIdKey[idKey] = it }
+            byKey.getOrPut(key) { mutableListOf() } += i
         }
         return byKey.values.filter { it.size > 1 }.map { idx ->
             val first = items[idx.first()]
-            val exact = idx.drop(1).filterTo(LinkedHashSet()) { sameItem(items[it], first) || exactKey(items[it]) == exactKey(first) }
+            val firstExact = exactKey(first)
+            val exact = idx.drop(1).filterTo(LinkedHashSet()) { sameItem(items[it], first) || exactKey(items[it]) == firstExact }
             Group(idx, exact)
         }
     }

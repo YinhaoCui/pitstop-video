@@ -1,18 +1,7 @@
 package app.pitstop.video.core
 
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -82,9 +71,15 @@ object HistoryRules {
 
     /** Newest first, one entry per item, at most [MAX]. */
     fun tidy(list: List<HistoryEntry>): List<HistoryEntry> {
-        val out = mutableListOf<HistoryEntry>()
-        list.sortedByDescending { it.playedAtMs }.forEach { e -> if (out.none { same(it.item, e.item) }) out += e }
-        return out.take(MAX)
+        val out = ArrayList<HistoryEntry>(list.size.coerceAtMost(MAX))
+        val seen = HashSet<Triple<SourceId, String, Int?>>(list.size.coerceAtMost(MAX))
+        for (e in list.sortedByDescending { it.playedAtMs }) {
+            if (seen.add(Triple(e.item.source, e.item.id, e.item.part))) {
+                out += e
+                if (out.size >= MAX) break
+            }
+        }
+        return out
     }
 }
 
@@ -125,57 +120,38 @@ object HistoryCodec {
  * [WRITE_DELAY_MS], so position updates while playing don't rewrite the file each time.
  * Nothing is recorded while [Settings.historyEnabled] is off.
  */
-class HistoryStore(private val file: File) {
-    private val _entries = MutableStateFlow(load())
-    val entries: StateFlow<List<HistoryEntry>> = _entries.asStateFlow()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val writeLock = Mutex()
-    private var pending: Job? = null
+class HistoryStore(file: File) {
+    private val store = JsonFileStore(
+        file = file,
+        tag = "history",
+        default = { emptyList() },
+        encode = HistoryCodec::encode,
+        decode = HistoryCodec::decode,
+        debounceMs = WRITE_DELAY_MS,
+    )
+    val entries: StateFlow<List<HistoryEntry>> = store.state
 
     private val enabled get() = Settings.historyEnabled.value
 
-    fun record(item: VideoItem, nowMs: Long = System.currentTimeMillis()) =
-        mutate { HistoryRules.record(it, item, nowMs, enabled) }
+    fun record(item: VideoItem, nowMs: Long = System.currentTimeMillis()) {
+        store.mutate { HistoryRules.record(it, item, nowMs, enabled) }
+    }
 
-    fun savePosition(item: VideoItem, positionMs: Long, durationMs: Long, nowMs: Long = System.currentTimeMillis()) =
-        mutate { HistoryRules.savePosition(it, item, positionMs, durationMs, nowMs, enabled) }
+    fun savePosition(item: VideoItem, positionMs: Long, durationMs: Long, nowMs: Long = System.currentTimeMillis()) {
+        store.mutate { HistoryRules.savePosition(it, item, positionMs, durationMs, nowMs, enabled) }
+    }
 
     /** Where to start [item] again, or null to start from the beginning. */
-    fun resumePosition(item: VideoItem): Long? = HistoryRules.resumePosition(_entries.value, item)
+    fun resumePosition(item: VideoItem): Long? = HistoryRules.resumePosition(store.value, item)
 
-    fun remove(item: VideoItem) = mutate { HistoryRules.remove(it, item) }
+    fun remove(item: VideoItem) { store.mutate { HistoryRules.remove(it, item) } }
 
-    fun clear() = mutate { emptyList() }
+    fun clear() { store.mutate { emptyList() } }
 
     /** The whole list replaced (restoring a backup); tidied to the rules. */
-    fun replaceAll(list: List<HistoryEntry>) = mutate { HistoryRules.tidy(list) }
+    fun replaceAll(list: List<HistoryEntry>) { store.mutate { HistoryRules.tidy(list) } }
 
-    private fun mutate(f: (List<HistoryEntry>) -> List<HistoryEntry>) {
-        val before = _entries.value
-        _entries.update(f)
-        if (_entries.value !== before) scheduleWrite()
-    }
-
-    @Synchronized
-    private fun scheduleWrite() {
-        if (pending?.isActive == true) return
-        pending = scope.launch {
-            delay(WRITE_DELAY_MS)
-            // A change from here on schedules the next write.
-            synchronized(this@HistoryStore) { pending = null }
-            writeLock.withLock {
-                val snapshot = _entries.value
-                runCatching {
-                    val tmp = File(file.parentFile, file.name + ".tmp")
-                    tmp.writeText(HistoryCodec.encode(snapshot))
-                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-                }
-            }
-        }
-    }
-
-    private fun load(): List<HistoryEntry> =
-        runCatching { if (file.exists()) HistoryCodec.decode(file.readText()) else emptyList() }.getOrDefault(emptyList())
+    fun flush() = store.flushAsync()
 
     companion object {
         const val WRITE_DELAY_MS = 2_000L

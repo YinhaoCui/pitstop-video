@@ -18,10 +18,13 @@ import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
 import app.pitstop.video.core.categoryKey
 import app.pitstop.video.core.getString
+import app.pitstop.video.core.runCatchingCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -45,14 +48,27 @@ class DouyuSource(private val context: Context, private val http: OkHttpClient) 
 
     override suspend fun load(feed: Feed): List<VideoItem> = loadPage(feed, null).items
 
-    override suspend fun categories(): List<Category> =
-        DouyuParse.parseCategories(get("$MOBILE/api/cate/list", "$MOBILE/"), I18n.s::douyuAllOf)
+    @Volatile private var cachedCategories: Triple<app.pitstop.video.core.AppLanguage, Long, List<Category>>? = null
+    private val catLock = Mutex()
+
+    override suspend fun categories(): List<Category> {
+        val lang = I18n.language.value
+        val now = System.currentTimeMillis()
+        cachedCategories?.takeIf { it.first == lang && now - it.second < 60 * 60_000L }?.let { return it.third }
+        return catLock.withLock {
+            val againNow = System.currentTimeMillis()
+            cachedCategories?.takeIf { it.first == lang && againNow - it.second < 60 * 60_000L }?.let { return@withLock it.third }
+            DouyuParse.parseCategories(get("$MOBILE/api/cate/list", "$MOBILE/"), I18n.s::douyuAllOf).also {
+                if (it.isNotEmpty()) cachedCategories = Triple(lang, againNow, it)
+            }
+        }
+    }
 
     override val blocksCategories: Boolean get() = true
 
     /** A parent area's "all of" entry (1_<id>) blocks every category under it. */
     override suspend fun categoryBlock(category: Category): BlockedCategory {
-        val all = runCatching { categories() }.getOrDefault(emptyList())
+        val all = runCatchingCancellable { categories() }.getOrDefault(emptyList())
         // Items carry the category's name only from some lists; names of the group cover them too.
         return groupBlock(id, category, all, isAll = category.key.startsWith("1_"))
     }
@@ -60,7 +76,7 @@ class DouyuSource(private val context: Context, private val http: OkHttpClient) 
     /** The room's category, then its whole parent area. */
     override suspend fun blockableCategories(item: VideoItem): List<Category> {
         val own = item.category ?: return emptyList()
-        val all = runCatching { categories() }.getOrDefault(emptyList())
+        val all = runCatchingCancellable { categories() }.getOrDefault(emptyList())
         val mine = all.firstOrNull { it.key == own.key } ?: own
         val parent = mine.group?.let { g -> all.firstOrNull { it.group == g && it.key.startsWith("1_") } }
         return listOfNotNull(mine, parent?.copy(title = mine.group ?: parent.title))

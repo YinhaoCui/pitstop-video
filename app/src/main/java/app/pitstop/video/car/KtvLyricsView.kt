@@ -38,6 +38,11 @@ class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View
     private val small = Paint(Paint.ANTI_ALIAS_FLAG)
     private val coverPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 70 }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sungColor }
+    private val coverSrc = Rect()
+    private val coverDst = RectF()
+    private var cachedHeaderKey = ""
+    private var cachedHeaderWidth = -1f
+    private var cachedHeaderText = ""
 
     override fun setSong(title: String, artist: String?) {
         if (title == this.title && artist.orEmpty() == this.artist) return
@@ -74,8 +79,14 @@ class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View
         // Header: title · artist, small, one line.
         small.textSize = (h * 0.055f).coerceIn(13 * density, 22 * density)
         small.color = 0xFFE6DDF5.toInt()
-        val header = if (artist.isEmpty()) title else "$title · $artist"
-        canvas.drawText(ellipsize(header, small, w - 2 * pad), pad, pad + small.textSize, small)
+        val headerMaxW = w - 2 * pad
+        val headerRaw = if (artist.isEmpty()) title else "$title · $artist"
+        if (headerRaw != cachedHeaderKey || headerMaxW != cachedHeaderWidth) {
+            cachedHeaderKey = headerRaw
+            cachedHeaderWidth = headerMaxW
+            cachedHeaderText = ellipsize(headerRaw, small, headerMaxW)
+        }
+        canvas.drawText(cachedHeaderText, pad, pad + small.textSize, small)
 
         val pos = positionMs()
         val frame = Karaoke.frame(lines, pos)
@@ -140,8 +151,9 @@ class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View
         val scale = maxOf(w / bmp.width, h / bmp.height)
         val sw = w / scale
         val sh = h / scale
-        val src = Rect(((bmp.width - sw) / 2).toInt(), ((bmp.height - sh) / 2).toInt(), ((bmp.width + sw) / 2).toInt(), ((bmp.height + sh) / 2).toInt())
-        canvas.drawBitmap(bmp, src, RectF(0f, 0f, w, h), coverPaint)
+        coverSrc.set(((bmp.width - sw) / 2).toInt(), ((bmp.height - sh) / 2).toInt(), ((bmp.width + sw) / 2).toInt(), ((bmp.height + sh) / 2).toInt())
+        coverDst.set(0f, 0f, w, h)
+        canvas.drawBitmap(bmp, coverSrc, coverDst, coverPaint)
     }
 
     private fun ellipsize(text: String, paint: Paint, maxW: Float): String {

@@ -69,7 +69,7 @@ open class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val language by I18n.language.collectAsState()
-            CompositionLocalProvider(LocalStrings provides Strings(language), LocalCarInstance provides carInstance) {
+            CompositionLocalProvider(LocalStrings provides I18n.forLanguage(language), LocalCarInstance provides carInstance) {
             PitstopTheme {
                 androidx.compose.foundation.layout.Box {
                     AppRoot(
@@ -78,8 +78,8 @@ open class MainActivity : ComponentActivity() {
                         fullscreen = fullscreen.value,
                         onFullscreenChange = ::setFullscreen,
                     )
-                    // Cold start only (not on rotation / return from background).
-                    if (savedInstanceState == null && !inPip.value) OpeningScreen()
+                    // Cold start only (not on rotation / return from background / car display).
+                    if (savedInstanceState == null && !inPip.value && !carInstance) OpeningScreen()
                 }
             }
             }
@@ -135,7 +135,6 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        graph.driving.stopPhoneGps("device")
         // Counted, not flagged: when Android replaces a window (task cleared, activity recreated), the old
         // one stops after the new one started, and must not mark the app as hidden.
         if (carInstance) {
@@ -146,6 +145,10 @@ open class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) graph.hub.setPhoneOpen(phoneStarted > 0 && !graph.inCarDevice)
         // Another window of the app (car or phone, or this one's replacement) still shows: leave playback alone.
         val otherVisible = phoneStarted > 0 || graph.hub.state.value.onCarDisplay
+        if (!otherVisible) {
+            graph.driving.stopPhoneGps("device")
+            graph.flushStores()
+        }
         if (!isChangingConfigurations && !graph.hub.state.value.carActive && !otherVisible) {
             // Screen off / another app: keep the sound (picture paused to save data) or pause.
             if (Settings.backgroundPlay.value) graph.hub.setPhoneBackground(true) else graph.hub.player.pause()
@@ -185,6 +188,7 @@ open class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip.value = isInPictureInPictureMode
+        if (isInPictureInPictureMode && fullscreen.value) setFullscreen(false)
     }
 
     private companion object {

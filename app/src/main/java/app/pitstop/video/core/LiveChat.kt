@@ -111,7 +111,10 @@ object BiliChatCodec {
      * shorter than 16 bytes can't be skipped safely (a length of 0 would loop forever): it throws
      * [ChatProtocolException]. A body that can't be read (a broken zlib batch) is skipped.
      */
-    fun decode(frame: ByteArray): List<ChatMessage> {
+    fun decode(frame: ByteArray): List<ChatMessage> = decode(frame, depth = 0)
+
+    private fun decode(frame: ByteArray, depth: Int): List<ChatMessage> {
+        if (depth > MAX_DECODE_DEPTH) return emptyList()
         val out = mutableListOf<ChatMessage>()
         val buf = ByteBuffer.wrap(frame).order(ByteOrder.BIG_ENDIAN)
         while (buf.remaining() >= 16) {
@@ -125,7 +128,7 @@ object BiliChatCodec {
             if (start + len > frame.size) break
             val body = frame.copyOfRange(start + headerLen, start + len)
             if (op == OP_MESSAGE) {
-                if (ver == 2) out += runCatching { decode(inflate(body)) }.getOrDefault(emptyList())
+                if (ver == 2) out += runCatching { decode(inflate(body), depth + 1) }.getOrDefault(emptyList())
                 else runCatching { message(JSONObject(String(body))) }.getOrNull()?.let(out::add)
             }
             buf.position(start + len)
@@ -155,15 +158,21 @@ object BiliChatCodec {
         }
     }
 
+    private const val MAX_DECODE_DEPTH = 3
+    private const val MAX_INFLATE_BYTES = 4 * 1024 * 1024
+
     private fun inflate(data: ByteArray): ByteArray {
         val inf = Inflater()
         inf.setInput(data)
-        val out = ByteArrayOutputStream(data.size * 4)
+        val out = ByteArrayOutputStream((data.size * 4).coerceAtMost(64 * 1024))
         val chunk = ByteArray(16 * 1024)
+        var total = 0
         try {
             while (!inf.finished()) {
                 val n = inf.inflate(chunk)
                 if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
+                total += n
+                if (total > MAX_INFLATE_BYTES) throw ChatProtocolException("danmaku payload exceeded $MAX_INFLATE_BYTES bytes")
                 out.write(chunk, 0, n)
             }
         } finally { inf.end() }

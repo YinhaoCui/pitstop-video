@@ -12,8 +12,15 @@ import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationRequest.ResourceParameter
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -74,11 +81,11 @@ class DrivePicker(private val context: Context, private val http: OkHttpClient) 
     suspend fun completePick(data: Intent?): Int {
         val result = client.getAuthorizationResultFromIntent(data)
         val params = result.tokenResponseParams
-        Log.i(TAG, "result: token=${result.accessToken != null} scopes=${result.grantedScopes} params=${params?.keySet()?.associateWith { params.get(it) }}")
+        Log.i(TAG, "result: token=${result.accessToken != null} scopes=${result.grantedScopes.size} paramKeys=${params?.keySet()}")
         val ids = params?.getString(PICKED_IDS).orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val token = result.accessToken ?: throw UserFacingException(I18n.s.drivePickerFailed("no access token"))
         cached = token to android.os.SystemClock.elapsedRealtime()
-        val picked = ids.map { id -> metadata(id, token) }.filter { it.isFolder || AudioFiles.isAudio(it.name, it.mimeType) }
+        val picked = fetchMetadataBatch(ids, token).filter { it.isFolder || AudioFiles.isAudio(it.name, it.mimeType) }
         save(picked + _files.value.filter { old -> picked.none { it.id == old.id } })
         return picked.size
     }
@@ -92,7 +99,7 @@ class DrivePicker(private val context: Context, private val http: OkHttpClient) 
         val ids = result.tokenResponseParams?.getString(PICKED_IDS).orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val token = result.accessToken ?: throw UserFacingException(I18n.s.drivePickerFailed("no access token"))
         cached = token to android.os.SystemClock.elapsedRealtime()
-        val folder = ids.map { metadata(it, token) }.firstOrNull { it.isFolder } ?: return null
+        val folder = fetchMetadataBatch(ids, token).firstOrNull { it.isFolder } ?: return null
         remember(folder)
         return folder
     }
@@ -106,15 +113,25 @@ class DrivePicker(private val context: Context, private val http: OkHttpClient) 
 
     /** Last token and when it was issued; reused for 40 minutes (Google tokens live ~1 h). */
     @Volatile private var cached: Pair<String, Long>? = null
+    private val tokenLock = Mutex()
 
     suspend fun token(): String {
         val now = android.os.SystemClock.elapsedRealtime()
         cached?.let { (t, at) -> if (now - at < 40 * 60_000L) return t }
-        val result = client.authorize(tokenRequest()).await()
-        if (result.hasResolution()) throw UserFacingException(I18n.s.drivePickAgain)
-        val t = result.accessToken ?: throw UserFacingException(I18n.s.drivePickerFailed("no access token"))
-        cached = t to now
-        return t
+        return tokenLock.withLock {
+            val freshNow = android.os.SystemClock.elapsedRealtime()
+            cached?.let { (t, at) -> if (freshNow - at < 40 * 60_000L) return t }
+            val result = client.authorize(tokenRequest()).await()
+            if (result.hasResolution()) throw UserFacingException(I18n.s.drivePickAgain)
+            val t = result.accessToken ?: throw UserFacingException(I18n.s.drivePickerFailed("no access token"))
+            cached = t to freshNow
+            t
+        }
+    }
+
+    private suspend fun fetchMetadataBatch(ids: List<String>, token: String): List<PickedDriveFile> = coroutineScope {
+        val gate = Semaphore(6)
+        ids.map { id -> async { gate.withPermit { metadata(id, token) } } }.awaitAll()
     }
 
     /**

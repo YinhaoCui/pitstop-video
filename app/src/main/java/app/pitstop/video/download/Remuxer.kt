@@ -52,22 +52,23 @@ object Remuxer {
     fun mux(inputs: List<File>, out: File, container: Container, onProgress: (Float) -> Unit = {}) {
         val muxer = MediaMuxer(out.path, container.format)
         val readers = mutableListOf<Reader>()
+        val extractors = mutableListOf<MediaExtractor>()
         try {
             var durationUs = 0L
             for (f in inputs) {
-                val ex = MediaExtractor().apply { setDataSource(f.path) }
+                val ex = MediaExtractor().also { extractors += it; it.setDataSource(f.path) }
                 for (t in 0 until ex.trackCount) {
                     val fmt = ex.getTrackFormat(t)
                     val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
                     if (!mime.startsWith("video/") && !mime.startsWith("audio/")) continue
                     if (fmt.containsKey(MediaFormat.KEY_DURATION)) durationUs = maxOf(durationUs, fmt.getLong(MediaFormat.KEY_DURATION))
                     val bufSize = if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 0
+                    val minBuf = if (mime.startsWith("video/")) 2 shl 20 else 512 shl 10
                     // One extractor per track, so each one can be read at its own pace.
-                    val own = if (readers.any { it.extractor === ex }) MediaExtractor().apply { setDataSource(f.path) } else ex
+                    val own = if (readers.any { it.extractor === ex }) MediaExtractor().also { extractors += it; it.setDataSource(f.path) } else ex
                     own.selectTrack(t)
-                    readers += Reader(own, muxer.addTrack(fmt), ByteBuffer.allocate(maxOf(bufSize, 4 shl 20)))
+                    readers += Reader(own, muxer.addTrack(fmt), ByteBuffer.allocate(maxOf(bufSize, minBuf)))
                 }
-                if (readers.none { it.extractor === ex }) ex.release()
             }
             require(readers.isNotEmpty()) { "No audio or video in the download" }
             muxer.start()
@@ -88,7 +89,7 @@ object Remuxer {
             muxer.stop()
         } finally {
             runCatching { muxer.release() }
-            readers.map { it.extractor }.distinct().forEach { runCatching { it.release() } }
+            extractors.forEach { runCatching { it.release() } }
         }
     }
 

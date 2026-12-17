@@ -218,7 +218,7 @@ class PlaybackHub(
                     _state.value.let { s -> LaterLists.completes(s.queue, s.index)?.let(onFinished) }
                     when {
                         // Sleep timer "end of current item": pause here instead of going on (the queue stays).
-                        _state.value.sleep.atEnd -> sleepNow(ended = true)
+                        _state.value.sleep.atEnd -> sleep.trigger(ended = true)
                         // A live stream never really ends (FLV is one long download): the server cut it off, so rejoin.
                         _state.value.current?.source?.live == true && reconnectAttempts < 6 -> reconnect()
                         _state.value.repeat == RepeatMode.ONE -> { player.seekTo(0); player.play() }
@@ -320,7 +320,7 @@ class PlaybackHub(
                                 refreshedFor = key
                                 refreshedAt = now
                                 preload.forget()
-                                resumeAtMs = player.currentPosition
+                                if (player.currentPosition > 0) resumeAtMs = player.currentPosition
                                 playAt(s.queue, s.index, auto = true)
                                 return
                             }
@@ -338,12 +338,12 @@ class PlaybackHub(
                 if (decoderProblem && cur != null && cur.source != SourceId.LOCAL && safeRetriedFor != key) {
                     safeRetriedFor = key
                     safeNext = true
-                    resumeAtMs = player.currentPosition
+                    if (player.currentPosition > 0) resumeAtMs = player.currentPosition
                     playAt(s.queue, s.index, auto = true)
                     return
                 }
                 ErrorLog.record(cur?.source?.name ?: "player", "stream", error.errorCodeName + (error.cause?.let { " (${it.javaClass.simpleName})" } ?: ""))
-                unplayable("Playback error: ${error.errorCodeName}")
+                unplayable(I18n.s.playbackError(error.errorCodeName))
             }
         })
     }
@@ -382,10 +382,13 @@ class PlaybackHub(
             combine(
                 driving.moving,
                 _state.map { it.carActive || it.inCarDevice || it.onCarDisplay }.distinctUntilChanged(),
-            ) { moving, onCarScreen -> moving && onCarScreen }
+                Settings.audioOnlyWhileDriving,
+            ) { moving, onCarScreen, allowAudioOnly ->
+                val locked = moving && onCarScreen
+                locked to (locked && allowAudioOnly)
+            }
                 .distinctUntilChanged()
-                .collect { locked ->
-                    val audioOnly = locked && Settings.audioOnlyWhileDriving.value
+                .collect { (locked, audioOnly) ->
                     _state.update { it.copy(drivingLocked = locked, audioOnly = audioOnly) }
                     // Audio-only: stop decoding / downloading video, keep the sound. Otherwise pause.
                     applyVideoTrack()
@@ -663,6 +666,7 @@ class PlaybackHub(
 
     private fun stopAll() {
         resolveJob?.cancel()
+        scrubJob?.cancel()
         preload.cancelPrecache()
         endless.stop()
         preload.dropQueued()
@@ -670,7 +674,7 @@ class PlaybackHub(
         player.clearMediaItems()
         order.reset(emptyList())
         preload.forget()
-        editQueue { it.copy(queue = emptyList(), index = -1, loading = false, error = null, restored = false) }
+        editQueue { it.copy(queue = emptyList(), index = -1, loading = false, error = null, restored = false, scrubMs = null) }
     }
 
     /** Plays [queue] in random order, with shuffle switched on. */
@@ -733,8 +737,9 @@ class PlaybackHub(
      */
     private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false, auto: Boolean = false, movedOn: Boolean = false) {
         // Anything but a reconnect is a new start: the sleep timer's pause is over.
-        if (!keepError) sleptPause = false
+        if (!keepError) sleep.clearPause()
         resolveJob?.cancel()
+        scrubJob?.cancel()
         // The player reads this item itself now; a half-written head would only be fetched twice.
         preload.cancelPrecache()
         // A lookup for the old "next" would finish after the jump and block the real next one.
@@ -743,6 +748,7 @@ class PlaybackHub(
         if (!keepError) {
             reconnectJob?.cancel()
             reconnectAttempts = 0
+            liveRejoins = 0
             stalls.reset()
         }
         val sameItem = _state.value.current?.let(::keyOf) == queue.getOrNull(index)?.let(::keyOf)
@@ -766,7 +772,7 @@ class PlaybackHub(
         editQueue {
             it.copy(
                 queue = queue, index = index, loading = true, error = if (keepError) it.error else null,
-                noPicture = sameItem && it.noPicture, restored = false,
+                noPicture = sameItem && it.noPicture, restored = false, scrubMs = null,
                 // The app reloading the item itself keeps how it came on; anything else is as the caller says.
                 movedOn = if (auto && sameItem) it.movedOn else movedOn,
                 // The same room keeps its menu while it reloads (a new quality or line was picked).
@@ -834,7 +840,7 @@ class PlaybackHub(
                 if (resumeAtMs > 0 && !stream.live) player.seekTo(resumeAtMs)
                 resumeAtMs = 0
                 // The sleep timer went off while this was loading or reconnecting: it stays paused.
-                player.playWhenReady = playAllowed() && !sleptPause && !startPaused
+                player.playWhenReady = playAllowed() && !sleep.sleptPause && !startPaused
                 pauseKnown = true
                 _state.update { it.copy(loading = false) }
                 endless.topUp(i, q.lastIndex)
@@ -886,37 +892,10 @@ class PlaybackHub(
     private var reconnectJob: Job? = null
     private val stalls = StallTracker()
 
-    private val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
-    private val online = MutableStateFlow(true)
-    /** Mobile data / hotspot (pay-per-byte) vs. Wi-Fi: picks which quality setting applies. */
-    private val metered = MutableStateFlow(connectivity?.isActiveNetworkMetered ?: false)
-        .also { StreamPolicy.metered = it.value }
-    val onMeteredNetwork: StateFlow<Boolean> = metered.asStateFlow()
-
-    init {
-        // Watch the network: wake a pending reconnect as soon as it's back; a new network
-        // (e.g. phone hotspot -> Wi-Fi) gets a fresh chance at full quality.
-        runCatching {
-            connectivity?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-                private var current: android.net.Network? = null
-                override fun onAvailable(network: android.net.Network) {
-                    if (current != null && current != network) {
-                        StreamPolicy.capHeight = QualityLadder.steps.first()
-                        stalls.reset()
-                    }
-                    current = network
-                    online.value = true
-                }
-                override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
-                    metered.value = !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    StreamPolicy.metered = metered.value
-                }
-                override fun onLost(network: android.net.Network) {
-                    if (network == current) online.value = false
-                }
-            })
-        }
-    }
+    private val network = NetworkMonitor(context) { scope.launch { stalls.reset() } }
+    private val online get() = network.online
+    private val metered get() = network.metered
+    val onMeteredNetwork: StateFlow<Boolean> = network.metered
 
     init {
         // Quality setting changed, or Wi-Fi <-> mobile data: refetch the current video at the same second.
@@ -1032,7 +1011,7 @@ class PlaybackHub(
 
     private fun label(group: Tracks.Group): String {
         val f = group.getTrackFormat(0)
-        return f.label ?: f.language ?: "Subtitles"
+        return f.label ?: f.language ?: I18n.s.subtitlesTitle
     }
 
     fun next() = advance(movedOn = false)
@@ -1153,19 +1132,20 @@ class PlaybackHub(
         if (s.speedApplies != applies) _state.update { it.copy(speedApplies = applies) }
     }
 
-    private var sleepJob: Job? = null
-    /** The sleep timer paused at the end of an item: play goes on with the next one ([togglePause]). */
-    private var sleptAtEnd = false
-    /** The sleep timer paused playback: a load or reconnect under way must not start it again ([playAt]). */
-    private var sleptPause = false
+    private val sleep = SleepController(
+        scope = scope,
+        currentTimer = { _state.value.sleep },
+        setSleep = { timer -> editQueue { it.copy(sleep = timer) } },
+        onPause = { player.pause() },
+        onRefreshPreload = { preload.prefetchNext() },
+    )
 
     /**
      * Play was pressed (in the app, the notification, a headset, the car): the sleep timer's pause is
      * over. True when it had paused at the end of an item and play went on with the next one.
      */
     fun playAfterSleep(): Boolean {
-        sleptPause = false
-        if (sleptAtEnd.also { sleptAtEnd = false } && player.playbackState == Player.STATE_ENDED && _state.value.upNext.isNotEmpty()) {
+        if (sleep.consumeSleptAtEnd() && player.playbackState == Player.STATE_ENDED && _state.value.upNext.isNotEmpty()) {
             next()
             return true
         }
@@ -1175,29 +1155,7 @@ class PlaybackHub(
     /** Starts (or turns off) the sleep timer. Not kept across app restarts. */
     fun setSleepTimer(choice: SleepChoice) {
         pokeInfo()
-        sleepJob?.cancel()
-        val timer = SleepTimer.start(choice, android.os.SystemClock.elapsedRealtime())
-        // "End of current item": the song appended for gapless playback must leave, or it would run on ([GaplessPreload.keeps]).
-        editQueue { it.copy(sleep = timer) }
-        // Turned off again: the next song may be appended once more.
-        preload.prefetchNext()
-        if (timer.untilMs == null) return
-        // Checked against the clock every second: a delay alone runs late while the phone sleeps.
-        sleepJob = scope.launch {
-            while (!_state.value.sleep.expired(android.os.SystemClock.elapsedRealtime())) kotlinx.coroutines.delay(1_000)
-            sleepJob = null
-            sleepNow(ended = false)
-        }
-    }
-
-    /** The sleep timer is up: pause (not stop; the queue and the place stay) and turn it off. */
-    private fun sleepNow(ended: Boolean) {
-        sleepJob?.cancel()
-        sleptAtEnd = ended
-        sleptPause = true
-        editQueue { it.copy(sleep = SleepTimer()) }
-        player.pause()
-        preload.prefetchNext()
+        sleep.start(choice)
     }
 
     /** Jumps to chapter [index] of the current item. */
@@ -1280,7 +1238,12 @@ class PlaybackHub(
         if (!open && s.drivingLocked && !s.audioOnly && !s.isMusic) player.pause()
     }
 
-    fun setInCarDevice(value: Boolean) = _state.update { it.copy(inCarDevice = value) }
+    fun setInCarDevice(value: Boolean) {
+        _state.update { it.copy(inCarDevice = value, phoneOpen = if (value) false else it.phoneOpen) }
+        applyVideoTrack()
+        val s = _state.value
+        if (value && s.drivingLocked && !s.audioOnly && !s.isMusic && !s.phoneOpen) player.pause()
+    }
 
     fun setOnCarDisplay(value: Boolean) {
         _state.update { it.copy(onCarDisplay = value) }

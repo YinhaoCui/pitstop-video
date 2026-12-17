@@ -21,6 +21,11 @@ import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
 import app.pitstop.video.core.categoryKey
 import app.pitstop.video.core.getString
+import app.pitstop.video.core.await
+import app.pitstop.video.core.runCatchingCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -219,16 +224,21 @@ class BiliLiveSource(private val http: OkHttpClient, private val cookies: BiliCo
      */
     private suspend fun firstAnswering(choices: List<BiliLiveParse.StreamChoice>): Pair<BiliLiveParse.StreamChoice, String>? {
         val urls = choices.mapNotNull { c -> BiliCdn.choose(c.urls, overseas = false)?.let { c to it } }
+        val candidates = urls.take(3)
+        if (candidates.size <= 1) return candidates.firstOrNull()
         val probe = http.newBuilder().callTimeout(PROBE_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS).build()
-        // At most three checks (≤ 15 s): the HEVC variants sit on the same servers as their AVC twins.
-        return urls.take(3).firstOrNull { (_, url) ->
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val req = Request.Builder().url(url).apply { PLAY_HEADERS.forEach { (k, v) -> header(k, v) } }.build()
-                    probe.newCall(req).execute().use { it.isSuccessful }
-                }.getOrDefault(false)
-            }
-        } ?: urls.firstOrNull()
+        val results = coroutineScope {
+            candidates.map { pair ->
+                async {
+                    val ok = runCatchingCancellable {
+                        val req = Request.Builder().url(pair.second).apply { PLAY_HEADERS.forEach { (k, v) -> header(k, v) } }.build()
+                        probe.newCall(req).await().use { it.isSuccessful }
+                    }.getOrDefault(false)
+                    if (ok) pair else null
+                }
+            }.awaitAll()
+        }
+        return results.firstOrNull { it != null } ?: candidates.firstOrNull()
     }
 
     private suspend fun playInfo(roomId: String, qn: Int): JSONObject {

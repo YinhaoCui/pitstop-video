@@ -18,6 +18,7 @@ import app.pitstop.video.core.categoryKey
 import app.pitstop.video.core.getString
 import java.io.IOException
 import java.util.Locale
+import app.pitstop.video.core.runCatchingCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -78,26 +79,35 @@ class RadioSource(private val http: OkHttpClient) : VideoSource {
     override suspend fun searchPage(query: String, cursor: String?, picked: Picked): FeedPage =
         page(listOf("name" to query), cursor, picked.pick(SORT, "votes"))
 
+    @Volatile private var cachedCategories: Triple<app.pitstop.video.core.AppLanguage, Long, List<Category>>? = null
+
     /**
      * Genres (tags), countries and languages, each with enough working stations to be worth a list;
      * the names are the directory's own. A list that fails to load is left out.
      */
-    override suspend fun categories(): List<Category> = coroutineScope {
-        val s = I18n.s
-        fun list(path: String) = async {
-            runCatching { api(path, listOf("order" to "stationcount", "reverse" to "true", "hidebroken" to "true")) }.getOrNull()
+    override suspend fun categories(): List<Category> {
+        val lang = I18n.language.value
+        val now = System.currentTimeMillis()
+        cachedCategories?.takeIf { it.first == lang && now - it.second < 60 * 60_000L }?.let { return it.third }
+        return coroutineScope {
+            val s = I18n.s
+            fun list(path: String) = async {
+                runCatchingCancellable { api(path, listOf("order" to "stationcount", "reverse" to "true", "hidebroken" to "true")) }.getOrNull()
+            }
+            val tags = list("/json/tags")
+            val countries = list("/json/countries")
+            val languages = list("/json/languages")
+            val result = tags.await()?.let { RadioParser.tagCategories(it, s.radioGenres) }.orEmpty() +
+                countries.await()?.let { RadioParser.countryCategories(it, s.radioCountries) }.orEmpty() +
+                languages.await()?.let { RadioParser.languageCategories(it, s.radioLanguages) }.orEmpty()
+            if (result.isNotEmpty()) cachedCategories = Triple(lang, now, result)
+            result
         }
-        val tags = list("/json/tags")
-        val countries = list("/json/countries")
-        val languages = list("/json/languages")
-        tags.await()?.let { RadioParser.tagCategories(it, s.radioGenres) }.orEmpty() +
-            countries.await()?.let { RadioParser.countryCategories(it, s.radioCountries) }.orEmpty() +
-            languages.await()?.let { RadioParser.languageCategories(it, s.radioLanguages) }.orEmpty()
     }
 
     override suspend fun resolve(item: VideoItem): PlayableStream {
         // Fresh details: stations move their stream URLs now and then (saved items may be old).
-        val fresh = runCatching {
+        val fresh = runCatchingCancellable {
             RadioParser.stations(api("/json/stations/byuuid/${item.id}", emptyList())).firstOrNull()
         }.getOrNull()
         val url = RadioParser.streamUrl(fresh ?: item) ?: throw UserFacingException(I18n.s.radioNoStream)

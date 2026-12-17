@@ -40,6 +40,7 @@ class CreatorsTest {
         val f = File.createTempFile("creators", ".json").apply { delete() }
         val store = CreatorStore(f)
         store.toggle(ychan)
+        store.flushBlocking()
         assertTrue(store.isSaved(SourceId.YOUTUBE, ychan.id))
         assertTrue(CreatorStore(f).isSaved(SourceId.YOUTUBE, ychan.id)) // reloaded from disk
         store.toggle(ychan)

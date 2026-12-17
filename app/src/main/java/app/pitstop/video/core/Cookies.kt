@@ -8,6 +8,10 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 
+/** True when [host] is [domain] itself or a subdomain of it (never matching "evil" + domain). */
+fun hostMatchesDomain(host: String, domain: String): Boolean =
+    host.equals(domain, ignoreCase = true) || host.endsWith(".$domain", ignoreCase = true)
+
 /** One shared OkHttp client, several services: each jar only answers for its own domain. */
 class CompositeCookieJar(private val jars: List<CookieJar>) : CookieJar {
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = jars.forEach { it.saveFromResponse(url, cookies) }
@@ -27,13 +31,14 @@ open class SiteCookieJar(
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        if (!url.host.endsWith(domain)) return
-        putAll(cookies.associate { it.name to it.value })
+        if (!hostMatchesDomain(url.host, domain)) return
+        val now = System.currentTimeMillis()
+        putAll(cookies.associate { it.name to if (it.expiresAt <= now) "" else it.value })
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        if (!url.host.endsWith(domain)) return emptyList()
-        return all().map { (k, v) -> Cookie.Builder().name(k).value(v).domain(domain).path("/").build() }
+        if (!hostMatchesDomain(url.host, domain) || !url.isHttps) return emptyList()
+        return all().map { (k, v) -> Cookie.Builder().name(k).value(v).domain(domain).path("/").secure().build() }
     }
 
     fun get(name: String): String? = prefs.getString(PREFIX + name, null)
@@ -46,7 +51,7 @@ open class SiteCookieJar(
     fun putAll(values: Map<String, String>) {
         val edit = prefs.edit()
         values.forEach { (k, v) -> if (v.isEmpty() || v == "deleted") edit.remove(PREFIX + k) else edit.putString(PREFIX + k, v) }
-        edit.commit()
+        edit.apply()
         _signedIn.value = get(sessionCookie) != null
     }
 
@@ -60,7 +65,7 @@ open class SiteCookieJar(
     }
 
     fun clear() {
-        prefs.edit().clear().commit()
+        prefs.edit().clear().apply()
         _signedIn.value = false
     }
 

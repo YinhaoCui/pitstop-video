@@ -141,18 +141,20 @@ object PodcastParser {
         return total.takeIf { it > 0 }
     }
 
-    private val DATE_FORMATS = listOf(
-        "EEE, d MMM yyyy HH:mm:ss Z", "EEE, d MMM yyyy HH:mm:ss z", "EEE, d MMM yyyy HH:mm Z",
-        "d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss z", "yyyy-MM-dd'T'HH:mm:ssXXX",
-    )
+    private val DATE_FORMATS = ThreadLocal.withInitial {
+        listOf(
+            "EEE, d MMM yyyy HH:mm:ss Z", "EEE, d MMM yyyy HH:mm:ss z", "EEE, d MMM yyyy HH:mm Z",
+            "d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss z", "yyyy-MM-dd'T'HH:mm:ssXXX",
+        ).map { SimpleDateFormat(it, Locale.US) }
+    }
 
     /** RFC 822 pubDate ("Fri, 13 Nov 2026 10:45:00 +0000", "... GMT", "... PST"), epoch ms. */
     fun parseDate(text: String?): Long? {
         val t = text?.trim().orEmpty()
         if (t.isEmpty()) return null
-        for (pattern in DATE_FORMATS) {
+        for (fmt in DATE_FORMATS.get()!!) {
             val pos = ParsePosition(0)
-            val d = runCatching { SimpleDateFormat(pattern, Locale.US).parse(t, pos) }.getOrNull()
+            val d = runCatching { fmt.parse(t, pos) }.getOrNull()
             if (d != null && pos.index > 0) return d.time
         }
         return null

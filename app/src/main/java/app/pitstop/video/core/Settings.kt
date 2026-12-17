@@ -228,6 +228,7 @@ object Settings {
         _qualityMobile.value = runCatching { VideoQuality.valueOf(p.getString("quality_mobile", null)!!) }.getOrDefault(VideoQuality.AUTO)
     }
 
+    @Synchronized
     fun updateSubtitles(f: (SubtitleStyle) -> SubtitleStyle) {
         val s = f(_subtitles.value)
         _subtitles.value = s
@@ -261,6 +262,7 @@ object Settings {
     /** Platforms the user turned off: left out of the Video / Music bars on the phone and the car. */
     val hiddenSources: StateFlow<Set<SourceId>> = _hiddenSources.asStateFlow()
 
+    @Synchronized
     fun setSourceShown(id: SourceId, shown: Boolean) {
         val s = if (shown) _hiddenSources.value - id else _hiddenSources.value + id
         _hiddenSources.value = s
@@ -272,6 +274,7 @@ object Settings {
     val sourceOrder: StateFlow<List<SourceId>> = _sourceOrder.asStateFlow()
 
     /** Moves a platform one step up (-1) or down (+1) within its own bar (Video, Music or Live). */
+    @Synchronized
     fun moveSource(id: SourceId, delta: Int) {
         val o = app.pitstop.video.core.moveSource(_sourceOrder.value, id, delta) { id.sameBar(it) }
         _sourceOrder.value = o
@@ -283,6 +286,7 @@ object Settings {
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
     private const val MAX_HISTORY = 12
 
+    @Synchronized
     fun addSearch(query: String) {
         val q = query.trim()
         if (q.isEmpty()) return

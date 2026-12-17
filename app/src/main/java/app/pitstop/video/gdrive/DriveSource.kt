@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import app.pitstop.video.core.PlaylistStore
@@ -88,21 +90,26 @@ class DriveSource(
      * Songs picked one by one, songs inside added folders (system folder picker and Google picker, with
      * their subfolders) and, with whole-Drive access, the whole Drive. Every word must be in the name.
      */
-    override suspend fun search(query: String): List<VideoItem> {
+    override suspend fun search(query: String): List<VideoItem> = coroutineScope {
         val words = LibrarySearch.words(query)
-        if (words.isEmpty()) return emptyList()
+        if (words.isEmpty()) return@coroutineScope emptyList()
+        val folderJob = async { folderSongs().values }
+        val pickerJob = async { pickerFolderSongs() }
+        val apiJob = if (apiSignedIn) async {
+            audio("name contains '${query.trim().replace("\\", "\\\\").replace("'", "\\'")}'")
+        } else null
         val local = _picked.value + picker.files.value.filter { !it.isFolder }.map(::gpItem) +
-            folderSongs().values + pickerFolderSongs()
+            folderJob.await() + pickerJob.await()
         val found = local.filter { LibrarySearch.matches(it, words) }
-        val all = if (!apiSignedIn) found
-        else audio("name contains '${query.trim().replace("\\", "\\\\").replace("'", "\\'")}'") + found
-        return all.distinctBy { it.id }
+        val all = (apiJob?.await().orEmpty()) + found
+        all.distinctBy { it.id }
     }
 
+    private val pickerIndexLock = Mutex()
     @Volatile private var pickerIndex: Pair<Long, List<VideoItem>>? = null
 
     /** Every song in the folders picked with the Google picker and their subfolders; cached 10 minutes. */
-    private suspend fun pickerFolderSongs(): List<VideoItem> = indexLock.withLock {
+    private suspend fun pickerFolderSongs(): List<VideoItem> = pickerIndexLock.withLock {
         val roots = picker.files.value.filter { it.isFolder }
         if (roots.isEmpty()) return@withLock emptyList()
         val now = android.os.SystemClock.elapsedRealtime()

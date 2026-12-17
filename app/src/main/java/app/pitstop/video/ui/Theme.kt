@@ -20,8 +20,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -126,9 +126,11 @@ private fun pitstopType(): Typography {
     )
 }
 
+private val PitstopTypography = pitstopType()
+
 @Composable
 fun PitstopTheme(content: @Composable () -> Unit) {
-    val mode by Settings.themeMode.collectAsState()
+    val mode by Settings.themeMode.collectAsStateWithLifecycle()
     val dark = when (mode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
@@ -144,13 +146,13 @@ fun PitstopTheme(content: @Composable () -> Unit) {
             }
         }
     }
-    MaterialTheme(colorScheme = if (dark) NightScheme else DayScheme, shapes = PitstopShapes, typography = pitstopType(), content = content)
+    MaterialTheme(colorScheme = if (dark) NightScheme else DayScheme, shapes = PitstopShapes, typography = PitstopTypography, content = content)
 }
 
 /** The user's background picture, decoded once at screen size (downsampled to save memory). */
 @Composable
 private fun rememberBackgroundPicture(): ImageBitmap? {
-    val uri by Settings.background.collectAsState()
+    val uri by Settings.background.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(null, uri) {
         value = uri?.let { u ->

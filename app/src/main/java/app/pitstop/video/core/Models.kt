@@ -350,7 +350,7 @@ fun formatDuration(sec: Long?): String {
     val h = sec / 3600
     val m = (sec % 3600) / 60
     val s = sec % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    return if (h > 0) String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s) else String.format(java.util.Locale.US, "%d:%02d", m, s)
 }
 
 /** Parses "m:ss" or "h:mm:ss". */
@@ -360,10 +360,12 @@ fun parseClock(text: String?): Long? {
     return parts.fold(0L) { acc, p -> acc * 60 + p }
 }
 
+private val ISO_DURATION = Regex("""^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$""")
+
 /** Parses ISO-8601 durations as used by the YouTube Data API, e.g. "PT1H2M3S". */
 fun parseIsoDuration(text: String?): Long? {
     if (text.isNullOrBlank()) return null
-    val m = Regex("""^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$""").matchEntire(text) ?: return null
+    val m = ISO_DURATION.matchEntire(text) ?: return null
     val (d, h, min, s) = m.destructured
     fun n(v: String) = v.toLongOrNull() ?: 0L
     return n(d) * 86400 + n(h) * 3600 + n(min) * 60 + n(s)

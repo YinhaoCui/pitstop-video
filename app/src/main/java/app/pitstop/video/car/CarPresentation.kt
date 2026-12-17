@@ -252,6 +252,19 @@ class CarPresentation(
         if (::content.isInitialized) render(hub.state.value)
     }
 
+    private var lastLayoutKey: Any? = null
+    private var lastOverlayWide: Boolean? = null
+    private var lastOverlayWidth: Int = -1
+    private var lastUpNextKey: List<String>? = null
+    private val overlayGradientTop = android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(0xCC000000.toInt(), 0x00000000),
+    )
+    private val overlayGradientBottom = android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+        intArrayOf(0xCC000000.toInt(), 0x00000000),
+    )
+
     private fun render(s: HubState) {
         val split = s.mode == DisplayMode.SPLIT
         // Android Auto's surface extends under its own rail and side cards; only the visible area
@@ -262,31 +275,36 @@ class CarPresentation(
             else -> fullArea ?: visibleArea
         }
         val metrics = context.resources.displayMetrics
-        if (area != null && !area.isEmpty) {
-            content.setPadding(
-                area.left.coerceAtLeast(0),
-                area.top.coerceAtLeast(0),
-                (metrics.widthPixels - area.right).coerceAtLeast(0),
-                (metrics.heightPixels - area.bottom).coerceAtLeast(0),
-            )
-        } else {
-            content.setPadding(0, 0, 0, 0)
-        }
         // Portrait or near-square car screens (and narrow side cards): stack video above the panel.
         val areaW = (area?.width() ?: metrics.widthPixels).toFloat()
         val areaH = (area?.height() ?: metrics.heightPixels).toFloat()
         val stacked = split && (areaW < areaH * 1.3f || areaW / metrics.density < 520f)
-        content.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        if (stacked) {
-            videoFrame.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 0.6f)
-            panel.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 0.4f)
-        } else {
-            videoFrame.layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, if (split) 0.64f else 1f)
-            panel.layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, if (split) 0.36f else 0f)
+        val layoutKey = listOf(split, stacked, area?.left, area?.top, area?.right, area?.bottom, metrics.widthPixels, metrics.heightPixels)
+        val layoutChanged = layoutKey != lastLayoutKey
+        if (layoutChanged) {
+            lastLayoutKey = layoutKey
+            if (area != null && !area.isEmpty) {
+                content.setPadding(
+                    area.left.coerceAtLeast(0),
+                    area.top.coerceAtLeast(0),
+                    (metrics.widthPixels - area.right).coerceAtLeast(0),
+                    (metrics.heightPixels - area.bottom).coerceAtLeast(0),
+                )
+            } else {
+                content.setPadding(0, 0, 0, 0)
+            }
+            content.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            if (stacked) {
+                videoFrame.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 0.6f)
+                panel.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 0.4f)
+            } else {
+                videoFrame.layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, if (split) 0.64f else 1f)
+                panel.layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, if (split) 0.36f else 0f)
+            }
+            panel.visibility = if (split) View.VISIBLE else View.GONE
+            fullProgress.visibility = if (split) View.GONE else View.VISIBLE
+            fullMarks.visibility = fullProgress.visibility
         }
-        panel.visibility = if (split) View.VISIBLE else View.GONE
-        fullProgress.visibility = if (split) View.GONE else View.VISIBLE
-        fullMarks.visibility = fullProgress.visibility
 
         val item = s.current
         title.text = item?.title ?: I18n.s.nothingPlaying
@@ -297,21 +315,22 @@ class CarPresentation(
         overlayAuthor.visibility = if (item?.author.isNullOrBlank()) View.GONE else View.VISIBLE
         // Wide screens: top-left, left of Android Auto's top button row (right ~50%).
         // Narrow layouts (e.g. beside the media card): bottom-left, clear of the right button column.
-        val wide = videoFrame.width / context.resources.displayMetrics.density >= 900f
-        (overlayInfo.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            val g = if (wide) Gravity.TOP else Gravity.BOTTOM
-            if (lp.gravity != g) {
-                lp.gravity = g
-                overlayInfo.layoutParams = lp
+        val vw = videoFrame.width
+        val wide = vw / metrics.density >= 900f
+        if (wide != lastOverlayWide || vw != lastOverlayWidth) {
+            lastOverlayWide = wide
+            lastOverlayWidth = vw
+            (overlayInfo.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                val g = if (wide) Gravity.TOP else Gravity.BOTTOM
+                if (lp.gravity != g) {
+                    lp.gravity = g
+                    overlayInfo.layoutParams = lp
+                }
             }
+            overlayInfo.background = if (wide) overlayGradientTop else overlayGradientBottom
+            if (wide) overlayInfo.setPadding(dp(16), dp(12), (vw * 0.52f).toInt(), dp(20))
+            else overlayInfo.setPadding(dp(16), dp(20), dp(88), dp(16))
         }
-        overlayInfo.background = android.graphics.drawable.GradientDrawable(
-            if (wide) android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
-            else android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
-            intArrayOf(0xCC000000.toInt(), 0x00000000),
-        )
-        if (wide) overlayInfo.setPadding(dp(16), dp(12), (videoFrame.width * 0.52f).toInt(), dp(20))
-        else overlayInfo.setPadding(dp(16), dp(20), dp(88), dp(16))
         status.text = when {
             s.scrubMs != null -> clock(s.scrubMs)
             s.error != null -> s.error
@@ -325,19 +344,26 @@ class CarPresentation(
         // A stream picked from a live list plays alone: nothing is "up next".
         upNextTitle.visibility = if (s.soloLive) View.GONE else View.VISIBLE
         upNext.visibility = upNextTitle.visibility
-        upNext.removeAllViews()
-        // Short car screens (800×480 class) have room for fewer rows under the title and progress.
-        val rows = if (panel.height in 1 until dp(330)) 2 else 4
-        s.upNext.take(rows).forEach { next ->
-            upNext.addView(text(context, 15f).apply {
-                text = next.title
-                maxLines = 2
-                setPadding(0, dp(10), 0, 0)
-            })
+        if (split && !s.soloLive) {
+            // Short car screens (800×480 class) have room for fewer rows under the title and progress.
+            val rows = if (panel.height in 1 until dp(330)) 2 else 4
+            val shown = s.upNext.take(rows)
+            val upNextKey = shown.map { it.title }
+            if (upNextKey != lastUpNextKey) {
+                lastUpNextKey = upNextKey
+                upNext.removeAllViews()
+                shown.forEach { next ->
+                    upNext.addView(text(context, 15f).apply {
+                        text = next.title
+                        maxLines = 2
+                        setPadding(0, dp(10), 0, 0)
+                    })
+                }
+                if (shown.isEmpty()) upNext.addView(text(context, 15f).apply {
+                    text = "—"; setTextColor(0xFF808080.toInt()); setPadding(0, dp(10), 0, 0)
+                })
+            }
         }
-        if (s.upNext.isEmpty()) upNext.addView(text(context, 15f).apply {
-            text = "—"; setTextColor(0xFF808080.toInt()); setPadding(0, dp(10), 0, 0)
-        })
 
         // Parked-only lock: while driving the picture is never shown. A video becomes a "now playing"
         // card (cover, title, why there is no picture); music looks the same parked or driving.
@@ -347,7 +373,8 @@ class CarPresentation(
         // Lyrics: songs, parked only (like the picture, moving text stays off the screen while driving).
         val style = Settings.carLyrics.value
         val showLyrics = s.isMusic && !s.drivingLocked && style != LyricsStyle.OFF && lyricsReady && ktv.hasLines
-        playerView.visibility = if (locked) View.INVISIBLE else View.VISIBLE
+        // GONE detaches the SurfaceView so VideoFanout stops copying frames to the hidden car surface while moving.
+        playerView.visibility = if (locked) View.GONE else View.VISIBLE
         musicView.visibility = if (cover && !showLyrics) View.VISIBLE else View.GONE
         for ((view, shown) in listOf<Pair<View, Boolean>>(ktv to (showLyrics && style == LyricsStyle.KTV), scrolling to (showLyrics && style == LyricsStyle.SCROLLING))) {
             view.visibility = if (shown) View.VISIBLE else View.GONE
@@ -379,7 +406,7 @@ class CarPresentation(
                 }
             }
         }
-        content.requestLayout()
+        if (layoutChanged) content.requestLayout()
         updateProgress()
     }
 

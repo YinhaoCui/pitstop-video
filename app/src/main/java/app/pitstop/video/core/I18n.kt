@@ -17,8 +17,13 @@ object I18n {
     private val _language = MutableStateFlow(AppLanguage.EN)
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
+    private val en = Strings(AppLanguage.EN)
+    private val zh = Strings(AppLanguage.ZH)
+
+    fun forLanguage(lang: AppLanguage): Strings = if (lang == AppLanguage.ZH) zh else en
+
     /** Strings for the current language; read at render time by phone and car UIs. */
-    val s: Strings get() = Strings(_language.value)
+    val s: Strings get() = forLanguage(_language.value)
 
     fun init(p: SharedPreferences) {
         prefs = p
@@ -31,7 +36,7 @@ object I18n {
     }
 }
 
-val LocalStrings = staticCompositionLocalOf { Strings(AppLanguage.EN) }
+val LocalStrings = staticCompositionLocalOf { I18n.forLanguage(AppLanguage.EN) }
 
 /** Every user-visible text, English first, Simplified Chinese second. */
 class Strings(val language: AppLanguage) {
@@ -1026,6 +1031,7 @@ class Strings(val language: AppLanguage) {
         "此版本未配置 Google 登录：需要桌面版 OAuth 客户端（见 desktop/README.md）。",
     )
     val browserDone get() = t("Done. You can close this tab and go back to Pitstop Video.", "已完成。可以关闭此标签页，回到 Pitstop Video。")
+    fun playbackError(code: String) = t("Playback error: $code", "播放出错：$code")
 }
 
 /** Current strings inside Compose; recomposes when the language changes. */

@@ -139,12 +139,15 @@ object TrackMatcher {
         return out.append(s, copied, s.length).toString()
     }
 
+    private val COMBINING_MARKS = Regex("\\p{Mn}+")
+    private val PUNCT_OR_SPACE = Regex("""[\p{P}\p{S}\s]+""")
+
     /** Lower case, accents and full-width forms folded, punctuation and spaces removed. */
     fun normalize(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFKC)
             .lowercase()
-            .let { Normalizer.normalize(it, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "") }
-            .replace(Regex("""[\p{P}\p{S}\s]+"""), "")
+            .let { Normalizer.normalize(it, Normalizer.Form.NFD).replace(COMBINING_MARKS, "") }
+            .replace(PUNCT_OR_SPACE, "")
 
     /** 1 - normalised Levenshtein distance (works for CJK, where words have no spaces). */
     fun similarity(a: String, b: String): Double {

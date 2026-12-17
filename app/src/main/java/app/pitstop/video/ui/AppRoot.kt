@@ -256,47 +256,47 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
 
     DriveSafelyReminder()
     UpdatePrompt(graph)
-    // Only the platforms the user chose to show (Settings → Platforms, or the button after the chips).
-    val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
-    val order by Settings.sourceOrder.collectAsStateWithLifecycle()
-    val videoSources = remember(hidden, order) { graph.shownVideoSources }
-    // Top level: Video or Music (each with its sources below), plus Playlists and Settings.
-    var page by rememberSaveable { mutableStateOf(Page.VIDEO) }
-    var videoSourceId by rememberSaveable { mutableStateOf(videoSources.first().id) }
-    val liveSources = remember(hidden, order) { graph.shownLiveSources }
-    var liveSourceId by rememberSaveable { mutableStateOf(liveSources.firstOrNull()?.id) }
-    // Search everywhere → More: switch platform and run the same search there.
-    var pendingQuery by remember { mutableStateOf<String?>(null) }
-    // Re-read feed lists after sign-in / sign-out.
-    val ytSignedIn by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
-    val biliLoggedIn by graph.biliCookies.loggedIn.collectAsStateWithLifecycle()
+    // Kept inside movableContentOf so rotating between portrait and two-pane landscape preserves
+    // tab selection, open folders, and scroll positions without tearing down the browser subtree.
+    val browser = remember(graph) {
+        androidx.compose.runtime.movableContentOf {
+            val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
+            val order by Settings.sourceOrder.collectAsStateWithLifecycle()
+            val videoSources = remember(hidden, order) { graph.shownVideoSources }
+            val liveSources = remember(hidden, order) { graph.shownLiveSources }
+            var page by rememberSaveable { mutableStateOf(Page.VIDEO) }
+            var videoSourceId by rememberSaveable { mutableStateOf(videoSources.firstOrNull()?.id) }
+            var liveSourceId by rememberSaveable { mutableStateOf(liveSources.firstOrNull()?.id) }
+            var pendingQuery by remember { mutableStateOf<String?>(null) }
+            val ytSignedIn by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
+            val biliLoggedIn by graph.biliCookies.loggedIn.collectAsStateWithLifecycle()
 
-    val browser: @Composable () -> Unit = {
-        Column {
-            AppHeader(page, onPage = { page = it })
-            when (page) {
-                Page.VIDEO -> {
-                    val index = videoSources.indexOfFirst { it.id == videoSourceId }.coerceAtLeast(0)
-                    SourceChips(videoSources.map { S.sourceName(it.id) }, index) { videoSourceId = videoSources[it].id }
-                    SourceTab(
-                        graph, videoSources[index], refreshKey = "$ytSignedIn/$biliLoggedIn",
-                        siblings = videoSources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
-                        onSearchIn = { s, q -> videoSourceId = s.id; pendingQuery = q },
-                    )
+            Column {
+                AppHeader(page, onPage = { page = it })
+                when (page) {
+                    Page.VIDEO -> if (videoSources.isNotEmpty()) {
+                        val index = videoSources.indexOfFirst { it.id == videoSourceId }.coerceAtLeast(0)
+                        SourceChips(videoSources.map { S.sourceName(it.id) }, index) { videoSourceId = videoSources[it].id }
+                        SourceTab(
+                            graph, videoSources[index], refreshKey = "$ytSignedIn/$biliLoggedIn",
+                            siblings = videoSources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
+                            onSearchIn = { s, q -> videoSourceId = s.id; pendingQuery = q },
+                        )
+                    }
+                    Page.LIVE -> if (liveSources.isNotEmpty()) {
+                        val index = liveSources.indexOfFirst { it.id == liveSourceId }.coerceAtLeast(0)
+                        SourceChips(liveSources.map { S.sourceName(it.id) }, index) { liveSourceId = liveSources[it].id }
+                        SourceTab(
+                            graph, liveSources[index], refreshKey = "$ytSignedIn/$biliLoggedIn",
+                            siblings = liveSources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
+                            onSearchIn = { s, q -> liveSourceId = s.id; pendingQuery = q },
+                        )
+                    }
+                    Page.MUSIC -> MusicTab(graph)
+                    Page.LATER -> LaterTab(graph)
+                    Page.PLAYLISTS -> PlaylistsTab(graph)
+                    Page.SETTINGS -> AccountScreen(graph)
                 }
-                Page.LIVE -> if (liveSources.isNotEmpty()) {
-                    val index = liveSources.indexOfFirst { it.id == liveSourceId }.coerceAtLeast(0)
-                    SourceChips(liveSources.map { S.sourceName(it.id) }, index) { liveSourceId = liveSources[it].id }
-                    SourceTab(
-                        graph, liveSources[index], refreshKey = "$ytSignedIn/$biliLoggedIn",
-                        siblings = liveSources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
-                        onSearchIn = { s, q -> liveSourceId = s.id; pendingQuery = q },
-                    )
-                }
-                Page.MUSIC -> MusicTab(graph)
-                Page.LATER -> LaterTab(graph)
-                Page.PLAYLISTS -> PlaylistsTab(graph)
-                Page.SETTINGS -> AccountScreen(graph)
             }
         }
     }

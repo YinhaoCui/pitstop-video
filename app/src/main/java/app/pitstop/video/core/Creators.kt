@@ -7,9 +7,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,53 +21,61 @@ const val CREATOR_FEED_PREFIX = "creator:"
 const val SAVED_CREATORS_FEED = "saved_creators"
 
 /** Saved creators, persisted as JSON in app storage. Shared by the phone UI and the car screens. */
-class CreatorStore(private val file: File) {
-    private val _creators = MutableStateFlow(read())
-    val creators: StateFlow<List<Creator>> = _creators.asStateFlow()
+class CreatorStore(file: File) {
+    private val store = JsonFileStore(
+        file = file,
+        tag = "creators",
+        default = { emptyList() },
+        encode = CreatorCodec::encode,
+        decode = CreatorCodec::decode,
+        debounceMs = 200L,
+    )
+    val creators: StateFlow<List<Creator>> = store.state
 
-    fun isSaved(source: SourceId, id: String) = _creators.value.any { it.source == source && it.id == id }
+    fun isSaved(source: SourceId, id: String) = store.value.any { it.source == source && it.id == id }
 
     fun toggle(c: Creator) {
-        val now = _creators.value
-        _creators.value = if (isSaved(c.source, c.id)) now.filterNot { it.source == c.source && it.id == c.id } else now + c
-        write(_creators.value)
+        store.mutate { now ->
+            if (now.any { it.source == c.source && it.id == c.id }) now.filterNot { it.source == c.source && it.id == c.id }
+            else now + c
+        }
     }
 
     /** Adds the [list] entries that aren't saved yet. */
     fun addAll(list: List<Creator>) {
-        val fresh = list.filterNot { isSaved(it.source, it.id) }.distinctBy { it.source to it.id }
-        if (fresh.isEmpty()) return
-        _creators.value = _creators.value + fresh
-        write(_creators.value)
+        if (list.isEmpty()) return
+        store.mutate { now ->
+            val have = now.mapTo(HashSet(now.size + list.size)) { it.source to it.id }
+            val fresh = list.filter { have.add(it.source to it.id) }
+            if (fresh.isEmpty()) now else now + fresh
+        }
     }
 
     /** Every follow replaced by [list] (restoring a backup). */
     fun replaceAll(list: List<Creator>) {
-        _creators.value = list.distinctBy { it.source to it.id }
-        write(_creators.value)
+        store.mutate { list.distinctBy { it.source to it.id } }
     }
 
-    fun forSource(source: SourceId) = _creators.value.filter { it.source == source }
+    fun forSource(source: SourceId) = store.value.filter { it.source == source }
 
-    private fun read(): List<Creator> = runCatching { CreatorCodec.decode(file.readText()) }.getOrDefault(emptyList())
-
-    private fun write(list: List<Creator>) {
-        runCatching { file.writeText(CreatorCodec.encode(list)) }
-    }
+    fun flush() = store.flushAsync()
+    internal fun flushBlocking() = store.flushBlocking()
 }
 
 object CreatorCodec {
-    fun encode(list: List<Creator>): String = JSONArray(list.map {
-        JSONObject().put("source", it.source.name).put("id", it.id).put("name", it.name)
-    }).toString()
+    fun encode(list: List<Creator>): String = encodeArray(list).toString()
 
-    fun decode(text: String): List<Creator> {
-        val arr = JSONArray(text)
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val source = runCatching { SourceId.valueOf(o.getString("source")) }.getOrNull() ?: return@mapNotNull null
-            Creator(source, o.getString("id"), o.optString("name"))
-        }
+    fun encodeArray(list: List<Creator>): JSONArray = JSONArray().apply {
+        list.forEach { put(JSONObject().put("source", it.source.name).put("id", it.id).put("name", it.name)) }
+    }
+
+    fun decode(text: String): List<Creator> = decodeArray(JSONArray(text))
+
+    fun decodeArray(arr: JSONArray): List<Creator> = (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val source = runCatching { SourceId.valueOf(o.getString("source")) }.getOrNull() ?: return@mapNotNull null
+        if (!o.has("id")) return@mapNotNull null
+        Creator(source, o.optString("id"), o.optString("name"))
     }
 }
 

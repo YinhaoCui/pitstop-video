@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import app.pitstop.video.core.Selection
 import androidx.compose.foundation.layout.Arrangement
@@ -220,10 +221,11 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
     )
     // Shown items with their place in the playlist (move / remove act on that place).
     val shown = remember(p.items, view) {
-        val indexed = p.items.withIndex().toList()
-        val order = view.apply(p.items)
-        val used = BooleanArray(indexed.size)
-        order.map { item -> indexed.first { (i, it) -> !used[i] && it == item }.also { used[it.index] = true } }
+        val buckets = HashMap<VideoItem, ArrayDeque<Int>>(p.items.size)
+        p.items.forEachIndexed { i, item -> buckets.getOrPut(item) { ArrayDeque() }.addLast(i) }
+        view.apply(p.items).mapNotNull { item ->
+            buckets[item]?.removeFirstOrNull()?.let { idx -> IndexedValue(idx, item) }
+        }
     }
     val shownItems = shown.map { it.value }
     val selecting = selection.active
@@ -435,7 +437,7 @@ private fun ItemMenuDialog(
         // The item's menu: queue, download, then the playlists to add it to.
         title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 author?.let { Text(it, maxLines = 1, style = MaterialTheme.typography.bodySmall) }
                 status?.let { (text, isError) ->
                     Text(

@@ -2,16 +2,7 @@ package app.pitstop.video.core
 
 import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -30,7 +21,12 @@ object PlaylistOps {
     const val STARRED = "starred"
 
     /** Appends [items] in order, skipping ones already in the playlist (or repeated in [items]). */
-    fun addAll(p: Playlist, items: List<VideoItem>): Playlist = items.fold(p, ::add)
+    fun addAll(p: Playlist, items: List<VideoItem>): Playlist {
+        if (items.isEmpty()) return p
+        val seen = p.items.mapTo(HashSet(p.items.size + items.size)) { Triple(it.source, it.id, it.part) }
+        val fresh = items.filter { seen.add(Triple(it.source, it.id, it.part)) }
+        return if (fresh.isEmpty()) p else p.copy(items = p.items + fresh)
+    }
 
     fun removeAt(p: Playlist, index: Int): Playlist =
         if (index !in p.items.indices) p else p.copy(items = p.items.filterIndexed { i, _ -> i != index })
@@ -87,30 +83,39 @@ object PlaylistOps {
 
     fun fromJson(text: String): List<Playlist> {
         val arr = JSONArray(text)
-        return (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            val items = o.optJSONArray("items") ?: JSONArray()
-            Playlist(
-                id = o.getString("id"),
-                name = o.getString("name"),
-                items = (0 until items.length()).mapNotNull { j -> itemFromJson(items.getJSONObject(j)) },
-            )
+        return (0 until arr.length()).mapNotNull { i ->
+            runCatching {
+                val o = arr.getJSONObject(i)
+                val items = o.optJSONArray("items") ?: JSONArray()
+                Playlist(
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    items = (0 until items.length()).mapNotNull { j ->
+                        runCatching { itemFromJson(items.getJSONObject(j)) }.getOrNull()
+                    },
+                )
+            }.getOrNull()
         }
     }
 }
 
 /** Playlists persisted as JSON in app-private storage; shared by phone UI and car screens. */
-class PlaylistStore(private val file: File) {
-    private val _playlists = MutableStateFlow(load())
-    val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val writeLock = Mutex()
+class PlaylistStore(file: File) {
+    private val store = JsonFileStore(
+        file = file,
+        tag = "playlists",
+        default = { emptyList() },
+        encode = PlaylistOps::toJson,
+        decode = PlaylistOps::fromJson,
+        debounceMs = 200L,
+    )
+    val playlists: StateFlow<List<Playlist>> = store.state
 
-    fun get(id: String): Playlist? = _playlists.value.firstOrNull { it.id == id }
+    fun get(id: String): Playlist? = store.value.firstOrNull { it.id == id }
 
     fun create(name: String, items: List<VideoItem> = emptyList()): Playlist {
         val p = Playlist(UUID.randomUUID().toString(), name.trim().ifEmpty { "Playlist" }, items)
-        mutate { it + p }
+        store.mutate { it + p }
         return p
     }
 
@@ -118,11 +123,11 @@ class PlaylistStore(private val file: File) {
         edit(id) { it.copy(name = name.trim().ifEmpty { it.name }) }
     }
     fun delete(id: String) {
-        mutate { list -> list.filterNot { it.id == id } }
+        store.mutate { list -> list.filterNot { it.id == id } }
     }
-    fun deleteAll(ids: Set<String>) = mutate { list -> list.filterNot { it.id in ids } }
+    fun deleteAll(ids: Set<String>) { store.mutate { list -> list.filterNot { it.id in ids } } }
     /** Every playlist replaced by [list] (restoring a backup). */
-    fun replaceAll(list: List<Playlist>) = mutate { list }
+    fun replaceAll(list: List<Playlist>) { store.mutate { list } }
     fun removeAll(id: String, indices: Set<Int>) = edit(id) { PlaylistOps.removeAll(it, indices) }
 
     fun add(id: String, item: VideoItem) = edit(id) { PlaylistOps.add(it, item) }
@@ -135,7 +140,7 @@ class PlaylistStore(private val file: File) {
      */
     fun replaceItems(f: (VideoItem) -> VideoItem?): Int {
         var count = 0
-        mutate { list ->
+        store.mutate { list ->
             count = 0
             list.map { p ->
                 val items = p.items.map { old -> f(old)?.also { count++ } ?: old }
@@ -148,24 +153,7 @@ class PlaylistStore(private val file: File) {
     /** Saves a new order of the same items (Sort & filter → Keep this order). */
     fun reorder(id: String, items: List<VideoItem>) = edit(id) { p -> if (items.size == p.items.size) p.copy(items = items) else p }
 
-    private fun edit(id: String, f: (Playlist) -> Playlist) = mutate { list -> list.map { if (it.id == id) f(it) else it } }
+    fun flush() = store.flushAsync()
 
-    private fun mutate(f: (List<Playlist>) -> List<Playlist>) {
-        _playlists.update(f)
-        scope.launch {
-            writeLock.withLock {
-                // Read here, not before the launch: writes can run in any order, and the last one must hold the newest list.
-                val snapshot = _playlists.value
-                // A full disk must not crash the app; the list stays in memory and the next change writes again.
-                runCatching {
-                    val tmp = File(file.parentFile, file.name + ".tmp")
-                    tmp.writeText(PlaylistOps.toJson(snapshot))
-                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-                }.onFailure { ErrorLog.record("playlists", "save", it.javaClass.simpleName) }
-            }
-        }
-    }
-
-    private fun load(): List<Playlist> =
-        runCatching { if (file.exists()) PlaylistOps.fromJson(file.readText()) else emptyList() }.getOrDefault(emptyList())
+    private fun edit(id: String, f: (Playlist) -> Playlist) { store.mutate { list -> list.map { if (it.id == id) f(it) else it } } }
 }

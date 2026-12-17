@@ -374,12 +374,12 @@ class BiliApi(
         return PlayableStream(durl, headers = headers, subtitles = subtitles(bvid, cid))
     }
 
-    private var overseas: Boolean? = null
+    @Volatile private var overseas: Boolean? = null
 
-    /** Bilibili's own IP geolocation; country_code 86 is mainland China. Defaults to overseas on failure. */
+    /** Bilibili's own IP geolocation; country_code 86 is mainland China. Defaults to overseas on failure without caching the failure. */
     private suspend fun isOverseas(): Boolean = overseas ?: runCatching {
-        data("https://api.bilibili.com/x/web-interface/zone").optInt("country_code", 0) != 86
-    }.getOrDefault(true).also { overseas = it }
+        (data("https://api.bilibili.com/x/web-interface/zone").optInt("country_code", 0) != 86).also { overseas = it }
+    }.onFailure { if (it is CancellationException) throw it }.getOrDefault(true)
 
     suspend fun qrGenerate(): QrCode {
         val d = data("https://passport.bilibili.com/x/passport-login/web/qrcode/generate")

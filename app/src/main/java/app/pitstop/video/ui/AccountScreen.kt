@@ -254,6 +254,7 @@ private fun BiliQrDialog(api: BiliApi, onDismiss: () -> Unit) {
                 else -> Unit
             }
         }
+        status = I18n.s.qrExpired
     }
 
     AlertDialog(
@@ -262,8 +263,10 @@ private fun BiliQrDialog(api: BiliApi, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 qr?.let { code ->
-                    val bmp = remember(code.url) { qrBitmap(code.url) }
-                    Image(bmp.asImageBitmap(), S.qrCode, Modifier.size(220.dp))
+                    val bmp by androidx.compose.runtime.produceState<Bitmap?>(null, code.url) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { qrBitmap(code.url) }
+                    }
+                    bmp?.let { Image(it.asImageBitmap(), S.qrCode, Modifier.size(220.dp)) }
                 }
                 Text(status)
             }
@@ -322,6 +325,7 @@ private fun NeteaseQrDialog(graph: AppGraph, onDismiss: () -> Unit) {
                 else -> Unit
             }
         }
+        status = I18n.s.qrExpired
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -329,8 +333,10 @@ private fun NeteaseQrDialog(graph: AppGraph, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 content?.let { c ->
-                    val bmp = remember(c) { qrBitmap(c) }
-                    Image(bmp.asImageBitmap(), S.qrCode, Modifier.size(220.dp))
+                    val bmp by androidx.compose.runtime.produceState<Bitmap?>(null, c) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { qrBitmap(c) }
+                    }
+                    bmp?.let { Image(it.asImageBitmap(), S.qrCode, Modifier.size(220.dp)) }
                 }
                 Text(status)
             }

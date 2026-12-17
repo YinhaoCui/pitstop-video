@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 
 /**
  * A queue that goes on ([HubState.endless]): the rest of a list played in its order ([followList]), or
@@ -109,7 +110,7 @@ internal class EndlessQueue(
             } catch (e: Exception) {
                 // Offline or refused: asked again when the next item starts or the queue is scrolled.
             } finally {
-                update { it.copy(loadingMore = false) }
+                if (relatedJob === coroutineContext[Job]) update { it.copy(loadingMore = false) }
             }
         }
     }
@@ -156,7 +157,7 @@ internal class EndlessQueue(
                     }
                 }
             } finally {
-                update { it.copy(loadingMore = false) }
+                if (relatedJob === coroutineContext[Job]) update { it.copy(loadingMore = false) }
             }
         }
     }

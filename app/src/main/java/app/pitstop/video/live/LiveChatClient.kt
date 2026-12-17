@@ -11,10 +11,11 @@ import app.pitstop.video.core.DouyuStt
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.TwitchIrc
 import app.pitstop.video.core.VideoItem
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
@@ -137,7 +138,7 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
         val socket = ws.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 runCatching { onOpen(webSocket) }
-                trySendBlocking(ChatEvent.Connected)
+                trySend(ChatEvent.Connected)
                 if (heartbeatMs > 0) launch {
                     while (isActive) { delay(heartbeatMs); runCatching { heartbeat(webSocket) } }
                 }
@@ -166,11 +167,11 @@ class LiveChatClient(http: OkHttpClient, private val bili: BiliApi) {
                 val messages = try { read() } catch (e: ChatProtocolException) {
                     webSocket.cancel(); close(e); return
                 } catch (_: Exception) { return }
-                messages.forEach { trySendBlocking(ChatEvent.Message(it)) }
+                messages.forEach { trySend(ChatEvent.Message(it)) }
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { close() }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }
         })
         awaitClose { socket.cancel() }
-    }
+    }.buffer(capacity = 128, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 }

@@ -32,10 +32,6 @@ class QueueStore(private val queueFile: File, private val placeFile: File) {
     }
 
     private fun write(file: File, text: String) {
-        runCatching {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        }
+        runCatching { atomicWriteText(file, text) }
     }
 }

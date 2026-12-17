@@ -58,7 +58,7 @@ class DrivingMonitor(private val context: Context) {
     private val _speedMps = MutableStateFlow<Float?>(null)
     val speedMps: StateFlow<Float?> = _speedMps.asStateFlow()
 
-    private var lastCarSpeedAt = 0L
+    private var lastCarSpeedAt = -5_000L
 
     fun onCarSpeed(mps: Float) {
         lastCarSpeedAt = SystemClock.elapsedRealtime()

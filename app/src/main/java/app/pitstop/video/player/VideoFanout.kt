@@ -133,14 +133,34 @@ private class GlCopier {
         private set
     private var program = 0
     private var texId = 0
+    private var uTexLoc = -1
+    private var aPosLoc = -1
+    private val surfaceSize = IntArray(2)
     private val matrix = FloatArray(16)
     private var hasFrame = false
     private val targets = LinkedHashMap<Surface, EGLSurface>()
 
     init {
         var failure: Throwable? = null
-        sync { runCatching(::setUp).onFailure { failure = it } }
+        sync {
+            runCatching(::setUp).onFailure {
+                failure = it
+                cleanUpPartialEgl()
+            }
+        }
         failure?.let { thread.quitSafely(); throw it }
+    }
+
+    private fun cleanUpPartialEgl() {
+        runCatching {
+            if (::display.isInitialized && display != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                if (::pbuffer.isInitialized && pbuffer != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, pbuffer)
+                if (::context.isInitialized && context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+                EGL14.eglReleaseThread()
+                EGL14.eglTerminate(display)
+            }
+        }
     }
 
     fun setTargets(list: List<Surface>) = sync {
@@ -152,8 +172,13 @@ private class GlCopier {
         val added = list.filter { it !in targets && it.isValid }
         added.forEach { s ->
             val egl = EGL14.eglCreateWindowSurface(display, config, s, intArrayOf(EGL14.EGL_NONE), 0)
-            if (egl == null || egl == EGL14.EGL_NO_SURFACE) Log.w("VideoFanout", "No EGL surface: 0x${Integer.toHexString(EGL14.eglGetError())}")
-            else targets[s] = egl
+            if (egl == null || egl == EGL14.EGL_NO_SURFACE) {
+                Log.w("VideoFanout", "No EGL surface: 0x${Integer.toHexString(EGL14.eglGetError())}")
+            } else {
+                // Two screens must not wait for each other's refresh.
+                if (EGL14.eglMakeCurrent(display, egl, egl, context)) EGL14.eglSwapInterval(display, 0)
+                targets[s] = egl
+            }
         }
         // A paused video shows its frame on a screen that just joined.
         if (hasFrame) added.mapNotNull { targets[it] }.forEach(::drawInto)
@@ -192,11 +217,17 @@ private class GlCopier {
         pbuffer = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         check(EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)) { "eglMakeCurrent" }
 
+        val vs = shader(GLES20.GL_VERTEX_SHADER, VERTEX)
+        val fs = shader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT)
         program = GLES20.glCreateProgram().also { p ->
-            GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, VERTEX))
-            GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT))
+            GLES20.glAttachShader(p, vs)
+            GLES20.glAttachShader(p, fs)
             GLES20.glLinkProgram(p)
+            GLES20.glDeleteShader(vs)
+            GLES20.glDeleteShader(fs)
         }
+        uTexLoc = GLES20.glGetUniformLocation(program, "uTex")
+        aPosLoc = GLES20.glGetAttribLocation(program, "aPos")
         texId = IntArray(1).also { GLES20.glGenTextures(1, it, 0) }[0]
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
@@ -219,23 +250,19 @@ private class GlCopier {
 
     private fun drawInto(target: EGLSurface) {
         if (!EGL14.eglMakeCurrent(display, target, target, context)) return
-        val w = IntArray(1); val h = IntArray(1)
-        EGL14.eglQuerySurface(display, target, EGL14.EGL_WIDTH, w, 0)
-        EGL14.eglQuerySurface(display, target, EGL14.EGL_HEIGHT, h, 0)
-        // Two screens must not wait for each other's refresh.
-        EGL14.eglSwapInterval(display, 0)
-        GLES20.glViewport(0, 0, w[0], h[0])
+        EGL14.eglQuerySurface(display, target, EGL14.EGL_WIDTH, surfaceSize, 0)
+        EGL14.eglQuerySurface(display, target, EGL14.EGL_HEIGHT, surfaceSize, 1)
+        GLES20.glViewport(0, 0, surfaceSize[0], surfaceSize[1])
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uTex"), 1, false, matrix, 0)
-        val pos = GLES20.glGetAttribLocation(program, "aPos")
-        GLES20.glEnableVertexAttribArray(pos)
-        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, QUAD)
+        GLES20.glUniformMatrix4fv(uTexLoc, 1, false, matrix, 0)
+        GLES20.glEnableVertexAttribArray(aPosLoc)
+        GLES20.glVertexAttribPointer(aPosLoc, 2, GLES20.GL_FLOAT, false, 0, QUAD)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(pos)
+        GLES20.glDisableVertexAttribArray(aPosLoc)
         EGL14.eglSwapBuffers(display, target)
     }
 

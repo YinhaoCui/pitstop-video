@@ -156,20 +156,7 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
         if (showQueue) ExploreAtEnd(graph, listState, s.endless)
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item(key = "player") {
-                NowPlayingCard(graph, onFullscreen = onFullscreen, queueBelow = !s.soloLive, onCreator = { creatorOpen = it }, menuInHeader = true)
-            }
-            // A stream playing on its own has no queue: the followed streamers who are live take its place.
-            if (s.soloLive) {
-                if (liveNow.isNotEmpty()) item(key = "livehead") {
-                    Text(
-                        S.followingLiveNow, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                items(liveNow, key = { "live:${it.source}:${it.id}" }) { item ->
-                    VideoRow(graph, item, onClick = { graph.hub.playQueue(listOf(item)) })
-                }
-                return@LazyColumn
+                NowPlayingCard(graph, onFullscreen = onFullscreen, queueBelow = true, onCreator = { creatorOpen = it }, menuInHeader = true)
             }
             if (music) item(key = "tabs") {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {

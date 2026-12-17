@@ -115,10 +115,22 @@ object LyricsParser {
 
     /** Adds [translation] lines (same stamps, e.g. NetEase's tlyric) under the matching lines. */
     fun withTranslation(lines: List<LyricLine>, translation: List<LyricLine>): List<LyricLine> {
-        if (translation.isEmpty()) return lines
-        val byTime = translation.filter { it.text.isNotBlank() }.associateBy { it.startMs }
+        val nonBlank = translation.filter { it.text.isNotBlank() }
+        if (nonBlank.isEmpty()) return lines
+        val byTime = nonBlank.associateBy { it.startMs }
+        var j = 0
         return lines.map { l ->
-            val tr = byTime[l.startMs] ?: translation.firstOrNull { kotlin.math.abs(it.startMs - l.startMs) <= 50 && it.text.isNotBlank() }
+            val exact = byTime[l.startMs]
+            val tr = exact ?: run {
+                while (j < nonBlank.size && nonBlank[j].startMs < l.startMs - 50) j++
+                var k = j
+                var match: LyricLine? = null
+                while (k < nonBlank.size && nonBlank[k].startMs <= l.startMs + 50) {
+                    match = nonBlank[k]
+                    break
+                }
+                match
+            }
             if (tr != null && tr.text != l.text) l.copy(translation = tr.text) else l
         }
     }
@@ -152,10 +164,12 @@ object Karaoke {
     private val CREDIT = Regex("""^\s*(作词|作曲|编曲|制作人|和声|混音|母带|录音|监制|出品|词|曲|lyrics?|composer|arranger|producer)\s*[:：]""", RegexOption.IGNORE_CASE)
     fun isCredit(text: String) = CREDIT.containsMatchIn(text)
 
+    private val WHITESPACE = Regex("\\s+")
+
     /** A line-timed line is sung over most of the gap to the next one, but not across a long instrumental break. */
     private fun estimateEnd(l: LyricLine, next: Long?): Long {
         val cjk = l.text.count { Character.UnicodeScript.of(it.code) in CJK_SCRIPTS }
-        val latinWords = l.text.split(Regex("\\s+")).count { w -> w.any { it.isLetterOrDigit() && Character.UnicodeScript.of(it.code) !in CJK_SCRIPTS } }
+        val latinWords = l.text.split(WHITESPACE).count { w -> w.any { it.isLetterOrDigit() && Character.UnicodeScript.of(it.code) !in CJK_SCRIPTS } }
         val guess = (cjk * 420L + latinWords * 520L).coerceIn(1_200, 12_000)
         val gap = next?.let { it - l.startMs } ?: guess
         return l.startMs + minOf(guess, (gap * 0.92).toLong()).coerceAtLeast(300)
@@ -168,7 +182,18 @@ object Karaoke {
     /** Where [positionMs] is in [lines] (from [singable]). */
     fun frame(lines: List<LyricLine>, positionMs: Long): Frame {
         if (lines.isEmpty()) return Frame(-1, 0f)
-        val i = lines.indexOfLast { it.startMs <= positionMs }
+        var lo = 0
+        var hi = lines.lastIndex
+        var i = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (lines[mid].startMs <= positionMs) {
+                i = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
         if (i < 0) return Frame(0, 0f)
         return Frame(i, fraction(lines[i], positionMs))
     }

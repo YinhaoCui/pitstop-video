@@ -19,6 +19,11 @@ import app.pitstop.video.core.UserFacingException
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoQuality
 import app.pitstop.video.core.VideoSource
+import app.pitstop.video.core.await
+import app.pitstop.video.core.runCatchingCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +83,7 @@ class Downloads(
     val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
     private val queue = Channel<Long>(Channel.UNLIMITED)
     @Volatile private var running: Pair<Long, Job>? = null
-    private var nextId = System.currentTimeMillis()
+    private val nextId = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
     private val prefs = context.getSharedPreferences("downloads", Context.MODE_PRIVATE)
 
     /** The phone folder the user picked (system folder picker); null = Download/Pitstop. */
@@ -114,6 +119,7 @@ class Downloads(
 
     init {
         scope.launch {
+            runCatching { File(context.cacheDir, "downloads").deleteRecursively() }
             for (id in queue) {
                 val task = _tasks.value.firstOrNull { it.id == id } ?: continue
                 if (task.stage != DownloadTask.Stage.QUEUED) continue
@@ -136,7 +142,7 @@ class Downloads(
 
     fun enqueue(item: VideoItem, quality: VideoQuality, toPhone: Boolean, toDrive: Boolean) {
         if (!canDownload(item)) return
-        val task = DownloadTask(nextId++, item, quality, toPhone, toDrive)
+        val task = DownloadTask(nextId.getAndIncrement(), item, quality, toPhone, toDrive)
         _tasks.update { it + task }
         queue.trySend(task.id)
         DownloadService.start(context)
@@ -177,16 +183,17 @@ class Downloads(
             if (stream.live || stream.kind != PlayableStream.Kind.PROGRESSIVE) throw UserFacingException(I18n.s.cantDownloadStream)
             val urls = listOfNotNull(stream.videoUri, stream.audioUri)
 
-            // Sizes first, so one progress bar covers both parts of a split video.
-            val sizes = urls.map { size(it, stream.headers) }
+            // Sizes first (in parallel), so one progress bar covers both parts of a split video.
+            val sizes = coroutineScope { urls.map { async { size(it, stream.headers) } }.awaitAll() }
             val total = sizes.takeIf { s -> s.all { it != null } }?.sumOf { it!! }
-            var done = 0L
+            var completedParts = 0L
             stage(id, DownloadTask.Stage.DOWNLOADING, if (total != null) 0f else -1f)
             val parts = urls.mapIndexed { i, url ->
-                fetch(url, stream.headers, File(dir, "part$i")) { n ->
-                    done += n
-                    if (total != null) set(id) { it.copy(progress = (done.toFloat() / total).coerceIn(0f, 1f)) }
+                val part = fetch(url, stream.headers, File(dir, "part$i")) { partDone ->
+                    if (total != null) set(id) { it.copy(progress = ((completedParts + partDone).toFloat() / total).coerceIn(0f, 1f)) }
                 }
+                completedParts += part.first.length()
+                part
             }
 
             stage(id, DownloadTask.Stage.MERGING)
@@ -251,8 +258,8 @@ class Downloads(
     /** Total size from a 1-byte range request; null when the server doesn't say. */
     private suspend fun size(url: String, headers: Map<String, String>): Long? = withContext(Dispatchers.IO) {
         if (!url.startsWith("http")) return@withContext null
-        runCatching {
-            http.newCall(request(url, headers, "bytes=0-0")).execute().use { r ->
+        runCatchingCancellable {
+            http.newCall(request(url, headers, "bytes=0-0")).await().use { r ->
                 when {
                     r.code == 206 -> DownloadNames.totalFromContentRange(r.header("Content-Range"))
                     r.isSuccessful -> r.body?.contentLength()?.takeIf { it > 0 }
@@ -271,12 +278,13 @@ class Downloads(
      * Downloads [url] into [dest] in ranged chunks (YouTube slows down one long request), retrying a
      * failed chunk a few times. Returns the file and its Content-Type.
      */
-    private suspend fun fetch(url: String, headers: Map<String, String>, dest: File, onBytes: (Long) -> Unit): Pair<File, String?> =
+    private suspend fun fetch(url: String, headers: Map<String, String>, dest: File, onTotalBytes: (Long) -> Unit): Pair<File, String?> =
         withContext(Dispatchers.IO) {
             if (!url.startsWith("http")) {
                 val uri = Uri.parse(url)
                 val input = if (uri.scheme == "file") File(uri.path!!).inputStream() else context.contentResolver.openInputStream(uri)
-                input?.use { copy(it, dest, append = false, onBytes) } ?: throw IOException("Can't open $url")
+                var copied = 0L
+                input?.use { copy(it, dest, append = false) { n -> copied += n; onTotalBytes(copied) } } ?: throw IOException("Can't open $url")
                 return@withContext dest to context.contentResolver.getType(uri)
             }
             var pos = 0L
@@ -290,20 +298,25 @@ class Downloads(
                 while (true) {
                     coroutineContext.ensureActive()
                     try {
-                        http.newCall(request(url, headers, "bytes=$pos-${pos + CHUNK - 1}")).execute().use { r ->
+                        http.newCall(request(url, headers, "bytes=$pos-${pos + CHUNK - 1}")).await().use { r ->
                             if (r.code == 416 && pos > 0) { got = 0; ranged = true; return@use }
                             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                             type = type ?: r.header("Content-Type")
                             ranged = r.code == 206
                             if (ranged) total = DownloadNames.totalFromContentRange(r.header("Content-Range")) ?: total
                             else if (pos > 0) throw IOException("Server stopped answering ranges")
-                            got = copy(r.body!!.byteStream(), dest, append = true, onBytes)
+                            var chunkDone = 0L
+                            got = copy(r.body!!.byteStream(), dest, append = true) { n ->
+                                chunkDone += n
+                                onTotalBytes(pos + chunkDone)
+                            }
                         }
                         break
                     } catch (e: IOException) {
                         if (++attempt >= 4) throw e
                         // Drop the partial chunk and try it again.
                         if (dest.length() > pos) java.io.RandomAccessFile(dest, "rw").use { it.setLength(pos) }
+                        onTotalBytes(pos)
                         kotlinx.coroutines.delay(1500L * attempt)
                     }
                 }

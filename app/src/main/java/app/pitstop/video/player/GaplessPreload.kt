@@ -12,6 +12,7 @@ import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.StreamPolicy
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,6 +61,8 @@ internal class GaplessPreload(
     /** The prefetched stream is not used (the next item changed, or its link must be fetched again). */
     fun forget() {
         prefetched = null
+        cancelPrefetch()
+        cancelPrecache()
     }
 
     fun cancelPrefetch() {
@@ -108,7 +111,10 @@ internal class GaplessPreload(
             if (next.source == SourceId.BILIBILI || next.source == SourceId.BILI_MUSIC) {
                 if (next.part == null) return@launch
             }
-            val stream = runCatching { withContext(Dispatchers.IO) { source.resolve(next) } }.getOrNull() ?: return@launch
+            val stream = runCatching { withContext(Dispatchers.IO) { source.resolve(next) } }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: return@launch
+            if (state().queue.getOrNull(state().index + 1)?.let(::keyOf) != keyOf(next)) return@launch
             prefetched = Prefetched(key, android.os.SystemClock.elapsedRealtime(), stream)
             precache(next, stream)
             queueGapless(next, stream)
@@ -135,7 +141,7 @@ internal class GaplessPreload(
                 stream.audioUri?.let {
                     mediaCache.precache(factory, it, if (song) MediaCache.SONG_HEAD_BYTES else MediaCache.VIDEO_AUDIO_HEAD_BYTES)
                 }
-            }
+            }.onFailure { if (it is CancellationException) throw it }
         }
     }
 

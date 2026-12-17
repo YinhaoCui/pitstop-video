@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -194,9 +195,17 @@ class AppUpdater(private val context: Context, private val http: OkHttpClient) {
             // Shizuku's shell can't read the app's private cache: the external files folder instead.
             val dir = if (nav) context.getExternalFilesDir(null) ?: throw IOException("No external storage") else context.cacheDir
             val apk = download(release, File(dir, "updates"))
-            verify(apk, allowSameVersion)
+            try {
+                withContext(Dispatchers.IO) { verify(apk, allowSameVersion) }
+            } catch (e: Exception) {
+                apk.delete()
+                throw e
+            }
             _state.value = State.Installing(release)
-            if (nav) withContext(Dispatchers.IO) { ShizukuInstall.install(apk) } else install(apk)
+            if (nav) withContext(Dispatchers.IO) { ShizukuInstall.install(apk) }
+            else withContext(Dispatchers.IO) {
+                try { install(apk) } finally { apk.delete() }
+            }
         } catch (e: CancellationException) {
             _state.value = State.Available(release)
             throw e
@@ -250,6 +259,7 @@ class AppUpdater(private val context: Context, private val http: OkHttpClient) {
                 file.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        ensureActive()
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
@@ -283,17 +293,22 @@ class AppUpdater(private val context: Context, private val http: OkHttpClient) {
             setSize(apk.length())
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            apk.inputStream().use { input ->
-                session.openWrite("base.apk", 0, apk.length()).use { out ->
-                    input.copyTo(out)
-                    session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("base.apk", 0, apk.length()).use { out ->
+                        input.copyTo(out)
+                        session.fsync(out)
+                    }
                 }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                val intent = Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName)
+                session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-            val intent = Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName)
-            session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
     }
 

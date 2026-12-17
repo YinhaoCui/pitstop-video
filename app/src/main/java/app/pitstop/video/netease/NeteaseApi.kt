@@ -9,6 +9,9 @@ import app.pitstop.video.core.SiteCookieJar
 import app.pitstop.video.core.UserFacingException
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.getString
+import app.pitstop.video.core.runCatchingCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -112,11 +115,12 @@ class NeteaseApi(private val http: OkHttpClient, private val cookies: NeteaseCoo
         NeteaseParse.suggestions(weapi("search/suggest/keyword", JSONObject().put("s", query)))
 
     /** The official charts and the playlist tags (by group). */
-    suspend fun categories(): List<Category> {
-        val charts = runCatching { weapi("toplist", JSONObject()) }.getOrNull()
-        val catalogue = if (charts == null) weapi("playlist/catalogue", JSONObject()) // let this one's error through
-        else runCatching { weapi("playlist/catalogue", JSONObject()) }.getOrNull()
-        return NeteaseParse.categories(catalogue, charts, I18n.s.neteaseCharts)
+    suspend fun categories(): List<Category> = coroutineScope {
+        val chartsJob = async { runCatchingCancellable { weapi("toplist", JSONObject()) }.getOrNull() }
+        val catalogueJob = async { runCatchingCancellable { weapi("playlist/catalogue", JSONObject()) } }
+        val charts = chartsJob.await()
+        val catalogue = catalogueJob.await().let { res -> if (charts == null) res.getOrThrow() else res.getOrNull() }
+        NeteaseParse.categories(catalogue, charts, I18n.s.neteaseCharts)
     }
 
     /** Hot playlists with one tag ("全部" = all), endless; cursor = offset. */
@@ -167,10 +171,12 @@ class NeteaseApi(private val http: OkHttpClient, private val cookies: NeteaseCoo
 
     suspend fun myPlaylists(): List<VideoItem> = myPlaylistsPage(null).items
 
+    @Volatile private var cachedUid: Long? = null
+
     /** The signed-in user's own and saved playlists, endless; cursor = offset. */
     suspend fun myPlaylistsPage(cursor: String?): FeedPage {
         requireLogin()
-        val uid = account()?.first ?: throw UserFacingException(I18n.s.needNeteaseLogin)
+        val uid = cachedUid ?: account()?.first?.also { cachedUid = it } ?: throw UserFacingException(I18n.s.needNeteaseLogin)
         val offset = NeteaseParse.offset(cursor)
         val j = weapi("user/playlist", JSONObject().put("uid", uid).put("limit", PAGE).put("offset", offset).put("includeVideo", true))
         val items = NeteaseParse.playlists(j.optJSONArray("playlist"), I18n.s::tracks)
@@ -179,9 +185,10 @@ class NeteaseApi(private val http: OkHttpClient, private val cookies: NeteaseCoo
 
     /** (user id, nickname) of the signed-in account, or null. */
     suspend fun account(): Pair<Long, String?>? {
-        if (!cookies.signedIn.value) return null
+        if (!cookies.signedIn.value) { cachedUid = null; return null }
         val j = weapi(ACCOUNT, JSONObject())
         val id = j.optJSONObject("account")?.optLong("id")?.takeIf { it > 0 } ?: return null
+        cachedUid = id
         return id to j.optJSONObject("profile")?.optString("nickname")
     }
 
@@ -210,7 +217,10 @@ class NeteaseApi(private val http: OkHttpClient, private val cookies: NeteaseCoo
         else -> QrState.WAITING
     }
 
-    fun logout() = cookies.clear()
+    fun logout() {
+        cachedUid = null
+        cookies.clear()
+    }
 
     private fun requireLogin() {
         if (!cookies.signedIn.value) throw UserFacingException(I18n.s.needNeteaseLogin)

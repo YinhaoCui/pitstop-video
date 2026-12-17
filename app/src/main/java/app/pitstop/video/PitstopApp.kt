@@ -89,12 +89,20 @@ class PitstopApp : Application() {
         graph = AppGraph(this)
         // Android Automotive OS runs the app's own screens; the Android Auto (projection) service is unused there.
         if (graph.isAutomotiveOs) {
-            packageManager.setComponentEnabledSetting(
-                ComponentName(this, VideoCarAppService::class.java),
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP,
-            )
+            val carService = ComponentName(this, VideoCarAppService::class.java)
+            if (packageManager.getComponentEnabledSetting(carService) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                packageManager.setComponentEnabledSetting(
+                    carService,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::graph.isInitialized) graph.thumbnails.trimMemory(level)
     }
 }
 
@@ -102,7 +110,7 @@ class PitstopApp : Application() {
 class AppGraph(app: Application) {
     val biliCookies = BiliCookieJar(app.getSharedPreferences("bilibili", Context.MODE_PRIVATE))
     val neteaseCookies = NeteaseCookieJar(app.getSharedPreferences("netease", Context.MODE_PRIVATE))
-    val http = buildHttpClient(CompositeCookieJar(listOf(biliCookies, neteaseCookies)))
+    val http = buildHttpClient(CompositeCookieJar(listOf(biliCookies, neteaseCookies)), app.cacheDir)
     val neteaseApi = NeteaseApi(http, neteaseCookies)
     val driveAccount = DriveAccount(app)
     val drivePicker = DrivePicker(app, http)
@@ -144,8 +152,19 @@ class AppGraph(app: Application) {
         // Each platform's failures go to the error log; the on-device ones only read the phone's own files.
     ).map { if (it is PermissionSource) it else LoggedSource(it) }
 
+    @Volatile private var cachedOrderKey: List<SourceId>? = null
+    @Volatile private var cachedOrdered: List<VideoSource> = sources
+
     /** [sources] in the user's platform order (Settings → Platforms). */
-    private val orderedSources: List<VideoSource> get() = orderedSources(sources, Settings.sourceOrder.value) { it.id }
+    private val orderedSources: List<VideoSource>
+        get() {
+            val order = Settings.sourceOrder.value
+            if (order === cachedOrderKey) return cachedOrdered
+            return orderedSources(sources, order) { it.id }.also {
+                cachedOrdered = it
+                cachedOrderKey = order
+            }
+        }
     val videoSources: List<VideoSource> get() = orderedSources.filter { !it.id.music && !it.id.live }
     val liveSources: List<VideoSource> get() = orderedSources.filter { it.id.live }
     val shownLiveSources: List<VideoSource> get() = shownSources(liveSources, Settings.hiddenSources.value) { it.id }
@@ -198,6 +217,13 @@ class AppGraph(app: Application) {
             it.history = HistoryTracker(it, history).also(HistoryTracker::start)
             QueueMemory(it, QueueStore(File(app.filesDir, "queue.json"), File(app.filesDir, "queue_place.json"))).start()
         }
+    }
+
+    fun flushStores() {
+        history.flush()
+        playlists.flush()
+        later.flush()
+        creators.flush()
     }
 
     init {

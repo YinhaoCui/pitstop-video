@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +93,7 @@ fun LiveChatPanel(graph: AppGraph, item: VideoItem, modifier: Modifier = Modifie
     var unseen by remember(item.source, item.id) { mutableStateOf(false) }
     val blockedWords by Settings.chatBlockedWords.collectAsStateWithLifecycle()
     val blocked = remember(blockedWords) { ChatFilter.prepare(blockedWords) }
+    val currentBlocked by rememberUpdatedState(blocked)
     var hidden by remember(item.source, item.id) { mutableStateOf(0) }
     var editing by remember { mutableStateOf(false) }
     var blockFrom by remember { mutableStateOf<String?>(null) }
@@ -104,7 +106,7 @@ fun LiveChatPanel(graph: AppGraph, item: VideoItem, modifier: Modifier = Modifie
     LaunchedEffect(item.source, item.id) {
         graph.liveChat.events(item).collect { e ->
             if (e is ChatEvent.Message) {
-                if (ChatFilter.blocked(e.message, blocked)) { hidden++; return@collect }
+                if (ChatFilter.blocked(e.message, currentBlocked)) { hidden++; return@collect }
                 val follow = atBottom
                 messages += e.message
                 // Busy rooms send hundreds a minute: keep the latest ones.
