@@ -158,25 +158,30 @@ fun SubtitleSettingsSection() {
 
 /** Audio-only mode while driving (default on) vs. pausing completely. */
 @Composable
+internal fun SwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
 fun PhonePlaybackSection() {
     val on by Settings.backgroundPlay.collectAsStateWithLifecycle()
+    val removeLater by Settings.removeLaterWhenDone.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(S.phonePlayback, style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.backgroundPlay, style = MaterialTheme.typography.bodyLarge)
-                Text(S.backgroundPlayText, style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = on, onCheckedChange = Settings::setBackgroundPlay)
-        }
-        val removeLater by Settings.removeLaterWhenDone.collectAsStateWithLifecycle()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.laterAutoRemove, style = MaterialTheme.typography.bodyLarge)
-                Text(S.laterAutoRemoveText, style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = removeLater, onCheckedChange = Settings::setRemoveLaterWhenDone)
-        }
+        SwitchRow(S.backgroundPlay, S.backgroundPlayText, on, Settings::setBackgroundPlay)
+        SwitchRow(S.laterAutoRemove, S.laterAutoRemoveText, removeLater, Settings::setRemoveLaterWhenDone)
     }
 }
 
@@ -277,23 +282,11 @@ fun DataSaverSection() {
 @Composable
 fun DrivingAudioSection() {
     val on by Settings.audioOnlyWhileDriving.collectAsStateWithLifecycle()
+    val videoOnly by Settings.carVideoOnly.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(S.drivingTitle, style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.audioOnly, style = MaterialTheme.typography.bodyLarge)
-                Text(S.audioOnlyText, style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = on, onCheckedChange = Settings::setAudioOnlyWhileDriving)
-        }
-        val videoOnly by Settings.carVideoOnly.collectAsStateWithLifecycle()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.carVideoOnly, style = MaterialTheme.typography.bodyLarge)
-                Text(S.carVideoOnlyText, style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = videoOnly, onCheckedChange = Settings::setCarVideoOnly)
-        }
+        SwitchRow(S.audioOnly, S.audioOnlyText, on, Settings::setAudioOnlyWhileDriving)
+        SwitchRow(S.carVideoOnly, S.carVideoOnlyText, videoOnly, Settings::setCarVideoOnly)
     }
 }
 

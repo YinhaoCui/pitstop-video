@@ -32,6 +32,7 @@ import app.pitstop.video.player.ChapterMarks
 import app.pitstop.video.player.DisplayMode
 import app.pitstop.video.player.HubState
 import app.pitstop.video.player.PlaybackHub
+import app.pitstop.video.player.keyOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -122,10 +123,6 @@ class CarPresentation(
         overlayInfo = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(20))
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xCC000000.toInt(), 0x00000000),
-            )
             addView(overlayTitle)
             addView(overlayAuthor)
             visibility = View.GONE
@@ -372,7 +369,8 @@ class CarPresentation(
         loadLyrics(s)
         // Lyrics: songs, parked only (like the picture, moving text stays off the screen while driving).
         val style = Settings.carLyrics.value
-        val showLyrics = s.isMusic && !s.drivingLocked && style != LyricsStyle.OFF && lyricsReady && ktv.hasLines
+        val activePane = if (style == LyricsStyle.SCROLLING) scrolling else ktv
+        val showLyrics = s.isMusic && !s.drivingLocked && style != LyricsStyle.OFF && lyricsReady && activePane.hasLines
         // GONE detaches the SurfaceView so VideoFanout stops copying frames to the hidden car surface while moving.
         playerView.visibility = if (locked) View.GONE else View.VISIBLE
         musicView.visibility = if (cover && !showLyrics) View.VISIBLE else View.GONE
@@ -389,20 +387,22 @@ class CarPresentation(
                 else -> I18n.s.pausedMoving
             }
         }
+        val panes = listOf<LyricsPane>(ktv, scrolling)
         if (cover && item != null) {
             musicTitle.text = item.title
             musicAuthor.text = item.author.orEmpty()
-            ktv.setSong(item.title, item.author)
-            scrolling.setSong(item.title, item.author)
+            panes.forEach { it.setSong(item.title, item.author) }
             val key = item.thumbnailUrl ?: item.id
             if (musicArtFor != key) {
                 musicArtFor = key
                 musicArt.setImageDrawable(null)
-                ktv.setCover(null)
-                scrolling.setCover(null)
+                panes.forEach { it.setCover(null) }
                 scope.launch {
                     val bmp = context.graph.thumbnails.load(item, 480)
-                    if (musicArtFor == key && bmp != null) { musicArt.setImageBitmap(bmp); ktv.setCover(bmp); scrolling.setCover(bmp) }
+                    if (musicArtFor == key && bmp != null) {
+                        musicArt.setImageBitmap(bmp)
+                        panes.forEach { it.setCover(bmp) }
+                    }
                 }
             }
         }
@@ -414,18 +414,17 @@ class CarPresentation(
     private fun loadLyrics(s: HubState) {
         val item = s.current
         val finder = context.graph.lyrics
-        val key = item?.takeIf { s.isMusic && Settings.carLyrics.value != LyricsStyle.OFF && finder.hasLyrics(it) }?.let { "${it.source}:${it.id}:${it.part}" }
+        val key = item?.takeIf { s.isMusic && Settings.carLyrics.value != LyricsStyle.OFF && finder.hasLyrics(it) }?.let(::keyOf)
         if (key == lyricsFor) return
         lyricsFor = key
         lyricsReady = false
-        ktv.setLyrics(null)
-        scrolling.setLyrics(null)
+        val panes = listOf<LyricsPane>(ktv, scrolling)
+        panes.forEach { it.setLyrics(null) }
         if (key == null || item == null) return
         scope.launch {
             val found = finder.find(item)
             if (lyricsFor != key) return@launch
-            ktv.setLyrics(found)
-            scrolling.setLyrics(found)
+            panes.forEach { it.setLyrics(found) }
             lyricsReady = true
             render(hub.state.value)
         }
@@ -504,7 +503,7 @@ class CarPresentation(
         val f = ChapterMarks.fractions(s.chapters, if (dur == C.TIME_UNSET) 0 else dur)
         marks.fractions = f
         fullMarks.fractions = f
-        val clockText = if (dur != C.TIME_UNSET && dur > 0) "${formatDuration(pos / 1000)} / ${formatDuration(dur / 1000)}" else ""
+        val clockText = if (dur != C.TIME_UNSET && dur > 0) clock(pos) else ""
         // The sleep timer's time left, beside the position.
         val sleepText = when {
             s.sleep.atEnd -> I18n.s.sleepAtEnd

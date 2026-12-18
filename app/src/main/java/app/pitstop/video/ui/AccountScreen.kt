@@ -186,7 +186,6 @@ internal fun YouTubeSection(graph: AppGraph) {
     val account = graph.youTubeAccount
     val signedIn by account.signedIn.collectAsStateWithLifecycle()
     var remembered by remember(signedIn) { mutableStateOf(account.rememberedChannels) }
-    val webLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
 
     Text(S.youtube, style = MaterialTheme.typography.titleMedium)
     Text(
@@ -197,7 +196,7 @@ internal fun YouTubeSection(graph: AppGraph) {
         OutlinedButton(onClick = account::signOut) { Text(S.signOutYoutube) }
     } else {
         Text(S.youtubeLoginNote, style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { webLogin.launch(Intent(context, YouTubeLoginActivity::class.java)) }) { Text(S.signInGoogle) }
+        Button(onClick = { context.startActivity(Intent(context, YouTubeLoginActivity::class.java)) }) { Text(S.signInGoogle) }
         if (remembered > 0) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(S.youtubeRemembered(remembered), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
@@ -213,7 +212,6 @@ internal fun BilibiliSection(graph: AppGraph) {
     val loggedIn by graph.biliCookies.loggedIn.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf<String?>(null) }
     var showQr by remember { mutableStateOf(false) }
-    val webLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
 
     LaunchedEffect(loggedIn) {
         name = if (loggedIn) runCatching { graph.biliApi.profile().name }.getOrNull() else null
@@ -228,59 +226,32 @@ internal fun BilibiliSection(graph: AppGraph) {
         OutlinedButton(onClick = { graph.biliCookies.logout() }) { Text(S.signOutBili) }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { webLogin.launch(Intent(context, BiliLoginActivity::class.java)) }) { Text(S.signInWeb) }
+            Button(onClick = { context.startActivity(Intent(context, BiliLoginActivity::class.java)) }) { Text(S.signInWeb) }
             OutlinedButton(onClick = { showQr = true }) { Text(S.signInQr) }
         }
     }
-    if (showQr) BiliQrDialog(graph.biliApi) { showQr = false }
-}
-
-@Composable
-private fun BiliQrDialog(api: BiliApi, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    var qr by remember { mutableStateOf<BiliApi.QrCode?>(null) }
-    var status by remember { mutableStateOf(I18n.s.qrGenerating) }
-
-    LaunchedEffect(Unit) {
-        val code = runCatching { api.qrGenerate() }.getOrElse { status = I18n.s.failed(it.message); return@LaunchedEffect }
-        qr = code
-        status = I18n.s.qrScanHint
-        repeat(90) {
-            delay(2_000)
-            when (runCatching { api.qrPoll(code.key) }.getOrNull()) {
-                BiliApi.QrState.DONE -> { onDismiss(); return@LaunchedEffect }
-                BiliApi.QrState.SCANNED -> status = I18n.s.qrScanned
-                BiliApi.QrState.EXPIRED -> { status = I18n.s.qrExpired; return@LaunchedEffect }
-                else -> Unit
-            }
-        }
-        status = I18n.s.qrExpired
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.qrTitle) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                qr?.let { code ->
-                    val bmp by androidx.compose.runtime.produceState<Bitmap?>(null, code.url) {
-                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { qrBitmap(code.url) }
-                    }
-                    bmp?.let { Image(it.asImageBitmap(), S.qrCode, Modifier.size(220.dp)) }
+    if (showQr) {
+        QrLoginDialog(
+            title = S.qrTitle,
+            scanHint = I18n.s.qrScanHint,
+            generate = { graph.biliApi.qrGenerate().let { it.key to it.url } },
+            poll = { key ->
+                when (graph.biliApi.qrPoll(key)) {
+                    BiliApi.QrState.DONE -> QrPollResult.DONE
+                    BiliApi.QrState.SCANNED -> QrPollResult.SCANNED
+                    BiliApi.QrState.EXPIRED -> QrPollResult.EXPIRED
+                    else -> QrPollResult.WAITING
                 }
-                Text(status)
-            }
-        },
-        confirmButton = {
-            qr?.let { code ->
+            },
+            confirmAction = { url ->
                 TextButton(onClick = {
-                    val deepLink = Uri.parse("bilibili://browser?url=" + Uri.encode(code.url))
+                    val deepLink = Uri.parse("bilibili://browser?url=" + Uri.encode(url))
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, deepLink)) }
                 }) { Text(S.openInBili) }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.close) } },
-    )
+            },
+            onDismiss = { showQr = false },
+        )
+    }
 }
 
 /** NetEase Cloud Music: web page login (phone + SMS / password) or QR code from another phone. */
@@ -290,7 +261,6 @@ internal fun NeteaseSection(graph: AppGraph) {
     val signedIn by graph.neteaseCookies.signedIn.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf<String?>(null) }
     var showQr by remember { mutableStateOf(false) }
-    val webLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     LaunchedEffect(signedIn) {
         name = if (signedIn) runCatching { graph.neteaseApi.account()?.second }.getOrNull() else null
     }
@@ -300,36 +270,62 @@ internal fun NeteaseSection(graph: AppGraph) {
         OutlinedButton(onClick = { graph.neteaseApi.logout() }) { Text(S.signOutNetease) }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { webLogin.launch(Intent(context, NeteaseLoginActivity::class.java)) }) { Text(S.signInPhoneWeb) }
+            Button(onClick = { context.startActivity(Intent(context, NeteaseLoginActivity::class.java)) }) { Text(S.signInPhoneWeb) }
             OutlinedButton(onClick = { showQr = true }) { Text(S.signInQr) }
         }
     }
-    if (showQr) NeteaseQrDialog(graph) { showQr = false }
+    if (showQr) {
+        val api = graph.neteaseApi
+        QrLoginDialog(
+            title = S.netease,
+            scanHint = I18n.s.neteaseQrHint,
+            generate = { api.qrKey().let { it to api.qrContent(it) } },
+            poll = { key ->
+                when (api.qrPoll(key)) {
+                    NeteaseApi.QrState.DONE -> QrPollResult.DONE
+                    NeteaseApi.QrState.SCANNED -> QrPollResult.SCANNED
+                    NeteaseApi.QrState.EXPIRED -> QrPollResult.EXPIRED
+                    else -> QrPollResult.WAITING
+                }
+            },
+            onDismiss = { showQr = false },
+        )
+    }
 }
 
+private enum class QrPollResult { WAITING, SCANNED, DONE, EXPIRED }
+
 @Composable
-private fun NeteaseQrDialog(graph: AppGraph, onDismiss: () -> Unit) {
-    val api = graph.neteaseApi
+private fun QrLoginDialog(
+    title: String,
+    scanHint: String,
+    generate: suspend () -> Pair<String, String>,
+    poll: suspend (String) -> QrPollResult,
+    onDismiss: () -> Unit,
+    confirmAction: (@Composable (String) -> Unit)? = null,
+) {
     var content by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf(I18n.s.qrGenerating) }
+
     LaunchedEffect(Unit) {
-        val key = runCatching { api.qrKey() }.getOrElse { status = I18n.s.failed(it.message); return@LaunchedEffect }
-        content = api.qrContent(key)
-        status = I18n.s.neteaseQrHint
+        val (key, url) = runCatching { generate() }.getOrElse { status = I18n.s.failed(it.message); return@LaunchedEffect }
+        content = url
+        status = scanHint
         repeat(90) {
             delay(2_000)
-            when (runCatching { api.qrPoll(key) }.getOrNull()) {
-                NeteaseApi.QrState.DONE -> { onDismiss(); return@LaunchedEffect }
-                NeteaseApi.QrState.SCANNED -> status = I18n.s.qrScanned
-                NeteaseApi.QrState.EXPIRED -> { status = I18n.s.qrExpired; return@LaunchedEffect }
+            when (runCatching { poll(key) }.getOrNull()) {
+                QrPollResult.DONE -> { onDismiss(); return@LaunchedEffect }
+                QrPollResult.SCANNED -> status = I18n.s.qrScanned
+                QrPollResult.EXPIRED -> { status = I18n.s.qrExpired; return@LaunchedEffect }
                 else -> Unit
             }
         }
         status = I18n.s.qrExpired
     }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(S.netease) },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 content?.let { c ->
@@ -341,7 +337,7 @@ private fun NeteaseQrDialog(graph: AppGraph, onDismiss: () -> Unit) {
                 Text(status)
             }
         },
-        confirmButton = {},
+        confirmButton = { content?.let { confirmAction?.invoke(it) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(S.close) } },
     )
 }
@@ -411,22 +407,15 @@ private fun SafetySection(graph: AppGraph) {
 
     // Head units / car tablets: this screen itself is in the car, so the lock applies here too.
     var inCar by remember { mutableStateOf(graph.inCarDevice) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(S.inCarTitle, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                if (graph.isAutomotiveOs) S.inCarAaos else S.inCarText,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Switch(
-            checked = inCar,
-            enabled = !graph.isAutomotiveOs,
-            onCheckedChange = { on ->
-                graph.inCarDevice = on
-                inCar = graph.inCarDevice
-                if (on) graph.driving.startPhoneGps("device") else graph.driving.stopPhoneGps("device")
-            },
-        )
-    }
+    SwitchRow(
+        title = S.inCarTitle,
+        subtitle = if (graph.isAutomotiveOs) S.inCarAaos else S.inCarText,
+        checked = inCar,
+        enabled = !graph.isAutomotiveOs,
+        onCheckedChange = { on ->
+            graph.inCarDevice = on
+            inCar = graph.inCarDevice
+            if (on) graph.driving.startPhoneGps("device") else graph.driving.stopPhoneGps("device")
+        },
+    )
 }

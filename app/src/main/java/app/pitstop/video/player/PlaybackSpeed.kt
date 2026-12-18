@@ -15,9 +15,6 @@ object PlaybackSpeed {
     /** The offered speed nearest to [speed]. */
     fun snap(speed: Float): Float = steps.minBy { abs(it - speed) }
 
-    /** One step faster ([by] = 1) or slower (-1), stopping at 0.5× and 2×. */
-    fun step(speed: Float, by: Int): Float = steps[(steps.indexOf(snap(speed)) + by).coerceIn(steps.indices)]
-
     /** The car's one-tap button: the next faster speed, and after 2× back to 0.5×. */
     fun cycle(speed: Float): Float = steps[(steps.indexOf(snap(speed)) + 1) % steps.size]
 

@@ -241,7 +241,7 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
     override fun seekToPreviousMediaItem() = hub.previous()
 
     override fun play() {
-        if (hub.playAllowed() && !hub.startRestored() && !hub.playAfterSleep() && !hub.retryFailed()) super.play()
+        if (hub.canResumePlayer()) super.play()
     }
 
     /**
@@ -256,8 +256,7 @@ internal class HubPlayer(private val hub: PlaybackHub, private val forSession: B
     }
 
     override fun setPlayWhenReady(playWhenReady: Boolean) {
-        if (playWhenReady && hub.playAllowed() && (hub.startRestored() || hub.retryFailed())) return
-        if (!playWhenReady || hub.playAllowed()) super.setPlayWhenReady(playWhenReady)
+        if (!playWhenReady || hub.canResumePlayer()) super.setPlayWhenReady(playWhenReady)
     }
 }
 

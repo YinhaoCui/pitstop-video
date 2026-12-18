@@ -22,14 +22,23 @@ object StreamSelector {
         val original: Boolean? = null,
     )
 
-    /** Codec preference: AVC plays everywhere, HEVC/AV1 are hardware-decoded on recent phones. */
-    private fun codecRank(codec: String): Int = when {
-        codec.startsWith("avc") -> 0
-        codec.startsWith("hev") || codec.startsWith("hvc") -> 1
-        codec.startsWith("av01") || codec == "av1" -> 2
-        codec.startsWith("vp9") || codec.startsWith("vp09") -> 3
-        else -> 4
+    /** Known video codecs in preference order: AVC plays everywhere, HEVC/AV1 are hardware-decoded on recent phones. */
+    enum class VideoCodec(val rank: Int, val mime: String) {
+        AVC(0, "video/avc"),
+        HEVC(1, "video/hevc"),
+        AV1(2, "video/av01"),
+        VP9(3, "video/x-vnd.on2.vp9"),
     }
+
+    fun classifyCodec(codec: String): VideoCodec? = when {
+        codec.startsWith("avc") -> VideoCodec.AVC
+        codec.startsWith("hev") || codec.startsWith("hvc") -> VideoCodec.HEVC
+        codec.startsWith("av01") || codec == "av1" -> VideoCodec.AV1
+        codec.startsWith("vp9") || codec.startsWith("vp09") -> VideoCodec.VP9
+        else -> null
+    }
+
+    private fun codecRank(codec: String): Int = classifyCodec(codec)?.rank ?: 4
 
     /**
      * Highest resolution not above [maxHeight] (falls back to the smallest one), best codec within it.

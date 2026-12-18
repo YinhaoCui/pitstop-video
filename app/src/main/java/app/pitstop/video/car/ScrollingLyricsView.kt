@@ -35,6 +35,21 @@ interface LyricsPane {
     fun setLyrics(lyrics: Lyrics?)
 }
 
+internal fun drawDimmedCover(canvas: Canvas, bmp: Bitmap, w: Float, h: Float, src: Rect, dst: RectF, paint: Paint) {
+    val scale = maxOf(w / bmp.width, h / bmp.height)
+    val sw = w / scale
+    val sh = h / scale
+    src.set(((bmp.width - sw) / 2).toInt(), ((bmp.height - sh) / 2).toInt(), ((bmp.width + sw) / 2).toInt(), ((bmp.height + sh) / 2).toInt())
+    dst.set(0f, 0f, w, h)
+    canvas.drawBitmap(bmp, src, dst, paint)
+}
+
+internal fun ellipsizeText(text: String, paint: Paint, maxW: Float): String {
+    if (paint.measureText(text) <= maxW) return text
+    val n = paint.breakText(text, true, maxW - paint.measureText("…"), null)
+    return text.take(n.coerceAtLeast(0)) + "…"
+}
+
 /**
  * Scrolling lyrics: the whole song as a centred list, the sung line lit and kept in the middle with a
  * smooth scroll; a translation sits smaller under its line, long lines wrap. Word-timed lines colour
@@ -86,6 +101,8 @@ class ScrollingLyricsView(
     private val transPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val small = Paint(Paint.ANTI_ALIAS_FLAG)
     private val coverPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 70 }
+    private val coverSrc = Rect()
+    private val coverDst = RectF()
 
     // Laid out for one width and height; rebuilt when either or the lines change.
     private var layouts: List<StaticLayout> = emptyList()
@@ -221,14 +238,14 @@ class ScrollingLyricsView(
         val h = height
         if (car) {
             canvas.drawColor(0xFF141217.toInt())
-            cover?.let { drawCover(canvas, it, w.toFloat(), h.toFloat()) }
+            cover?.let { drawDimmedCover(canvas, it, w.toFloat(), h.toFloat(), coverSrc, coverDst, coverPaint) }
         }
         if (lines.isEmpty() || w <= 0 || h <= 0) return
         layOut(w, h)
         if (car) {
             small.color = 0xFFE6DDF5.toInt()
             val header = if (artist.isEmpty()) title else "$title · $artist"
-            canvas.drawText(ellipsize(header, small, w - 2 * pad), pad, pad + small.textSize, small)
+            canvas.drawText(ellipsizeText(header, small, w - 2 * pad), pad, pad + small.textSize, small)
         }
 
         val now = SystemClock.uptimeMillis()
@@ -362,19 +379,4 @@ class ScrollingLyricsView(
 
     private fun withAlpha(color: Int, alpha: Float) =
         (color and 0x00FFFFFF) or ((Color.alpha(color) * alpha.coerceIn(0f, 1f)).toInt() shl 24)
-
-    private fun drawCover(canvas: Canvas, bmp: Bitmap, w: Float, h: Float) {
-        // Centre-crop the cover over the whole view, dimmed.
-        val scale = maxOf(w / bmp.width, h / bmp.height)
-        val sw = w / scale
-        val sh = h / scale
-        val src = Rect(((bmp.width - sw) / 2).toInt(), ((bmp.height - sh) / 2).toInt(), ((bmp.width + sw) / 2).toInt(), ((bmp.height + sh) / 2).toInt())
-        canvas.drawBitmap(bmp, src, RectF(0f, 0f, w, h), coverPaint)
-    }
-
-    private fun ellipsize(text: String, paint: Paint, maxW: Float): String {
-        if (paint.measureText(text) <= maxW) return text
-        val n = paint.breakText(text, true, maxW - paint.measureText("…"), null)
-        return text.take(n.coerceAtLeast(0)) + "…"
-    }
 }

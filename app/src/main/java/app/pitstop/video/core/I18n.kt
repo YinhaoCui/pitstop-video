@@ -88,7 +88,6 @@ class Strings(val language: AppLanguage) {
     val unfollowStreamer get() = t("Unfollow", "取消关注")
     val followed get() = t("Following", "已关注")
     val notLive get() = t("Not live", "未开播")
-    val followingLiveNow get() = t("Following · live now", "关注的主播 · 正在开播")
     val noFollowing get() = t("You don't follow anyone here yet. Tap a streamer's name, then Follow.", "还没有关注的主播。点主播名字，再点“关注主播”。")
     val followedInAccount get() = t("Followed in your account", "在账号中关注")
     val streamOffline get() = t("This channel isn't live right now.", "该主播当前未开播。")
@@ -138,7 +137,6 @@ class Strings(val language: AppLanguage) {
     val exportCsv get() = t("CSV spreadsheet", "CSV 表格")
     val exportText get() = t("Text (Artist - Title)", "文本（歌手 - 歌名）")
     val exportAll get() = t("Export all", "全部导出")
-    val exported get() = t("Saved", "已保存")
     val searchEverywhere get() = t("All platforms", "全部平台")
     val moreResults get() = t("More", "更多")
     val moreOptions get() = t("More options", "更多选项")
@@ -373,7 +371,6 @@ class Strings(val language: AppLanguage) {
     val downloadAudioOnly get() = t("Audio only", "仅音频")
     fun downloadVideoP(p: Int) = t("Video ${p}p", "视频 ${p}p")
     val downloadSaveTo get() = t("Save to", "保存到")
-    val downloadToPhone get() = t("This phone (Download/Pitstop)", "本机（Download/Pitstop）")
     val downloadPhoneShort get() = t("Phone", "本机")
     // Sort & filter
     val sortFilter get() = t("Sort & filter", "排序与筛选")
@@ -424,7 +421,6 @@ class Strings(val language: AppLanguage) {
     val downloadFolders get() = t("Download folders", "下载文件夹")
     val drivePickAFolder get() = t("Pick a folder (not a file) in the Drive picker.", "请在 Drive 选择器中选择一个文件夹（而不是文件）。")
     fun downloadFolderLost(name: String) = t("Can't write to \"$name\" any more. Pick the phone folder again.", "无法再写入“$name”，请重新选择手机文件夹。")
-    val downloadToDrive get() = t("Google Drive (Pitstop folder)", "Google Drive（Pitstop 文件夹）")
     val downloadStart get() = t("Download", "开始下载")
     val downloadStarted get() = t("Download started. Progress is in Settings → Downloads and in the notification.", "已开始下载，进度见 设置 → 下载 和通知栏。")
     val downloadNothing get() = t("Nothing downloaded yet. Use the download button in the player, or in the + menu of a video or song.", "还没有下载。可在播放器中，或在视频、歌曲的 + 菜单中点击下载。")
@@ -523,10 +519,6 @@ class Strings(val language: AppLanguage) {
     val blockedCreators get() = t("Blocked creators", "黑名单")
     val noBlockedCreators get() = t("No one is blocked.", "黑名单是空的。")
     fun blockTitle(name: String) = t("Block $name?", "拉黑 $name？")
-    val blockText get() = t(
-        "Their videos and songs won't show up in feeds, searches or recommendations any more, and the ones waiting in the queue are removed. You can unblock them in Settings.",
-        "TA 的视频和歌曲将不再出现在推荐、热门、搜索和推荐队列里，队列中待播的也会移除。可以在设置里取消拉黑。",
-    )
     fun blockedName(name: String) = t("Blocked $name", "已拉黑 $name")
     val block get() = t("Block…", "拉黑…")
     val blockWhat get() = t("Block what?", "拉黑什么？")
@@ -679,7 +671,6 @@ class Strings(val language: AppLanguage) {
     val repeatOne get() = t("Repeat one", "单曲循环")
     val playlistEmpty get() = t("Empty. Tap + next to a video or song in any tab to add it here.", "列表为空。点击任意视频或歌曲旁的 + 添加到这里。")
     val queueOptions get() = t("Queue options", "队列选项")
-    val playNow get() = t("Play now", "立即播放")
     val playNext get() = t("Play next", "接下来播放")
     val addToQueue get() = t("Add to queue", "加入队列")
     val moveToTop get() = t("Move to top", "移到最前")
@@ -698,7 +689,6 @@ class Strings(val language: AppLanguage) {
     val nothingQueuedPhone get() = t("Nothing queued.", "队列为空。")
     val added get() = t("added", "已添加")
     val name get() = t("Name", "名称")
-    val defaultPlaylistName get() = t("Playlist", "播放列表")
     // Multi-select (long-press a row in any list)
     val select get() = t("Select", "多选")
     fun selectedCount(n: Int) = t("$n selected", "已选 $n 项")
@@ -898,7 +888,6 @@ class Strings(val language: AppLanguage) {
     val liveChat get() = t("Chat", "聊天弹幕")
     val add get() = t("Add", "添加")
     val chatBlockedWords get() = t("Blocked words", "屏蔽词")
-    fun chatBlockedCount(n: Int) = t("Blocked words ($n)", "屏蔽词（$n）")
     val chatBlockedText get() = t(
         "Chat messages containing any of these words are hidden, in every live room. Letter case, full-width characters and spaces don't matter.",
         "包含这些词的聊天消息会被隐藏，对所有直播间生效。不区分大小写、全角半角和空格。",

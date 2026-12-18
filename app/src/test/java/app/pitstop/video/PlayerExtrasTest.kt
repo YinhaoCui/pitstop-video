@@ -23,11 +23,7 @@ class PlayerExtrasTest {
         assertEquals(2f, PlaybackSpeed.snap(3f))
     }
 
-    @Test fun steppingStopsAtTheEndsAndTheCarCycleWrapsAround() {
-        assertEquals(1.25f, PlaybackSpeed.step(1f, 1))
-        assertEquals(0.75f, PlaybackSpeed.step(1f, -1))
-        assertEquals(2f, PlaybackSpeed.step(2f, 1))
-        assertEquals(0.5f, PlaybackSpeed.step(0.5f, -1))
+    @Test fun theCarCycleWrapsAround() {
         assertEquals(1.25f, PlaybackSpeed.cycle(1f))
         assertEquals(0.5f, PlaybackSpeed.cycle(2f))
     }

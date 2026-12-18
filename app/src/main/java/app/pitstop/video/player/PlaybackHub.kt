@@ -290,7 +290,7 @@ class PlaybackHub(
                     return
                 }
                 val cur = s.current
-                val key = cur?.let { "${it.source}:${it.id}:${it.part}" }
+                val key = cur?.let(::keyOf)
                 // A content:// file Android no longer lets us read (e.g. over the 512 file-grant limit).
                 if (isPermissionLoss(error)) {
                     // One unreadable file shouldn't stop a long queue: move on to the next song.
@@ -392,7 +392,7 @@ class PlaybackHub(
                     _state.update { it.copy(drivingLocked = locked, audioOnly = audioOnly) }
                     // Audio-only: stop decoding / downloading video, keep the sound. Otherwise pause.
                     applyVideoTrack()
-                    if (locked && !audioOnly && !_state.value.isMusic && !_state.value.phoneOpen) player.pause()
+                    if (!playAllowed()) player.pause()
                 }
         }
         // Subtitle preferences: on/off by default and the preferred language.
@@ -405,11 +405,6 @@ class PlaybackHub(
                         .build()
                 }
         }
-    }
-
-    fun play(item: VideoItem, queue: List<VideoItem> = listOf(item)) {
-        val q = if (item in queue) queue else listOf(item) + queue
-        playAt(q, q.indexOf(item))
     }
 
     /** The queue in the order it was given, so shuffle can be turned off again. */
@@ -499,13 +494,17 @@ class PlaybackHub(
         return true
     }
 
+    /** True when the player currently holds [s]'s active item (not loading a new one or restored-only). */
+    internal fun holdsCurrent(s: HubState = _state.value): Boolean =
+        !s.loading && !s.restored && player.currentMediaItem?.mediaId == s.current?.let(::keyOf)
+
     /** Where playback is now, to come back to. */
     fun place(): QueuePlace {
         val s = _state.value
         val position = when {
             // The player is empty or still holds the item before.
             s.restored || s.loading -> resumeAtMs
-            player.playbackState == Player.STATE_ENDED || player.currentMediaItem?.mediaId != s.current?.let(::keyOf) -> 0
+            player.playbackState == Player.STATE_ENDED || !holdsCurrent(s) -> 0
             else -> player.currentPosition
         }
         return QueuePlace(s.index, position, endless.relatedMode)
@@ -567,17 +566,7 @@ class PlaybackHub(
     // --- Queue editing (queue screen long-press menu, item menus) ---------------------------------
 
     /** Removes queue entry [at]; removing the playing one plays the next (or stops at the end). */
-    fun removeFromQueue(at: Int) {
-        val s = _state.value
-        val item = s.queue.getOrNull(at) ?: return
-        val r = QueueOps.remove(s.queue, s.index, at)
-        order.removed(listOf(item))
-        when {
-            r.queue.isEmpty() -> stopAll()
-            r.currentRemoved -> playAt(r.queue, r.index)
-            else -> applyQueue(r)
-        }
-    }
+    fun removeFromQueue(at: Int) = removeAllFromQueue(setOf(at))
 
     /** Removes several queue entries (a multi-selection); see [removeFromQueue]. */
     fun removeAllFromQueue(at: Set<Int>) {
@@ -668,7 +657,7 @@ class PlaybackHub(
         resolveJob?.cancel()
         scrubJob?.cancel()
         preload.cancelPrecache()
-        endless.stop()
+        endless.reset()
         preload.dropQueued()
         player.stop()
         player.clearMediaItems()
@@ -760,7 +749,7 @@ class PlaybackHub(
         // Leaving an item played past 90% counts as finishing it (an ended one was counted already).
         val leaving = _state.value
         // Only when the player holds that item: while the next one loads or failed, it still holds the one before.
-        val holdsLeaving = !leaving.loading && !leaving.restored && player.currentMediaItem?.mediaId == leaving.current?.let(::keyOf)
+        val holdsLeaving = holdsCurrent(leaving)
         if (!sameItem && holdsLeaving && player.playbackState != Player.STATE_ENDED && LaterLists.finished(player.currentPosition, player.duration)) {
             LaterLists.completes(leaving.queue, leaving.index)?.let(onFinished)
         }
@@ -974,19 +963,13 @@ class PlaybackHub(
         pokeInfo()
         val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         val showing = groups.any { it.isSelected }
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
-            clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            if (showing || groups.isEmpty()) {
-                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            } else {
-                val lang = Settings.subtitleLanguage()
-                val match = groups.firstOrNull { g ->
-                    g.getTrackFormat(0).language?.let { it.startsWith(lang.substringBefore('-'), ignoreCase = true) } == true
-                } ?: groups.first()
-                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                setOverrideForType(TrackSelectionOverride(match.mediaTrackGroup, 0))
-            }
-        }.build()
+        val match = if (showing || groups.isEmpty()) null else {
+            val lang = Settings.subtitleLanguage()
+            groups.firstOrNull { g ->
+                g.getTrackFormat(0).language?.let { it.startsWith(lang.substringBefore('-'), ignoreCase = true) } == true
+            } ?: groups.first()
+        }
+        selectTextTrack(match, persistLanguage = false)
     }
 
     /** Off -> each available language -> off. The language choice sticks for following videos. */
@@ -995,17 +978,15 @@ class PlaybackHub(
         val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         if (groups.isEmpty()) return
         val current = groups.indexOfFirst { it.isSelected }
-        val next = groups.getOrNull(current + 1)
+        selectTextTrack(groups.getOrNull(current + 1), persistLanguage = true)
+    }
+
+    private fun selectTextTrack(group: Tracks.Group?, persistLanguage: Boolean) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
             clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            if (next == null) {
-                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                setPreferredTextLanguage(null)
-            } else {
-                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                setPreferredTextLanguage(next.getTrackFormat(0).language)
-                setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0))
-            }
+            setTrackTypeDisabled(C.TRACK_TYPE_TEXT, group == null)
+            if (persistLanguage) setPreferredTextLanguage(group?.getTrackFormat(0)?.language)
+            if (group != null) setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
         }.build()
     }
 
@@ -1030,8 +1011,7 @@ class PlaybackHub(
     fun previous() {
         val s = _state.value
         // While the current item loads or has failed, the player still holds the one before, at its old position.
-        val holds = !s.loading && player.currentMediaItem?.mediaId == s.current?.let(::keyOf)
-        if (s.index <= 0 || (holds && player.currentPosition > 5_000)) player.seekTo(0) else playAt(s.queue, s.index - 1)
+        if (s.index <= 0 || (holdsCurrent(s) && player.currentPosition > 5_000)) player.seekTo(0) else playAt(s.queue, s.index - 1)
     }
 
     /**
@@ -1049,16 +1029,19 @@ class PlaybackHub(
         return true
     }
 
+    /**
+     * Checks driving lock and handles restored / post-sleep / failed-retry starts.
+     * Returns true when the caller should proceed to start/resume the underlying ExoPlayer.
+     */
+    fun canResumePlayer(): Boolean = playAllowed() && !startRestored() && !playAfterSleep() && !retryFailed()
+
     fun togglePause() {
         pokeInfo()
         if (player.playWhenReady) {
             player.pause()
             return
         }
-        if (!playAllowed()) return
-        if (startRestored()) return
-        if (playAfterSleep()) return
-        if (retryFailed()) return
+        if (!canResumePlayer()) return
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         // Pressed while the app reloads a paused item: it plays once it is ready.
         startPaused = false
@@ -1234,15 +1217,13 @@ class PlaybackHub(
     fun setPhoneOpen(open: Boolean) {
         _state.update { it.copy(phoneOpen = open) }
         applyVideoTrack()
-        val s = _state.value
-        if (!open && s.drivingLocked && !s.audioOnly && !s.isMusic) player.pause()
+        if (!open && !playAllowed()) player.pause()
     }
 
     fun setInCarDevice(value: Boolean) {
         _state.update { it.copy(inCarDevice = value, phoneOpen = if (value) false else it.phoneOpen) }
         applyVideoTrack()
-        val s = _state.value
-        if (value && s.drivingLocked && !s.audioOnly && !s.isMusic && !s.phoneOpen) player.pause()
+        if (value && !playAllowed()) player.pause()
     }
 
     fun setOnCarDisplay(value: Boolean) {

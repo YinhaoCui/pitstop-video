@@ -65,10 +65,10 @@ fun QueueHeader(graph: AppGraph, current: Int, size: Int) {
 @Composable
 fun QueueRow(
     graph: AppGraph, item: VideoItem, i: Int, current: Int, size: Int, reorder: ReorderState, onPlay: () -> Unit,
-    /** Long-press selects (several entries can then be removed or saved at once); null = menu only. */
-    selection: ItemSelection? = null,
+    /** Long-press selects (several entries can then be removed or saved at once). */
+    selection: ItemSelection,
 ) {
-    val selecting = selection?.active == true
+    val selecting = selection.active
     val key = "$i"
     var menu by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -80,16 +80,16 @@ fun QueueRow(
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(
-                    onClick = { if (selecting) selection?.toggle(key) else onPlay() },
+                    onClick = { if (selecting) selection.toggle(key) else onPlay() },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (selection != null) selection.longPress(key) else menu = true
+                        selection.longPress(key)
                     },
                 )
                 .padding(start = 0.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selecting) androidx.compose.material3.Checkbox(checked = selection?.isSelected(key) == true, onCheckedChange = null, Modifier.padding(horizontal = 12.dp))
+            if (selecting) androidx.compose.material3.Checkbox(checked = selection.isSelected(key), onCheckedChange = null, Modifier.padding(horizontal = 12.dp))
             else DragHandle(reorder, i, size)
             Box(
                 Modifier.width(if (item.source.music) 44.dp else 72.dp).aspectRatio(if (item.source.music) 1f else 16f / 9f)

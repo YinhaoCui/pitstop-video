@@ -93,6 +93,15 @@ private val VIDEO_MATCH = listOf(SourceId.YOUTUBE, SourceId.BILIBILI)
  * Import: paste a link or song list, or open a file → read → find each track on the chosen platforms
  * (several at a time) → name and save. Pitstop files are restored as they are.
  */
+private sealed interface ImportPhase {
+    data object Input : ImportPhase
+    data object Reading : ImportPhase
+    data class Matching(val read: ImportRead) : ImportPhase
+    data class Restore(val backup: Backup) : ImportPhase
+}
+
+private data class ImportNotice(val text: String, val isError: Boolean)
+
 @Composable
 fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -101,43 +110,39 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
     var music by remember { mutableStateOf(true) }
     val hidden by Settings.hiddenSources.collectAsState()
     var matchOn by remember(music) { mutableStateOf((if (music) MUSIC_MATCH else VIDEO_MATCH).filter { it !in hidden }) }
-    var phase by remember { mutableStateOf(0) } // 0 input, 1 reading, 2 matching / done
-    var error by remember { mutableStateOf<String?>(null) }
-    var read by remember { mutableStateOf<ImportRead?>(null) }
+    var phase by remember { mutableStateOf<ImportPhase>(ImportPhase.Input) }
+    var notice by remember { mutableStateOf<ImportNotice?>(null) }
     val outcomes = remember { mutableStateListOf<MatchOutcome?>() }
     var name by remember { mutableStateOf("") }
-    var backup by remember { mutableStateOf<Backup?>(null) }
     var importJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun start(text: String) {
         importJob?.cancel()
-        error = null
-        phase = 1
+        notice = null
+        phase = ImportPhase.Reading
         importJob = scope.launch {
             try {
                 // A Pitstop file restores whole playlists, no matching; a full backup asks per section first.
                 withContext(Dispatchers.Default) { BackupFile.decode(text) }?.let { b ->
                     if (b.hasExtras) {
-                        backup = b
-                        phase = 3
+                        phase = ImportPhase.Restore(b)
                         return@launch
                     }
                     b.playlists.forEach { graph.playlists.create(it.name, it.items) }
-                    error = S_importedPlaylists(b.playlists.size)
-                    phase = 0
+                    notice = ImportNotice(app.pitstop.video.core.I18n.s.importedPlaylists(b.playlists.size), isError = false)
+                    phase = ImportPhase.Input
                     return@launch
                 }
                 if (BackupFile.claimsFormat(text)) {
-                    error = app.pitstop.video.core.I18n.s.backupDamaged
-                    phase = 0
+                    notice = ImportNotice(app.pitstop.video.core.I18n.s.backupDamaged, isError = true)
+                    phase = ImportPhase.Input
                     return@launch
                 }
                 val r = withContext(Dispatchers.IO) { graph.importer.read(text, music) }
-                read = r
                 name = r.name
                 outcomes.clear()
                 repeat(r.toMatch.size) { outcomes.add(null) }
-                phase = 2
+                phase = ImportPhase.Matching(r)
                 val gate = Semaphore(4)
                 r.toMatch.mapIndexed { i, t ->
                     async(Dispatchers.IO) {
@@ -148,8 +153,8 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: e.javaClass.simpleName
-                phase = 0
+                notice = ImportNotice(e.message ?: e.javaClass.simpleName, isError = true)
+                phase = ImportPhase.Input
             }
         }
     }
@@ -157,15 +162,15 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             importJob?.cancel()
-            phase = 1
-            error = null
+            phase = ImportPhase.Reading
+            notice = null
             importJob = scope.launch {
                 val text = withContext(Dispatchers.IO) {
                     runCatching {
                         ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
                     }.getOrNull()
                 }
-                if (text != null) start(text) else phase = 0
+                if (text != null) start(text) else phase = ImportPhase.Input
             }
         }
     }
@@ -177,9 +182,15 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
                     Text(S.importTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), S.close) }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-                when (phase) {
-                    0 -> {
+                notice?.let { n ->
+                    Text(
+                        n.text,
+                        color = if (n.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                when (val cur = phase) {
+                    ImportPhase.Input -> {
                         Text(S.importHint, style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp))
                         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -202,23 +213,22 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
                             OutlinedButton(onClick = { openFile.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) { Text(S.importOpenFile) }
                         }
                     }
-                    1 -> {
+                    ImportPhase.Reading -> {
                         Text(S.importReading)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
-                    3 -> {
-                        val b = backup ?: return@Column
+                    is ImportPhase.Restore -> {
+                        val b = cur.backup
                         RestoreChoices(b, Modifier.weight(1f)) { modes, applySettings ->
                             scope.launch {
                                 withContext(Dispatchers.Default) { restoreBackup(graph, b, modes, applySettings) }
-                                backup = null
-                                error = S_restoreDone()
-                                phase = 0
+                                notice = ImportNotice(app.pitstop.video.core.I18n.s.restoreDone, isError = false)
+                                phase = ImportPhase.Input
                             }
                         }
                     }
-                    else -> {
-                        val r = read ?: return@Column
+                    is ImportPhase.Matching -> {
+                        val r = cur.read
                         val done = outcomes.count { it != null }
                         val found = outcomes.count { it?.item != null }
                         Text(S.importFrom(r.from), style = MaterialTheme.typography.labelLarge)
@@ -280,9 +290,6 @@ private fun saveText(
     }
 }
 
-private fun S_importedPlaylists(n: Int) = app.pitstop.video.core.I18n.s.importedPlaylists(n)
-private fun S_restoreDone() = app.pitstop.video.core.I18n.s.restoreDone
-
 /** Per section of a full backup: merge (default) or replace; settings are applied or not. */
 @Composable
 private fun RestoreChoices(b: Backup, modifier: Modifier, onRestore: (Map<BackupSection, RestoreMode>, Boolean) -> Unit) {
@@ -314,7 +321,7 @@ private fun ModeRow(label: String, mode: RestoreMode, onMode: (RestoreMode) -> U
 }
 
 @Composable
-private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = onChange)
         Text(label, style = MaterialTheme.typography.bodyMedium)
@@ -412,14 +419,6 @@ fun PlatformBadge(name: String) {
     }
 }
 
-/** A link to open an item in its platform's own app / site (for CSV export). */
-fun shareLink(v: VideoItem): String? = when (v.source) {
-    SourceId.YOUTUBE, SourceId.YT_MUSIC, SourceId.SOUNDCLOUD, SourceId.BANDCAMP, SourceId.PEERTUBE -> v.id.takeIf { it.startsWith("http") }
-    SourceId.BILIBILI, SourceId.BILI_MUSIC -> "https://www.bilibili.com/video/${v.id}" + (v.part?.let { "?p=$it" } ?: "")
-    SourceId.NETEASE -> "https://music.163.com/song?id=${v.id}"
-    else -> v.id.takeIf { it.startsWith("http") }
-}
-
 /**
  * Export menu for one playlist (or all, when [p] is null): Pitstop file saved with the system file
  * picker; CSV and text through the share sheet.
@@ -447,7 +446,7 @@ fun ExportMenu(graph: AppGraph, p: Playlist?, expanded: Boolean, onDismiss: () -
         DropdownMenuItem(text = { Text(S.exportPitstop) }, onClick = { onDismiss(); save.launch("${p?.name ?: "pitstop-playlists"}.pitstop.json") })
         if (p == null) DropdownMenuItem(text = { Text(S.backupEverything) }, onClick = { onDismiss(); full = true })
         if (p != null) {
-            DropdownMenuItem(text = { Text(S.exportCsv) }, onClick = { onDismiss(); share(PlaylistFiles.toCsv(p, ::shareLink), "text/csv") })
+            DropdownMenuItem(text = { Text(S.exportCsv) }, onClick = { onDismiss(); share(PlaylistFiles.toCsv(p, app.pitstop.video.core.SourceLinks::webUrl), "text/csv") })
             DropdownMenuItem(text = { Text(S.exportText) }, onClick = { onDismiss(); share(PlaylistFiles.toText(p), "text/plain") })
         }
     }

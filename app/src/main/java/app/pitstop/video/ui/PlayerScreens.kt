@@ -137,9 +137,9 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
             s.liveOptions?.let { LiveOptionChips(graph, it) }
             if (videoHere) PlayerMenuButton(graph, s, queue = false, onCreator = { creatorOpen = it })
         }
-        val liveNow by rememberFollowedLive(graph, s.current.takeIf { s.soloLive })
         val live = s.current?.takeIf { s.soloLive }
         if (live != null) {
+            val liveNow by rememberFollowedLive(graph, live)
             LiveBelowPlayer(graph, live, liveNow, onFullscreen)
             return@Column
         }
@@ -328,27 +328,58 @@ private fun PhoneLyrics(graph: AppGraph, s: app.pitstop.video.player.HubState, s
                 color = if (scrolling) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.8f),
                 style = MaterialTheme.typography.bodyLarge,
             )
-        } else androidx.compose.runtime.key(style) {
-            androidx.compose.ui.viewinterop.AndroidView<android.view.View>(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    if (scrolling) app.pitstop.video.car.ScrollingLyricsView(ctx, { graph.hub.player.currentPosition }, car = false).apply {
-                        player = graph.hub.player
-                        onSeek = { ms -> graph.hub.seekBy(ms - graph.hub.player.currentPosition) }
-                    } else app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition }
-                },
-                update = { view ->
-                    val v = view as app.pitstop.video.car.LyricsPane
-                    v.setSong(item.title, item.author)
-                    v.setLyrics(found)
-                    v.setCover(art)
+        } else LyricsCanvas(
+            graph = graph,
+            item = item,
+            lyrics = found,
+            cover = art,
+            style = style,
+            playing = s.wantsToPlay,
+            car = false,
+            textColor = textColor,
+            sungColor = sungColor,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** Shared AndroidView host for KTV / scrolling lyrics, used on both phone and car screens. */
+@Composable
+internal fun LyricsCanvas(
+    graph: AppGraph,
+    item: VideoItem,
+    lyrics: app.pitstop.video.core.Lyrics,
+    cover: android.graphics.Bitmap?,
+    style: app.pitstop.video.core.LyricsStyle,
+    playing: Boolean,
+    car: Boolean,
+    modifier: Modifier = Modifier,
+    textColor: Color? = null,
+    sungColor: Color? = null,
+) {
+    val scrolling = style == app.pitstop.video.core.LyricsStyle.SCROLLING
+    androidx.compose.runtime.key(style) {
+        androidx.compose.ui.viewinterop.AndroidView<android.view.View>(
+            modifier = modifier,
+            factory = { ctx ->
+                if (scrolling) app.pitstop.video.car.ScrollingLyricsView(ctx, { graph.hub.player.currentPosition }, car = car).apply {
+                    player = graph.hub.player
+                    if (!car) onSeek = { ms -> graph.hub.seekBy(ms - graph.hub.player.currentPosition) }
+                } else app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition }
+            },
+            update = { view ->
+                val v = view as app.pitstop.video.car.LyricsPane
+                v.setSong(item.title, item.author)
+                v.setLyrics(lyrics)
+                v.setCover(cover)
+                if (textColor != null && sungColor != null) {
                     (view as? app.pitstop.video.car.ScrollingLyricsView)?.setColors(textColor.toArgb(), sungColor.toArgb())
-                    v.playing = s.wantsToPlay
-                    view.invalidate()
-                },
-                onRelease = { (it as app.pitstop.video.car.LyricsPane).playing = false },
-            )
-        }
+                }
+                v.playing = playing
+                view.invalidate()
+            },
+            onRelease = { (it as app.pitstop.video.car.LyricsPane).playing = false },
+        )
     }
 }
 

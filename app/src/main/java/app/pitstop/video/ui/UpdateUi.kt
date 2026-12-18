@@ -95,19 +95,9 @@ fun UpdateSection(graph: AppGraph, inDialog: Boolean = false) {
             Text(S.mirrorUpdateHow, style = MaterialTheme.typography.bodySmall)
         }
         if (!inDialog && BuildConfig.NAV_ROUTE) CarSetup(canInstall, onFix = updater::startRepair)
-        if (!inDialog) Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.updateAuto, style = MaterialTheme.typography.bodyLarge)
-                Text(S.updateAutoText, style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = auto, onCheckedChange = updater::setAutoCheck)
-        }
-        if (!inDialog) Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.updateBeta, style = MaterialTheme.typography.bodyLarge)
-                Text(S.updateBetaText, style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = beta, onCheckedChange = updater::setBeta)
+        if (!inDialog) {
+            SwitchRow(S.updateAuto, S.updateAutoText, auto, updater::setAutoCheck)
+            SwitchRow(S.updateBeta, S.updateBetaText, beta, updater::setBeta)
         }
     }
 }

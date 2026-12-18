@@ -203,24 +203,16 @@ private fun CarMusic(graph: AppGraph, s: HubState) {
         MusicStage(graph, Modifier.fillMaxSize())
         return
     }
-    // A new view when the style changes.
-    androidx.compose.runtime.key(style) { AndroidView<android.view.View>(
+    LyricsCanvas(
+        graph = graph,
+        item = item,
+        lyrics = found,
+        cover = art,
+        style = style,
+        playing = s.wantsToPlay,
+        car = true,
         modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            if (style == app.pitstop.video.core.LyricsStyle.SCROLLING) {
-                app.pitstop.video.car.ScrollingLyricsView(ctx, { graph.hub.player.currentPosition }, car = true).apply { player = graph.hub.player }
-            } else app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition }
-        },
-        update = { view ->
-            val v = view as app.pitstop.video.car.LyricsPane
-            v.setSong(item.title, item.author)
-            v.setLyrics(found)
-            v.setCover(art)
-            v.playing = s.wantsToPlay
-            view.invalidate()
-        },
-        onRelease = { (it as app.pitstop.video.car.LyricsPane).playing = false },
-    ) }
+    )
 }
 
 @Composable
@@ -494,7 +486,7 @@ internal fun NowPlayingCard(
         PlayerExtrasRow(graph, s)
         if (videoHere) return@Column
         Spacer(Modifier.height(4.dp))
-        PlayerButtonRow(graph, s, s.soloLive, playerActions(graph, s, queue = !queueBelow, queueOnBar = true, onCreator = onCreator))
+        PlayerButtonRow(graph, s, playerActions(graph, s, queue = !queueBelow, queueOnBar = true, onCreator = onCreator))
     }
 }
 
@@ -620,18 +612,24 @@ internal fun openLink(context: android.content.Context, url: String) {
 internal fun PlayerMenuButton(graph: AppGraph, s: HubState, queue: Boolean, onCreator: ((Creator) -> Unit)?, onPicture: Boolean = false) {
     val inMenu = playerActions(graph, s, queue = queue, queueOnBar = false, onCreator = onCreator)
         .filter { it.menuOnly || it.lit == null }
+    if (inMenu.isNotEmpty()) PlayerOverflowMenu(inMenu, onPicture = onPicture)
+}
+
+@Composable
+private fun PlayerOverflowMenu(actions: List<PlayerAction>, onPicture: Boolean = false) {
     val on = MaterialTheme.colorScheme.primary
-    if (inMenu.isNotEmpty()) Box {
+    Box {
         var menu by remember { mutableStateOf(false) }
         val chip = if (onPicture) Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f)) else Modifier
         IconButton(onClick = { menu = true }, modifier = chip) {
             Icon(painterResource(R.drawable.ic_more), S.moreOptions, tint = if (onPicture) Color.White else LocalContentColor.current)
         }
         androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            inMenu.forEach { a ->
+            actions.forEach { a ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text(a.label) },
                     leadingIcon = { Icon(painterResource(a.icon), null, tint = if (a.lit == true) on else LocalContentColor.current) },
+                    // Shuffle / repeat / follow keep the menu open, so the new state shows.
                     onClick = { if (a.lit == null) menu = false; a.onClick() },
                 )
             }
@@ -647,7 +645,8 @@ private class PlayerAction(val icon: Int, val label: String, val lit: Boolean? =
  * size differ a lot between phones); the rest, and the menu-only ones, are in a ⋮ menu at the end.
  */
 @Composable
-private fun PlayerButtonRow(graph: AppGraph, s: HubState, solo: Boolean, actions: List<PlayerAction>) {
+private fun PlayerButtonRow(graph: AppGraph, s: HubState, actions: List<PlayerAction>) {
+    val solo = s.soloLive
     val on = MaterialTheme.colorScheme.primary
     val off = MaterialTheme.colorScheme.onSurfaceVariant
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -659,7 +658,6 @@ private fun PlayerButtonRow(graph: AppGraph, s: HubState, solo: Boolean, actions
         // All bar buttons, or all that fit with one place kept for the ⋮ button.
         val shown = if (bar.size <= room - (if (menuOnly.isEmpty()) 0 else 1)) bar.size else (room - 1).coerceAtLeast(0)
         val inMenu = bar.drop(shown) + menuOnly
-        var menu by remember { mutableStateOf(false) }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -673,19 +671,7 @@ private fun PlayerButtonRow(graph: AppGraph, s: HubState, solo: Boolean, actions
                     Icon(painterResource(a.icon), a.label, tint = when (a.lit) { null -> LocalContentColor.current; true -> on; false -> off })
                 }
             }
-            if (inMenu.isNotEmpty()) Box {
-                IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), S.moreOptions) }
-                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    inMenu.forEach { a ->
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(a.label) },
-                            leadingIcon = { Icon(painterResource(a.icon), null, tint = if (a.lit == true) on else LocalContentColor.current) },
-                            // Shuffle / repeat / follow keep the menu open, so the new state shows.
-                            onClick = { if (a.lit == null) menu = false; a.onClick() },
-                        )
-                    }
-                }
-            }
+            if (inMenu.isNotEmpty()) PlayerOverflowMenu(inMenu)
         }
     }
 }

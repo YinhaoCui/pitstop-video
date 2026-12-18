@@ -22,7 +22,7 @@ abstract class BaseWebLoginActivity : ComponentActivity() {
 
     protected open fun configureWebView(webView: WebView, cookies: CookieManager) = Unit
 
-    /** Called on every page finish; return true once sign-in cookies have been captured to finish with RESULT_OK. */
+    /** Called on every page finish; return true once sign-in cookies have been captured to finish. */
     protected abstract fun onPageFinishedCheck(url: String, cookies: CookieManager): Boolean
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -37,10 +37,7 @@ abstract class BaseWebLoginActivity : ComponentActivity() {
             configureWebView(this, cookies)
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
-                    if (onPageFinishedCheck(url, cookies)) {
-                        setResult(RESULT_OK)
-                        finish()
-                    }
+                    if (onPageFinishedCheck(url, cookies)) finish()
                 }
             }
         }

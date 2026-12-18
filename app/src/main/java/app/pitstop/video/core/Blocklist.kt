@@ -1,17 +1,8 @@
 package app.pitstop.video.core
 
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,29 +42,22 @@ data class BlockRules(
  * app storage ([init]); shared by the phone, the car screens and the desktop.
  */
 object Blocklist {
-    @Volatile private var file: File? = null
-    private val _rules = MutableStateFlow(BlockRules())
-    val rules: StateFlow<BlockRules> = _rules.asStateFlow()
+    private val store = JsonFileStore(null, "blocklist", ::BlockRules, BlockCodec::encode, BlockCodec::decode)
+    val rules: StateFlow<BlockRules> = store.state
     @Volatile private var matcher = BlockMatcher(BlockRules())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val writeLock = Mutex()
-    private var pendingWrite: Job? = null
 
     /** Blocked creators only (follow buttons, creator pages). */
     val creators: StateFlow<List<Creator>> get() = creatorFlow
     private val creatorFlow = MutableStateFlow<List<Creator>>(emptyList())
 
-    @Synchronized
     fun init(file: File) {
-        this.file = file
-        pendingWrite?.cancel()
-        pendingWrite = null
-        set(readJsonOrBackup(file, "blocklist", { BlockRules() }, BlockCodec::decode), save = false)
+        val loaded = store.rebind(file)
+        syncDerived(loaded)
     }
 
-    fun isBlocked(c: Creator) = _rules.value.creators.any { BlockMatcher.same(it, c) }
-    fun isBlocked(v: BlockedVideo) = _rules.value.videos.any { BlockMatcher.same(it, v) }
-    fun isBlocked(c: BlockedCategory) = _rules.value.categories.any { BlockMatcher.same(it, c) }
+    fun isBlocked(c: Creator) = store.value.creators.any { BlockMatcher.same(it, c) }
+    fun isBlocked(v: BlockedVideo) = store.value.videos.any { BlockMatcher.same(it, v) }
+    fun isBlocked(c: BlockedCategory) = store.value.categories.any { BlockMatcher.same(it, c) }
 
     fun block(c: Creator) = update { r -> if (r.creators.any { BlockMatcher.same(it, c) }) r else r.copy(creators = r.creators + c) }
     fun unblock(c: Creator) = update { r -> r.copy(creators = r.creators.filterNot { BlockMatcher.same(it, c) }) }
@@ -90,33 +74,13 @@ object Blocklist {
     /** True when [item] is blocked itself, by its creator ([target], see [blockTarget]) or by its category. */
     fun blocks(item: VideoItem, target: Creator?): Boolean = matcher.blocks(item, target)
 
-    @Synchronized
     private fun update(change: (BlockRules) -> BlockRules) {
-        val before = _rules.value
-        val next = change(before)
-        if (next === before || next == before) return
-        set(next, save = true)
+        if (store.mutate(change)) syncDerived(store.value)
     }
 
-    private fun set(rules: BlockRules, save: Boolean = true) {
+    private fun syncDerived(rules: BlockRules) {
         matcher = BlockMatcher(rules)
-        _rules.value = rules
         creatorFlow.value = rules.creators
-        if (save) scheduleWrite()
-    }
-
-    private fun scheduleWrite() {
-        val target = file ?: return
-        if (pendingWrite?.isActive == true) return
-        pendingWrite = scope.launch {
-            delay(200L)
-            synchronized(this@Blocklist) { pendingWrite = null }
-            writeLock.withLock {
-                val snapshot = _rules.value
-                runCatching { atomicWriteText(target, BlockCodec.encode(snapshot)) }
-                    .onFailure { ErrorLog.record("blocklist", "save", it.javaClass.simpleName) }
-            }
-        }
     }
 }
 
