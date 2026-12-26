@@ -66,8 +66,10 @@ internal fun BoxScope.CompactControls(
     // Reset with the video, so the last one's time doesn't show for a moment.
     var position by remember(item) { mutableLongStateOf(0L) }
     var duration by remember(item) { mutableLongStateOf(0L) }
-    LaunchedEffect(item, s.loading) {
-        while (!s.loading) {
+    // A video that couldn't be loaded: the player still holds the one before, whose time isn't this one's.
+    val failed = s.error != null && s.videoLines == null
+    LaunchedEffect(item, s.loading, failed) {
+        while (!s.loading && !failed) {
             position = hub.player.currentPosition.coerceAtLeast(0)
             duration = if (item?.source?.live == true) 0 else hub.player.duration.coerceAtLeast(0)
             delay(250)

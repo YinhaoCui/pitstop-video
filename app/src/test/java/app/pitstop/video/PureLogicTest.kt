@@ -1,5 +1,8 @@
 package app.pitstop.video
 
+import app.pitstop.video.core.QualityLadder
+import app.pitstop.video.core.StreamPolicy
+import app.pitstop.video.core.VideoQuality
 import app.pitstop.video.bilibili.BiliText
 import app.pitstop.video.bilibili.Wbi
 import app.pitstop.video.core.formatDuration
@@ -55,6 +58,19 @@ class StreamSelectorTest {
         assertEquals("1080", StreamSelector.pickVideo(tracks)!!.url)
         assertEquals("720", StreamSelector.pickVideo(tracks, maxHeight = 720)!!.url)
         assertEquals("480", StreamSelector.pickVideo(tracks, maxHeight = 480)!!.url)
+    }
+
+    @Test fun fourKOnlyWhenPicked() {
+        val tracks = listOf(
+            VideoTrack("4k-av1", 2160, "av01", width = 3840), VideoTrack("4k-hevc", 2160, "hevc", width = 3840),
+            VideoTrack("1440", 1440, "vp9", width = 2560), VideoTrack("1080", 1080, "avc", width = 1920),
+        )
+        fun pick(q: VideoQuality) = StreamSelector.pickVideo(tracks, StreamPolicy.effectiveMaxHeight(q, QualityLadder.steps.first(), safe = false))!!.url
+        assertEquals("1080", pick(VideoQuality.AUTO))
+        assertEquals("4k-hevc", pick(VideoQuality.P2160))
+        assertEquals("1440", pick(VideoQuality.P1440))
+        // A phone that can't decode 4K gets the next best.
+        assertEquals("1440", StreamSelector.pickVideo(tracks, 2160, supported = { it.height < 2160 })!!.url)
     }
 
     @Test fun fallsBackToSmallestWhenAllTooBig() =
