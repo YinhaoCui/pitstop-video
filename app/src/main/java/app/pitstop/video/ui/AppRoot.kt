@@ -833,7 +833,7 @@ private fun PlayerButtonRow(graph: AppGraph, s: HubState, actions: List<PlayerAc
 /** Only streamed videos have a quality to choose (music and local files don't). */
 private fun hasQualityChoice(item: VideoItem?) = item != null && !item.source.music && item.source != SourceId.LOCAL
 
-/** The quality chosen for the network in use, with what really plays beside "Auto" (a slow connection or the video itself can mean less). */
+/** The quality chosen for the network in use, with what really plays where that isn't the same (the video itself, the account or a slow connection can mean less). */
 @Composable
 private fun currentQualityLabel(graph: AppGraph): String {
     val metered by graph.hub.onMeteredNetwork.collectAsStateWithLifecycle()
@@ -841,7 +841,7 @@ private fun currentQualityLabel(graph: AppGraph): String {
     val mobile by Settings.qualityMobile.collectAsStateWithLifecycle()
     val current = if (metered) mobile else wifi
     val playing = graph.hub.state.collectAsStateWithLifecycle().value.videoLines
-    return qualityLabel(current) + if (current == VideoQuality.AUTO && playing != null) " · ${playing}p" else ""
+    return qualityLabel(current) + if (playing != null && playing != current.maxHeight.takeIf { current != VideoQuality.AUTO }) " · ${playing}p" else ""
 }
 
 /** Quick quality / data-saver switch for the network in use (Wi-Fi or mobile data); also in Settings. */
@@ -920,13 +920,29 @@ fun PhonePlayer(
     // Full screen: a pinch fills the screen (edges cropped, no black bars on a tall phone) or fits it again.
     var zoomed by rememberSaveable { mutableStateOf(false) }
     var zoomHint by remember { mutableStateOf<String?>(null) }
+    var gestureHint by remember { mutableStateOf<String?>(null) }
     val locked = s.lockedHere()
     val chapterMarks = remember(s.chapters) { app.pitstop.video.player.ChapterMarks.times(s.chapters) }
     // The marks last given to the time bar (set again only when the chapters change).
     val marksShown = remember { arrayOfNulls<LongArray>(1) }
     val pinchable by rememberUpdatedState(isFullscreen && !locked)
     LaunchedEffect(zoomHint) { if (zoomHint != null) { kotlinx.coroutines.delay(1200); zoomHint = null } }
-    Box(modifier.background(Color.Black)) {
+    val activity = androidx.activity.compose.LocalActivity.current
+    val gestureContext = androidx.compose.ui.platform.LocalContext.current
+    var briefHint by remember { mutableStateOf(false) }
+    val gestures = remember { VideoGestures(graph.hub, activity, gestureContext) { text, brief -> gestureHint = text; briefHint = brief } }
+    LaunchedEffect(gestureHint, briefHint) { if (gestureHint != null && briefHint) { kotlinx.coroutines.delay(900); gestureHint = null } }
+    if (isFullscreen) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { VideoGestures.resetBrightness(activity) } }
+    val touchable = showControls && !locked && !elsewhere && !s.restored && !LocalCarInstance.current
+    Box(
+        modifier.background(Color.Black).then(
+            if (touchable) Modifier.videoGestures(
+                gestures, swipes = isFullscreen,
+                top = { if (compact || controlsShown) 56.dp else 24.dp }, bottom = { if (compact) 56.dp else if (controlsShown) 110.dp else 24.dp },
+                middle = { compact || !controlsShown },
+            ) else Modifier,
+        ),
+    ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -1007,7 +1023,7 @@ fun PhonePlayer(
             }
         }
         if (compact && showControls && !locked && !elsewhere) CompactControls(graph, s, onFullscreen, onBack, topEnd)
-        zoomHint?.let { hint ->
+        (gestureHint ?: zoomHint)?.let { hint ->
             Text(
                 hint, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.medium)
                     .padding(horizontal = 14.dp, vertical = 8.dp),

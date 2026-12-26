@@ -493,6 +493,12 @@ class Strings(val language: AppLanguage) {
     val blockedCreatorsHeading get() = t("Creators", "作者")
     val blockedVideosHeading get() = t("Videos", "视频")
     val blockedCategoriesHeading get() = t("Categories", "分类")
+    // Gestures on the picture
+    fun seekedBy(sec: Int) = if (sec < 0) t("$sec s", "快退 ${-sec} 秒") else t("+$sec s", "快进 $sec 秒")
+    fun holdingSpeed(label: String) = t("$label while held", "长按 $label 播放")
+    fun brightness(percent: Int) = t("Brightness $percent%", "亮度 $percent%")
+    fun volume(percent: Int) = t("Volume $percent%", "音量 $percent%")
+
     // Blocked words in titles
     val keywords get() = t("Blocked words", "屏蔽关键词")
     val keywordsText get() = t("Hide videos by words in their title", "按标题里的关键词隐藏视频")

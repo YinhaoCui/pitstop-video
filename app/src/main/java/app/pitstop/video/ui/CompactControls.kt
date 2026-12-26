@@ -46,7 +46,7 @@ import kotlinx.coroutines.delay
 /**
  * The controls on the small picture, in one line: play / pause, the progress bar with the time, full screen.
  * On the player page also the way back ([onBack]) and the ⋮ menu ([topEnd]) at the top. A tap shows or hides
- * them, a double tap pauses and plays; hidden, a thin line keeps showing the progress.
+ * them ([videoGestures] has the other gestures); hidden, a thin line keeps showing the progress.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +83,7 @@ internal fun BoxScope.CompactControls(
 
     // The queue of last time has its own play button in the middle: not covered by this.
     if (!s.restored) Box(
-        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { hub.togglePause() }, onTap = { shown = !shown }) },
+        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { shown = !shown }) },
     )
     if (!shown && !busy) {
         if (duration > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).drawBehind { track(fraction, color, FloatArray(0)) })

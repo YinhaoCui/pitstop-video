@@ -253,6 +253,7 @@ fun PlatformPickerDialog(onDismiss: () -> Unit) {
 fun qualityLabel(q: VideoQuality): String = when (q) {
     VideoQuality.AUTO -> S.qualityAuto
     VideoQuality.AUDIO -> S.qualityAudio
+    VideoQuality.P2160 -> "4K"
     else -> "${q.maxHeight}p"
 }
 

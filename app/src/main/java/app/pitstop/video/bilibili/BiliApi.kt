@@ -348,7 +348,8 @@ class BiliApi(
         suspend fun fastest(url: String) = fastestServer(servers[url] ?: listOf(url), overseas, headers) ?: url
         val dash = d.optJSONObject("dash")
         if (dash != null) {
-            val videos = dash.optJSONArray("video").objects().map {
+            // HDR (125) and Dolby Vision (126) show wrong colours on screens and decoders without them.
+            val videos = dash.optJSONArray("video").objects().filter { it.optInt("id") !in HDR_QNS }.map {
                 StreamSelector.VideoTrack(
                     width = it.optInt("width"),
                     url = url(it),
@@ -648,6 +649,7 @@ class BiliApi(
     )
 
     companion object {
+        private val HDR_QNS = setOf(125, 126)
         private const val SPEED_TEST_BYTES = 512L * 1024
         private const val SPEED_TEST_MS = 4_000L
         private const val UPLOADER_PAGE_SIZE = 30

@@ -44,6 +44,7 @@ class ResilienceTest {
 
     @Test
     fun qualityLadderSteps() {
+        assertEquals(1440, QualityLadder.lower(2160))
         assertEquals(720, QualityLadder.lower(1080))
         assertEquals(480, QualityLadder.lower(720))
         assertEquals(360, QualityLadder.lower(480))

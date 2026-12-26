@@ -1160,6 +1160,15 @@ class PlaybackHub(
         Settings.setPlaybackSpeed(PlaybackSpeed.snap(speed))
     }
 
+    /** Faster while a finger holds the picture (2×, or 3× when 2× is chosen already); the chosen speed again after. */
+    fun holdSpeed(on: Boolean): Float? {
+        if (!on) { applySpeed(); return null }
+        if (!_state.value.speedApplies || !player.playWhenReady) return null
+        val fast = if (Settings.playbackSpeed.value >= 2f) 3f else 2f
+        player.setPlaybackSpeed(fast)
+        return fast
+    }
+
     /** The chosen speed, or 1× for songs and live streams. Called when an item starts and when the speed changes. */
     private fun applySpeed() {
         val s = _state.value

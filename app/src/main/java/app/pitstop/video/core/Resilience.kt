@@ -42,7 +42,7 @@ fun isConnectionLoss(e: Throwable): Boolean =
     e is java.net.UnknownHostException || e is java.net.SocketException || e is java.net.SocketTimeoutException
 
 object QualityLadder {
-    val steps = listOf(1080, 720, 480, 360)
+    val steps = listOf(2160, 1440, 1080, 720, 480, 360)
 
     /** The next lower height cap, or null when already at the bottom. */
     fun lower(current: Int): Int? = steps.firstOrNull { it < current }

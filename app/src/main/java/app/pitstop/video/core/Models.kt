@@ -304,7 +304,7 @@ object StreamPolicy {
     @Volatile var liveQuality: String? = null
     @Volatile var liveLine: String? = null
     /** Lowered step by step when the connection keeps stalling; reset when the network changes, after a while, or by picking a quality. */
-    @Volatile var capHeight: Int = 1080
+    @Volatile var capHeight: Int = QualityLadder.steps.first()
     @Volatile private var chosenQuality: VideoQuality = VideoQuality.AUTO
     @Volatile private var meteredNow: Boolean = false
 
@@ -342,9 +342,12 @@ object StreamPolicy {
     }
 }
 
-/** Highest video height the user allows; [AUDIO] streams sound only (biggest data saving). */
+/**
+ * Highest video height the user allows; [AUDIO] streams sound only (biggest data saving). Above 1080p is only
+ * played when picked: it takes several times the data.
+ */
 enum class VideoQuality(val maxHeight: Int) {
-    AUTO(1080), P720(720), P480(480), P360(360), AUDIO(0),
+    AUTO(1080), P2160(2160), P1440(1440), P1080(1080), P720(720), P480(480), P360(360), AUDIO(0),
 }
 
 /** Thrown for problems the user can fix (sign in, grant permission...). Message is shown as-is. */
