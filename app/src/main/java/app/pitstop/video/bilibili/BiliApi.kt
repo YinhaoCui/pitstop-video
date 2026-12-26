@@ -2,6 +2,7 @@ package app.pitstop.video.bilibili
 
 import app.pitstop.video.core.Category
 import app.pitstop.video.core.Chapter
+import app.pitstop.video.core.CommentPage
 import app.pitstop.video.core.BlockedCategory
 import kotlinx.coroutines.CancellationException
 import app.pitstop.video.core.I18n
@@ -265,6 +266,31 @@ class BiliApi(
     }
 
     suspend fun cidOf(bvid: String): Long = view(bvid).cid
+
+    /** A video's comments, hot first. [offset]: the previous page's cursor. Visitors only get the first few. */
+    suspend fun comments(aid: Long, offset: String?): CommentPage = commentsOrClosed {
+        val d = wbiData(
+            "https://api.bilibili.com/x/v2/reply/wbi/main",
+            mapOf(
+                "type" to "1", "oid" to aid.toString(), "mode" to "3", "plat" to "1", "web_location" to "1315875",
+                "pagination_str" to JSONObject().put("offset", offset.orEmpty()).toString(),
+            ),
+        )
+        BiliComments.page(d, first = offset == null, signedIn = cookies.loggedIn.value)
+    }
+
+    /** One page (from 1) of the replies to comment [root]. */
+    suspend fun commentReplies(aid: Long, root: String, page: Int): CommentPage = commentsOrClosed {
+        ensureDeviceId()
+        val d = data("https://api.bilibili.com/x/v2/reply/reply?type=1&oid=$aid&root=$root&pn=$page&ps=${BiliComments.REPLIES}")
+        BiliComments.replies(d, root, page, signedIn = cookies.loggedIn.value)
+    }
+
+    private inline fun commentsOrClosed(load: () -> CommentPage): CommentPage = try {
+        load()
+    } catch (e: BiliException) {
+        if (e.code in BiliComments.CLOSED) CommentPage(emptyList(), closed = true) else throw e
+    }
 
     private class OwnerCancelled : java.io.IOException("player info cancelled")
 

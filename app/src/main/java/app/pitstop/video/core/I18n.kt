@@ -579,6 +579,46 @@ class Strings(val language: AppLanguage) {
             .apply { timeZone = if (at.dateOnly) java.util.TimeZone.getTimeZone("UTC") else zone }.format(java.util.Date(at.ms))
     }
     val nowPlaying get() = t("Now playing", "正在播放")
+
+    // Comments
+    val comments get() = t("Comments", "评论")
+    val commentsNone get() = t("No comments yet", "还没有评论")
+    val commentsClosed get() = t("Comments are turned off for this video", "此视频的评论区已关闭")
+    val commentsSignIn get() = t("Sign in to Bilibili to see more comments", "登录哔哩哔哩后可查看更多评论")
+    val commentPinned get() = t("Pinned", "置顶")
+    val commentPicture get() = t("[Picture]", "[图片]")
+    val commentShowMore get() = t("Show more", "展开")
+    val commentShowLess get() = t("Show less", "收起")
+    val commentMoreReplies get() = t("More replies", "更多回复")
+    fun commentLikes(n: Long) = t(if (n == 1L) "1 like" else "${shortCount(n)} likes", "${shortCount(n)} 赞")
+    /** 0: the platform has replies but doesn't say how many. */
+    fun commentReplies(n: Int) = if (n <= 0) t("Replies", "回复") else t(if (n == 1) "1 reply" else "${shortCount(n.toLong())} replies", "${shortCount(n.toLong())} 条回复")
+    /** 1234 -> "1.2K" / "1234", 56789 -> "56K" / "5.6万" (rounded down). */
+    fun shortCount(n: Long): String {
+        val (unit, name) = when {
+            language == AppLanguage.ZH -> if (n >= 100_000_000) 100_000_000L to "亿" else 10_000L to "万"
+            n >= 1_000_000_000 -> 1_000_000_000L to "B"
+            n >= 1_000_000 -> 1_000_000L to "M"
+            else -> 1_000L to "K"
+        }
+        if (n < unit) return n.toString()
+        val tenths = n * 10 / unit
+        return (if (tenths >= 100 || tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}") + name
+    }
+    /** How long ago [ms] was. Only ever one unit: YouTube itself says no more than "2 years ago". */
+    fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
+        val min = (now - ms) / 60_000
+        fun en(n: Long, unit: String) = if (n == 1L) "1 $unit ago" else "$n ${unit}s ago"
+        val days = min / 1440
+        return when {
+            min < 1 -> t("just now", "刚刚")
+            min < 60 -> t(en(min, "minute"), "$min 分钟前")
+            days < 1 -> (min / 60).let { t(en(it, "hour"), "$it 小时前") }
+            days < 30 -> t(en(days, "day"), "$days 天前")
+            days < 365 -> (days / 30).coerceAtMost(11).let { t(en(it, "month"), "$it 个月前") }
+            else -> (days / 365).let { t(en(it, "year"), "$it 年前") }
+        }
+    }
     val carPickSomething get() = t("Pick something in Browse.", "在“浏览”里选一个开始播放。")
     val close get() = t("Close", "关闭")
     val cancel get() = t("Cancel", "取消")

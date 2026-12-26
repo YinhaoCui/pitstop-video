@@ -4,6 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,12 +34,23 @@ import app.pitstop.video.core.formatDuration
 import app.pitstop.video.player.HubState
 import app.pitstop.video.player.SleepChoice
 
-/** Under the phone player: the chapters (the one playing; tap to pick another). */
+/** Under the phone player: the video's comments and its chapters (the one playing; tap to pick another). */
 @Composable
 internal fun PlayerExtrasRow(graph: AppGraph, s: HubState) {
-    // Chapter titles are text to read: not on a car screen while the car moves.
-    if (s.current == null || s.chapters.isEmpty() || s.lockedHere()) return
-    Box(Modifier.padding(horizontal = 4.dp)) { ChapterChip(graph, s) }
+    val item = s.current ?: return
+    // Text to read: not on a car screen while the car moves.
+    if (s.lockedHere()) return
+    val comments = remember(item.source) { graph.sources.any { it.id == item.source && it.supportsComments } }
+    if (!comments && s.chapters.isEmpty()) return
+    var reading by remember(item) { mutableStateOf(false) }
+    if (reading) CommentsSheet(graph, item) { reading = false }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (comments) AssistChip(onClick = { reading = true }, label = { Text(S.comments, maxLines = 1) })
+        if (s.chapters.isNotEmpty()) ChapterChip(graph, s)
+    }
 }
 
 /** The sleep timer's time left, counted down every second; null while it is off. */

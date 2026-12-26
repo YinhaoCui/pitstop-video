@@ -2,6 +2,7 @@ package app.pitstop.video.youtube
 
 import app.pitstop.video.core.COLLECTION_PREFIX
 import app.pitstop.video.core.Chapter
+import app.pitstop.video.core.CommentPage
 import app.pitstop.video.core.cleanChapters
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.Feed
@@ -24,10 +25,13 @@ import app.pitstop.video.core.Category
 import app.pitstop.video.core.categoryKey
 import app.pitstop.video.newpipe.CategoryKeys
 import app.pitstop.video.newpipe.NewPipePager
+import app.pitstop.video.newpipe.PageStore
 import app.pitstop.video.newpipe.StreamInfoCache
 import app.pitstop.video.newpipe.publishedAt
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.comments.CommentsInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.ServiceList
@@ -293,6 +297,32 @@ class YouTubeSource(private val account: YouTubeAccount) : VideoSource {
 
     override suspend fun published(item: VideoItem): Published? = withContext(Dispatchers.IO) {
         StreamInfoCache.cached(ServiceList.YouTube, item.id).uploadDate?.offsetDateTime()?.let(::publishedAt)
+    }
+
+    override val supportsComments get() = true
+
+    /** NewPipe's handles to more comments and to each comment's replies. Every comment may hold one, so many are kept. */
+    private val commentPages = PageStore<Page>(max = 2000)
+
+    override suspend fun comments(item: VideoItem, cursor: String?): CommentPage = withContext(Dispatchers.IO) {
+        if (cursor != null) return@withContext moreComments(item, cursor)
+        val info = CommentsInfo.getInfo(ServiceList.YouTube, item.id)
+        CommentPage(
+            info.relatedItems.map { YouTubeComments.comment(it, commentPages::keep) },
+            next = info.nextPage?.let(commentPages::keep),
+            total = info.commentsCount.takeIf { it > 0 }?.toLong(),
+            closed = info.isCommentsDisabled,
+        )
+    }
+
+    override suspend fun commentReplies(item: VideoItem, cursor: String): CommentPage =
+        withContext(Dispatchers.IO) { moreComments(item, cursor) }
+
+    /** Blocking. Replies continue the same way as the comments themselves. */
+    private fun moreComments(item: VideoItem, cursor: String): CommentPage {
+        val page = commentPages[cursor] ?: return CommentPage(emptyList())
+        val more = CommentsInfo.getMoreItems(ServiceList.YouTube, item.id, page)
+        return CommentPage(more.items.map { YouTubeComments.comment(it, commentPages::keep) }, more.nextPage?.let(commentPages::keep))
     }
 
     private fun toItem(s: StreamInfoItem) = VideoItem(

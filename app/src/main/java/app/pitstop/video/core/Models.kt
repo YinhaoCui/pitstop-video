@@ -235,7 +235,45 @@ interface VideoSource {
 
     /** When [item] was published, for the player page; null when the platform doesn't say. */
     suspend fun published(item: VideoItem): Published? = null
+
+    /** True when [comments] works for this platform's videos. */
+    val supportsComments: Boolean get() = false
+
+    /** The video's comments, best first: [cursor] null for the first page, then the previous page's [CommentPage.next]. */
+    suspend fun comments(item: VideoItem, cursor: String?): CommentPage = CommentPage(emptyList())
+
+    /** The replies to one comment: its [Comment.repliesCursor], then the previous page's [CommentPage.next]. */
+    suspend fun commentReplies(item: VideoItem, cursor: String): CommentPage = CommentPage(emptyList())
 }
+
+/** One comment (or reply), as plain text. */
+data class Comment(
+    val id: String,
+    val author: String,
+    val text: String,
+    val avatarUrl: String? = null,
+    /** Null when the platform doesn't say. */
+    val likes: Long? = null,
+    val timeMs: Long? = null,
+    /** The platform's own wording, for when [timeMs] is unknown. */
+    val timeText: String? = null,
+    val replyCount: Int = 0,
+    /** What [VideoSource.commentReplies] starts from; null when there are no replies to load. */
+    val repliesCursor: String? = null,
+    val pinned: Boolean = false,
+)
+
+/** One page of comments; [next] is the cursor for the following page, null at the end. */
+data class CommentPage(
+    val items: List<Comment>,
+    val next: String? = null,
+    /** All comments of the video, replies included, where the platform says so. */
+    val total: Long? = null,
+    /** The uploader or the platform turned comments off. */
+    val closed: Boolean = false,
+    /** The platform holds the rest back from visitors who aren't signed in. */
+    val signInForMore: Boolean = false,
+)
 
 /** When a video was published (epoch ms). [dateOnly]: only the day is known, [ms] is its midnight in UTC. */
 data class Published(val ms: Long, val dateOnly: Boolean = false)
