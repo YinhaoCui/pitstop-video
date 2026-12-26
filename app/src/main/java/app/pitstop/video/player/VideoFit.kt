@@ -5,6 +5,14 @@ package app.pitstop.video.player
  * orientation and the picture-in-picture window. Pure math (no Android types) so it is unit-tested.
  */
 object VideoFit {
+    private val STEPS = listOf(144, 240, 360, 480, 720, 1080, 1440, 2160, 4320)
+
+    /** The usual name of a resolution (1080 for "1080p"): a wide film of 1920x800 and an upright 1080x1920 clip are 1080p too. */
+    fun resolution(width: Int, height: Int): Int {
+        val lines = maxOf(minOf(width, height), maxOf(width, height) * 9 / 16)
+        return STEPS.minBy { kotlin.math.abs(it - lines) }
+    }
+
     /** The inline player never gets taller than a square (the page below stays visible) nor flatter than 21:9. */
     const val INLINE_MIN = 1f
     const val INLINE_MAX = 21f / 9f

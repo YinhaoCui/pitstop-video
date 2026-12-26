@@ -248,7 +248,7 @@ class PlaybackHub(
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 val aspect = VideoFit.aspect(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio) ?: return
-                _state.update { it.copy(videoAspect = aspect, videoLines = minOf(videoSize.width, videoSize.height)) }
+                _state.update { it.copy(videoAspect = aspect, videoLines = VideoFit.resolution(videoSize.width, videoSize.height)) }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
