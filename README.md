@@ -139,7 +139,9 @@ or NetEase instead.
 - **Speed** 0.5× to 2× for videos, remembered for the next one. Songs and live streams
   play at 1×.
 - **Gestures**: double-tap the left / right of the picture for ∓10 s, the middle to pause, hold to play faster;
-  in full screen swipe sideways to seek, up / down on the left for brightness and on the right for volume.
+  swipe sideways to seek, up / down on the left for brightness and on the right for volume. On the list pages
+  a sideways swipe changes the platform, then the page (Video / Music / Live); on the bar at the bottom
+  swipe up to open the player, left / right for the next / previous item.
 - **Comments** (YouTube, Bilibili, read-only) and **bullet comments** over Bilibili videos (how much of the
   picture they cover, or off, is in the player's ⋮ panel).
 - **Sleep timer**: pause after 15, 30 or 60 minutes, or at the end of the current item.

@@ -70,6 +70,8 @@ open class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The app was still running without a screen: straight back to where the user was.
+        val returning = UiMemory.state != null
         setContent {
             val language by I18n.language.collectAsState()
             CompositionLocalProvider(LocalStrings provides I18n.forLanguage(language), LocalCarInstance provides carInstance, LocalAppGraph provides graph) {
@@ -82,7 +84,7 @@ open class MainActivity : ComponentActivity() {
                         onFullscreenChange = ::setFullscreen,
                     )
                     // Cold start only (not on rotation / return from background / car display).
-                    if (savedInstanceState == null && !inPip.value && !carInstance) OpeningScreen()
+                    if (savedInstanceState == null && !returning && !inPip.value && !carInstance) OpeningScreen()
                 }
             }
             }
