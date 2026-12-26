@@ -72,7 +72,7 @@ class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View
         val w = width.toFloat()
         val h = height.toFloat()
         canvas.drawColor(0xFF141217.toInt())
-        cover?.let { drawCover(canvas, it, w, h) }
+        cover?.let { drawDimmedCover(canvas, it, w, h, coverSrc, coverDst, coverPaint) }
         if (lines.isEmpty() || w <= 0 || h <= 0) return
         val pad = maxOf(w * 0.05f, 16 * density)
 
@@ -84,7 +84,7 @@ class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View
         if (headerRaw != cachedHeaderKey || headerMaxW != cachedHeaderWidth) {
             cachedHeaderKey = headerRaw
             cachedHeaderWidth = headerMaxW
-            cachedHeaderText = ellipsize(headerRaw, small, headerMaxW)
+            cachedHeaderText = ellipsizeText(headerRaw, small, headerMaxW)
         }
         canvas.drawText(cachedHeaderText, pad, pad + small.textSize, small)
 
@@ -139,26 +139,10 @@ class KtvLyricsView(context: Context, private val positionMs: () -> Long) : View
         line.translation?.let { tr ->
             small.textSize = (fill.textSize * 0.5f).coerceAtLeast(12 * density)
             small.color = 0xFFB8B0C8.toInt()
-            val text = ellipsize(tr, small, maxW)
+            val text = ellipsizeText(tr, small, maxW)
             val tx = if (left) l else r - small.measureText(text)
             canvas.drawText(text, tx, baseline + small.textSize * 1.4f, small)
         }
         canvas.restore()
-    }
-
-    private fun drawCover(canvas: Canvas, bmp: Bitmap, w: Float, h: Float) {
-        // Centre-crop the cover over the whole view, dimmed.
-        val scale = maxOf(w / bmp.width, h / bmp.height)
-        val sw = w / scale
-        val sh = h / scale
-        coverSrc.set(((bmp.width - sw) / 2).toInt(), ((bmp.height - sh) / 2).toInt(), ((bmp.width + sw) / 2).toInt(), ((bmp.height + sh) / 2).toInt())
-        coverDst.set(0f, 0f, w, h)
-        canvas.drawBitmap(bmp, coverSrc, coverDst, coverPaint)
-    }
-
-    private fun ellipsize(text: String, paint: Paint, maxW: Float): String {
-        if (paint.measureText(text) <= maxW) return text
-        val n = paint.breakText(text, true, maxW - paint.measureText("…"), null)
-        return text.take(n.coerceAtLeast(0)) + "…"
     }
 }

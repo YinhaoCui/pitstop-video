@@ -39,6 +39,7 @@ class BackupTest {
             creators = listOf(Creator(SourceId.YOUTUBE, "", "Spammer")),
             videos = listOf(BlockedVideo(SourceId.BILIBILI, "BV1", "Bad")),
             categories = listOf(BlockedCategory(SourceId.TWITCH, "g1", "Game")),
+            keywords = listOf("spoiler"),
         ),
         later = LaterItems(watch = listOf(v("w")), listen = listOf(v("2", SourceId.NETEASE))),
         history = listOf(HistoryEntry(v("h"), 1_700_000_000_000, 60_000, 900_000), HistoryEntry(v("3", SourceId.NETEASE), 1_600_000_000_000)),
@@ -91,7 +92,7 @@ class BackupTest {
         assertEquals(listOf("p1", "new0"), merged.map { it.id })
         assertEquals(full().playlists, BackupMerge.playlists(have, full().playlists, RestoreMode.REPLACE))
 
-        val mine = listOf(Creator(SourceId.YOUTUBE, "UCx", "Channel"), Creator(SourceId.PEERTUBE, "p", "P"))
+        val mine = listOf(Creator(SourceId.YOUTUBE, "UCx", "Channel"), Creator(SourceId.SOUNDCLOUD, "p", "P"))
         assertEquals(listOf("UCx", "p", "123"), BackupMerge.follows(mine, full().follows!!, RestoreMode.MERGE).map { it.id })
         assertEquals(full().follows, BackupMerge.follows(mine, full().follows!!, RestoreMode.REPLACE))
 
@@ -100,6 +101,7 @@ class BackupTest {
         assertEquals(1, blocks.creators.size) // same creator by name on the YouTube side
         assertEquals(2, blocks.videos.size)
         assertEquals(1, blocks.categories.size)
+        assertEquals(listOf("spoiler"), blocks.keywords)
         assertEquals(full().blocklist, BackupMerge.blocklist(myBlocks, full().blocklist!!, RestoreMode.REPLACE))
 
         val myLater = LaterItems(watch = listOf(v("w"), v("mine")))

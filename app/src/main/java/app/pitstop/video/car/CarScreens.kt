@@ -171,7 +171,7 @@ class PlayerScreen(carContext: CarContext, private val hub: PlaybackHub) : Scree
 
 /**
  * The current playlist / queue (including Bilibili parts). Tap an entry to jump to it. Above it, short
- * one-tap rows: the speed (videos and podcasts), the sleep timer and, while parked, the chapters.
+ * one-tap rows: the speed (videos), the sleep timer and, while parked, the chapters.
  */
 class QueueScreen(carContext: CarContext, private val hub: PlaybackHub) : Screen(carContext) {
     init {

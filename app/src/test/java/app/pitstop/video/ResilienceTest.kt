@@ -1,5 +1,6 @@
 package app.pitstop.video
 
+import app.pitstop.video.core.Published
 import app.pitstop.video.core.QualityLadder
 import app.pitstop.video.core.StallTracker
 import app.pitstop.video.core.SkipLimit
@@ -43,10 +44,29 @@ class ResilienceTest {
 
     @Test
     fun qualityLadderSteps() {
+        assertEquals(1440, QualityLadder.lower(2160))
         assertEquals(720, QualityLadder.lower(1080))
         assertEquals(480, QualityLadder.lower(720))
         assertEquals(360, QualityLadder.lower(480))
         assertNull(QualityLadder.lower(360))
+    }
+
+    @Test
+    fun loweredQualityComesBackAfterAWhile() {
+        assertFalse(QualityLadder.recovered(1_000, 1_000 + 9 * 60_000))
+        assertTrue(QualityLadder.recovered(1_000, 1_000 + 10 * 60_000))
+    }
+
+    @Test
+    fun publishedTimeInBothLanguages() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val ms = 1_798_275_600_000L // 2026-12-26 09:00 UTC
+        assertEquals("2026年12月26日", app.pitstop.video.core.Strings(app.pitstop.video.core.AppLanguage.ZH).published(Published(ms), utc))
+        assertEquals("Dec 26, 2026", app.pitstop.video.core.Strings(app.pitstop.video.core.AppLanguage.EN).published(Published(ms), utc))
+        // Only the day is known (YouTube): the same day in every time zone.
+        val day = app.pitstop.video.newpipe.publishedAt(java.time.OffsetDateTime.parse("2026-12-26T00:00:00Z"))
+        val toronto = java.util.TimeZone.getTimeZone("America/Toronto")
+        assertEquals("2026年12月26日", app.pitstop.video.core.Strings(app.pitstop.video.core.AppLanguage.ZH).published(day, toronto))
     }
 
     @Test

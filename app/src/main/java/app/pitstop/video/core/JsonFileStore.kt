@@ -64,14 +64,14 @@ internal fun <T> readJsonOrBackup(file: File, tag: String, default: () -> T, dec
  * Mutations update memory immediately under a lock and coalesce disk writes on [Dispatchers.IO].
  */
 internal class JsonFileStore<T>(
-    private val file: File,
+    @Volatile private var file: File?,
     private val tag: String,
-    default: () -> T,
+    private val default: () -> T,
     private val encode: (T) -> String,
-    decode: (String) -> T,
+    private val decode: (String) -> T,
     private val debounceMs: Long = 200L,
 ) {
-    private val _state = MutableStateFlow(readJsonOrBackup(file, tag, default, decode))
+    private val _state = MutableStateFlow(file?.let { readJsonOrBackup(it, tag, default, decode) } ?: default())
     val state: StateFlow<T> = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -80,6 +80,16 @@ internal class JsonFileStore<T>(
     private var pending: Job? = null
 
     val value: T get() = _state.value
+
+    /** Rebinds this store to [newFile], cancelling any pending write and loading its contents. */
+    fun rebind(newFile: File): T = synchronized(stateLock) {
+        pending?.cancel()
+        pending = null
+        file = newFile
+        val loaded = readJsonOrBackup(newFile, tag, default, decode)
+        _state.value = loaded
+        loaded
+    }
 
     fun mutate(transform: (T) -> T): Boolean {
         val changed = synchronized(stateLock) {
@@ -126,9 +136,10 @@ internal class JsonFileStore<T>(
     }
 
     private suspend fun writeNow() {
+        val target = file ?: return
         writeLock.withLock {
             val snapshot = _state.value
-            runCatching { atomicWriteText(file, encode(snapshot)) }
+            runCatching { atomicWriteText(target, encode(snapshot)) }
                 .onFailure { ErrorLog.record(tag, "save", it.javaClass.simpleName) }
         }
     }

@@ -2,8 +2,13 @@ package app.pitstop.video.bilibili
 
 import app.pitstop.video.core.Category
 import app.pitstop.video.core.Chapter
+import app.pitstop.video.core.CommentPage
 import app.pitstop.video.core.BlockedCategory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import app.pitstop.video.core.Danmaku
+import app.pitstop.video.core.await
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.DESKTOP_UA
@@ -241,7 +246,14 @@ class BiliApi(
     }
 
     data class Page(val cid: Long, val page: Int, val name: String, val durationSec: Long)
-    data class View(val title: String, val author: String?, val cover: String?, val cid: Long, val pages: List<Page>)
+    data class View(val title: String, val author: String?, val cover: String?, val cid: Long, val pages: List<Page>, val publishedMs: Long? = null)
+
+    /** Publish times of the videos looked at last ([view] is asked before each one plays anyway). */
+    private val published = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Long>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>) = size > 50
+    })
+
+    suspend fun publishedMs(bvid: String): Long? = published[bvid] ?: view(bvid).publishedMs
 
     suspend fun view(bvid: String): View {
         val d = data("https://api.bilibili.com/x/web-interface/view?bvid=$bvid")
@@ -253,10 +265,36 @@ class BiliApi(
             pages = d.optJSONArray("pages").objects().map {
                 Page(it.getLong("cid"), it.optInt("page"), it.optString("part"), it.optLong("duration"))
             },
+            publishedMs = d.optLong("pubdate").takeIf { it > 0 }?.times(1000)?.also { published[bvid] = it },
         )
     }
 
     suspend fun cidOf(bvid: String): Long = view(bvid).cid
+
+    /** A video's comments, hot first. [offset]: the previous page's cursor. Visitors only get the first few. */
+    suspend fun comments(aid: Long, offset: String?): CommentPage = commentsOrClosed {
+        val d = wbiData(
+            "https://api.bilibili.com/x/v2/reply/wbi/main",
+            mapOf(
+                "type" to "1", "oid" to aid.toString(), "mode" to "3", "plat" to "1", "web_location" to "1315875",
+                "pagination_str" to JSONObject().put("offset", offset.orEmpty()).toString(),
+            ),
+        )
+        BiliComments.page(d, first = offset == null, signedIn = cookies.loggedIn.value)
+    }
+
+    /** One page (from 1) of the replies to comment [root]. */
+    suspend fun commentReplies(aid: Long, root: String, page: Int): CommentPage = commentsOrClosed {
+        ensureDeviceId()
+        val d = data("https://api.bilibili.com/x/v2/reply/reply?type=1&oid=$aid&root=$root&pn=$page&ps=${BiliComments.REPLIES}")
+        BiliComments.replies(d, root, page, signedIn = cookies.loggedIn.value)
+    }
+
+    private inline fun commentsOrClosed(load: () -> CommentPage): CommentPage = try {
+        load()
+    } catch (e: BiliException) {
+        if (e.code in BiliComments.CLOSED) CommentPage(emptyList(), closed = true) else throw e
+    }
 
     private class OwnerCancelled : java.io.IOException("player info cancelled")
 
@@ -300,6 +338,26 @@ class BiliApi(
     suspend fun chapters(bvid: String, cid: Long): List<Chapter> =
         BiliSubtitles.chapters(playerInfo(bvid, cid))
 
+    /** The bullet comments of one six-minute [segment] (from 1) of a part; works signed out. */
+    suspend fun danmaku(cid: Long, segment: Int): List<Danmaku> {
+        ensureDeviceId()
+        val url = "https://api.bilibili.com/x/v2/dm/web/seg.so?type=1&oid=$cid&segment_index=$segment"
+        return http.newCall(Request.Builder().url(url).build()).await().use { resp ->
+            // A segment without comments (or past the end) is answered "not modified".
+            if (resp.code == 304) return emptyList()
+            if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code} for /x/v2/dm/web/seg.so")
+            withContext(Dispatchers.IO) {
+                val bytes = resp.body?.bytes() ?: ByteArray(0)
+                // Errors are JSON with status 200.
+                if (resp.header("Content-Type").orEmpty().contains("json")) {
+                    val json = JSONObject(String(bytes))
+                    throw BiliException(json.optInt("code"), json.optString("message"))
+                }
+                BiliDanmaku.parse(bytes)
+            }
+        }
+    }
+
     /** Uploaded + AI subtitles for one part, converted to WebVTT files. AI ones usually need login. */
     suspend fun subtitles(bvid: String, cid: Long): List<SubtitleTrack> {
         val list = runCatching {
@@ -340,7 +398,8 @@ class BiliApi(
         suspend fun fastest(url: String) = fastestServer(servers[url] ?: listOf(url), overseas, headers) ?: url
         val dash = d.optJSONObject("dash")
         if (dash != null) {
-            val videos = dash.optJSONArray("video").objects().map {
+            // HDR (125) and Dolby Vision (126) show wrong colours on screens and decoders without them.
+            val videos = dash.optJSONArray("video").objects().filter { it.optInt("id") !in HDR_QNS }.map {
                 StreamSelector.VideoTrack(
                     width = it.optInt("width"),
                     url = url(it),
@@ -602,7 +661,9 @@ class BiliApi(
         val winner = CompletableDeferred<String>()
         val failed = java.util.concurrent.atomic.AtomicInteger()
         val calls = candidates.map { url ->
-            val request = Request.Builder().url(url).header("Range", "bytes=0-${SPEED_TEST_BYTES - 1}")
+            // Open-ended, as the player asks: Akamai gives the first bytes when asked for just those, but answers
+            // 403 to this (Dec 2026). Tested the other way it won, and the video started ten seconds late.
+            val request = Request.Builder().url(url).header("Range", "bytes=0-")
                 .apply { headers.forEach { (k, v) -> header(k, v) } }.build()
             http.newCall(request).also { call ->
                 call.enqueue(object : Callback {
@@ -640,6 +701,7 @@ class BiliApi(
     )
 
     companion object {
+        private val HDR_QNS = setOf(125, 126)
         private const val SPEED_TEST_BYTES = 512L * 1024
         private const val SPEED_TEST_MS = 4_000L
         private const val UPLOADER_PAGE_SIZE = 30

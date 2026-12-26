@@ -130,14 +130,6 @@ fun DownloadDialog(graph: AppGraph, item: VideoItem, onDismiss: () -> Unit) {
     )
 }
 
-@Composable
-private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = checked, onCheckedChange = onChange)
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
 /** Where phone downloads go (Download/Pitstop or a folder from the system picker), with Change / Default. */
 @Composable
 fun PhoneFolderRow(graph: AppGraph, modifier: Modifier = Modifier) {

@@ -212,8 +212,6 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
     // points at a different item than the one that was ticked.
     val selection = rememberItemSelection(p.id, p.items)
     var confirmRemove by remember { mutableStateOf(false) }
-    var showDuplicates by remember { mutableStateOf(false) }
-    if (showDuplicates) DuplicatesDialog(graph, p) { showDuplicates = false }
     var showSortFilter by remember { mutableStateOf(false) }
     if (showSortFilter) SortFilterDialog(
         null, emptyList(), emptyMap(), view, platforms = p.items.map { it.source }.distinct(),
@@ -263,7 +261,6 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
         if (!selecting) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SortFilterChip(active = !view.isDefault) { showSortFilter = true }
             TextButton(onClick = { selection.set(emptySet()) }, enabled = shownItems.isNotEmpty()) { Text(S.select) }
-            TextButton(onClick = { showDuplicates = true }, enabled = p.items.size > 1) { Text(S.findDuplicates) }
             // Sorted but nothing filtered out: the new order can be kept.
             if (view.sort != ListSort.DEFAULT && shownItems.size == p.items.size) {
                 TextButton(onClick = { graph.playlists.reorder(p.id, shownItems); view = view.copy(sort = ListSort.DEFAULT) }) { Text(S.keepThisOrder) }
@@ -393,8 +390,7 @@ fun AddToPlaylistDialog(graph: AppGraph, item: VideoItem, onDismiss: () -> Unit)
         },
         songs = songs, newName = if (isFolder) item.title else "",
         onDownload = if (!isFolder && graph.downloads.canDownload(item)) ({ downloading = true }) else null,
-        // A podcast show is a folder of episodes and also their "creator": following it is following the show.
-        star = item.takeIf { !isFolder || it.source == SourceId.PODCASTS },
+        star = item.takeIf { !isFolder },
         onDismiss = onDismiss,
     )
 }
@@ -418,7 +414,7 @@ private fun ItemMenuDialog(
     songs: List<VideoItem>,
     newName: String,
     onDownload: (() -> Unit)?,
-    /** A single item (not a folder, except a podcast show): offer to follow its creator. */
+    /** A single item (not a folder): offer to follow its creator. */
     star: VideoItem? = null,
     onDismiss: () -> Unit,
 ) {

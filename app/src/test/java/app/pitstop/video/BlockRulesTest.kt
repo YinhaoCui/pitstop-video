@@ -61,11 +61,28 @@ class BlockRulesTest {
         assertTrue(m.blocks(VideoItem(SourceId.BILI_LIVE, "9", "t", category = Category("2:999", "新游戏", "网游")), null))
     }
 
+    @Test fun keywordsMatchTitlesOnEveryPlatform() {
+        fun hides(word: String, title: String, source: SourceId = SourceId.YOUTUBE) =
+            BlockMatcher(BlockRules(keywords = listOf(word))).blocks(VideoItem(source, "x", title), null)
+        assertTrue(hides("炉石", "【炉石传说】有些人开局就赢了"))
+        assertTrue(hides("炉石", "炉 石 新版本", SourceId.BILI_LIVE))
+        assertTrue(hides("ＲＯＢＬＯＸ", "Roblox THINK FAST"))
+        // Latin words match whole words, also right beside Chinese text.
+        assertFalse(hides("cat", "Education category"))
+        assertTrue(hides("CS", "看CS比赛"))
+        assertTrue(hides("brawl stars", "BRAWL  STARS news"))
+        assertTrue(hides("c++", "Learn C++ fast"))
+        assertFalse(hides(" ", "anything"))
+        // The user's own files always show.
+        assertFalse(hides("炉石", "炉石录像", SourceId.LOCAL))
+    }
+
     @Test fun codecRoundTripsAndReadsTheOldCreatorArray() {
         val rules = BlockRules(
             creators = listOf(Creator(SourceId.BILIBILI, "1", "up")),
             videos = listOf(BlockedVideo(SourceId.YOUTUBE, "v", "title")),
             categories = listOf(BlockedCategory(SourceId.TWITCH, "Chess", "Chess")),
+            keywords = listOf("炉石", "roblox"),
         )
         assertEquals(rules, BlockCodec.decode(BlockCodec.encode(rules)))
         val old = """[{"source":"BILIBILI","id":"7","name":"someone"}]"""

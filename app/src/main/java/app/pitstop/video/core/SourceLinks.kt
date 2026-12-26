@@ -3,7 +3,7 @@ package app.pitstop.video.core
 /**
  * The page of an item on its own platform ("Open in YouTube" / "在 Bilibili 打开"): the video, song or
  * live room as the platform's site (or app, which handles the same links) shows it. Pure; unit-tested.
- * Null where there is no such page: local files, podcasts and radio (their links are the audio itself).
+ * Null where there is no such page: local files.
  */
 object SourceLinks {
     fun webUrl(item: VideoItem): String? {
@@ -27,9 +27,9 @@ object SourceLinks {
                 else -> null
             }
             // NewPipe items carry their page URL as the id (playlists too, behind the collection prefix).
-            SourceId.SOUNDCLOUD, SourceId.BANDCAMP, SourceId.PEERTUBE -> id.removePrefix(COLLECTION_PREFIX).takeIf(::isWeb)
+            SourceId.SOUNDCLOUD -> id.removePrefix(COLLECTION_PREFIX).takeIf(::isWeb)
             SourceId.GDRIVE -> id.removePrefix("gp:").takeIf { DRIVE_ID.matches(it) }?.let { "https://drive.google.com/file/d/$it/view" }
-            SourceId.LOCAL, SourceId.LOCAL_MUSIC, SourceId.PODCASTS, SourceId.RADIO -> null
+            SourceId.LOCAL, SourceId.LOCAL_MUSIC -> null
         }
     }
 

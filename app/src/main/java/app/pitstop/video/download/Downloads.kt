@@ -136,7 +136,7 @@ class Downloads(
      * YouTube Music are streaming-only unless the build opts in ([BuildConfig.YOUTUBE_DOWNLOADS]).
      */
     fun canDownload(item: VideoItem): Boolean =
-        !item.source.live && item.source != SourceId.RADIO && !item.id.startsWith(COLLECTION_PREFIX) &&
+        !item.source.live && !item.id.startsWith(COLLECTION_PREFIX) &&
             (BuildConfig.YOUTUBE_DOWNLOADS || item.source !in STREAM_ONLY) &&
             !source(item.source).isFolder(item)
 

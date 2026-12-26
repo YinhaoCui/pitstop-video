@@ -55,8 +55,6 @@ class DrivingMonitor(private val context: Context) {
     val moving: StateFlow<Boolean> = _moving.asStateFlow()
     private val _signal = MutableStateFlow(Signal.NONE)
     val signal: StateFlow<Signal> = _signal.asStateFlow()
-    private val _speedMps = MutableStateFlow<Float?>(null)
-    val speedMps: StateFlow<Float?> = _speedMps.asStateFlow()
 
     private var lastCarSpeedAt = -5_000L
 
@@ -74,7 +72,6 @@ class DrivingMonitor(private val context: Context) {
     }
 
     private fun report(mps: Float) {
-        _speedMps.value = mps
         _moving.value = latch.update(mps, SystemClock.elapsedRealtime())
     }
 

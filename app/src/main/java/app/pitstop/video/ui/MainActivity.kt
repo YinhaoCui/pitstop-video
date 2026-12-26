@@ -31,7 +31,10 @@ import app.pitstop.video.core.Strings
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import app.pitstop.video.AppGraph
 import app.pitstop.video.graph
+
+val LocalAppGraph = androidx.compose.runtime.staticCompositionLocalOf<AppGraph> { error("LocalAppGraph not provided") }
 
 /**
  * The app's screen. The phone opens [MainActivity]; Android Auto opens [CarDisplayActivity] on the car
@@ -69,7 +72,7 @@ open class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val language by I18n.language.collectAsState()
-            CompositionLocalProvider(LocalStrings provides I18n.forLanguage(language), LocalCarInstance provides carInstance) {
+            CompositionLocalProvider(LocalStrings provides I18n.forLanguage(language), LocalCarInstance provides carInstance, LocalAppGraph provides graph) {
             PitstopTheme {
                 androidx.compose.foundation.layout.Box {
                     AppRoot(

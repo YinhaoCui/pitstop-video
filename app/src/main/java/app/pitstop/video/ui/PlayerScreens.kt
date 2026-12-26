@@ -57,6 +57,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pitstop.video.AppGraph
 import app.pitstop.video.R
@@ -124,23 +131,37 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
     // Something else starts playing (picked on that page): back to the player.
     androidx.compose.runtime.LaunchedEffect(s.current?.id) { creatorOpen = null }
     creatorOpen?.let { c ->
-        CreatorPage(graph, graph.source(c.source), c.id, c.name, onBack = { creatorOpen = null })
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            CreatorPage(graph, graph.source(c.source), c.id, c.name, onBack = { creatorOpen = null })
+        }
         return
     }
     val videoHere = !s.shownElsewhere() && !s.isMusic
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (videoHere) LightStatusIcons()
+    val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    val padding = if (videoHere) Modifier.windowInsetsPadding(sides) else Modifier.safeDrawingPadding()
+    Column(Modifier.fillMaxSize().then(padding)) {
+        // A video starts at the very top of the screen, edge to edge below a black status bar, and stays there
+        // while the rest scrolls.
+        if (videoHere) Box(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding()) { PhonePlayer(
+            graph, Modifier.fillMaxWidth().aspectRatio(app.pitstop.video.player.VideoFit.inline(s.videoAspect)), showControls = true,
+            onFullscreen = onFullscreen, compact = !LocalCarInstance.current, queueButtons = true, onBack = onClose,
+            topEnd = { onBusy ->
+                s.liveOptions?.let { LiveOptionChips(graph, it, onPicture = true) }
+                PlayerMenuButton(graph, s, queue = false, onBusy = onBusy, light = true)
+            },
+        ) }
+        else Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_arrow_down), S.back) }
             Text(S.nowPlaying, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             // The player's ⋮ menu, outside the picture (songs and the car keep theirs in the button row).
             // A live room's own quality / line menu, beside the title (like the platform's app).
             s.liveOptions?.let { LiveOptionChips(graph, it) }
-            if (videoHere) PlayerMenuButton(graph, s, queue = false, onCreator = { creatorOpen = it })
         }
-        val liveNow by rememberFollowedLive(graph, s.current.takeIf { s.soloLive })
         val live = s.current?.takeIf { s.soloLive }
         if (live != null) {
-            LiveBelowPlayer(graph, live, liveNow, onFullscreen)
+            val liveNow by rememberFollowedLive(graph, live)
+            LiveBelowPlayer(graph, live, liveNow, onFullscreen, videoHere) { creatorOpen = it }
             return@Column
         }
         // Songs: a Lyrics | Queue switch. Videos: the queue alone. Either way the saved playlists sit
@@ -156,7 +177,8 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
         if (showQueue) ExploreAtEnd(graph, listState, s.endless)
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item(key = "player") {
-                NowPlayingCard(graph, onFullscreen = onFullscreen, queueBelow = true, onCreator = { creatorOpen = it }, menuInHeader = true)
+                if (videoHere) VideoBelow(graph, s) { creatorOpen = it }
+                else NowPlayingCard(graph, onFullscreen = onFullscreen, queueBelow = true, onCreator = { creatorOpen = it }, menuInHeader = true)
             }
             if (music) item(key = "tabs") {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -175,7 +197,7 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
             item(key = "playlists") { PlaylistChips(playlists) { p -> graph.hub.playQueue(p.items) } }
             item(key = "qhead") {
                 if (queueSelection.active) QueueSelectionHeader(graph, queueSelection, s.queue)
-                else QueueHeader(graph, s.index, s.queue.size)
+                else Spacer(Modifier.height(4.dp))
             }
             itemsIndexed(s.queue, key = { i, it -> "q$i:${it.id}:${it.part}" }) { i, item ->
                 QueueRow(graph, item, i, s.index, s.queue.size, reorder, onPlay = { graph.hub.jumpTo(i) }, selection = queueSelection)
@@ -185,17 +207,43 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
     }
 }
 
+/** What the player page says about the video, under its picture. */
+@Composable
+private fun VideoBelow(graph: AppGraph, s: app.pitstop.video.player.HubState, onCreator: (Creator) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        VideoInfo(graph, s, onCreator)
+        PlayerExtrasRow(graph, s)
+    }
+}
+
+/** White status bar icons while this is shown: the bar is black above the video. */
+@Composable
+private fun LightStatusIcons() {
+    val activity = androidx.activity.compose.LocalActivity.current ?: return
+    androidx.compose.runtime.DisposableEffect(activity) {
+        val bars = androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        val before = bars.isAppearanceLightStatusBars
+        bars.isAppearanceLightStatusBars = false
+        onDispose { bars.isAppearanceLightStatusBars = before }
+    }
+}
+
 /**
  * A stream playing on its own: the player, then the room's chat (弹幕) filling the rest of the screen,
  * or the followed streamers who are live now.
  */
 @Composable
-private fun ColumnScope.LiveBelowPlayer(graph: AppGraph, live: VideoItem, liveNow: List<VideoItem>, onFullscreen: () -> Unit) {
+private fun ColumnScope.LiveBelowPlayer(
+    graph: AppGraph, live: VideoItem, liveNow: List<VideoItem>, onFullscreen: () -> Unit,
+    /** The stream's picture is already above, at the top of the page. */
+    videoAbove: Boolean, onCreator: (Creator) -> Unit,
+) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var settings by rememberSaveable { mutableStateOf(false) }
     if (settings) ChatSettingsDialog(onDismiss = { settings = false })
     // The page header already shows the room's quality / line menu and the ⋮ menu: not a second row here.
-    NowPlayingCard(graph, onFullscreen = onFullscreen, menuInHeader = true)
+    if (videoAbove) VideoBelow(graph, graph.hub.state.collectAsStateWithLifecycle().value, onCreator)
+    else NowPlayingCard(graph, onFullscreen = onFullscreen, menuInHeader = true)
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
             listOf(S.liveChat, S.liveFollowingTab).forEachIndexed { i, label ->
@@ -328,27 +376,58 @@ private fun PhoneLyrics(graph: AppGraph, s: app.pitstop.video.player.HubState, s
                 color = if (scrolling) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.8f),
                 style = MaterialTheme.typography.bodyLarge,
             )
-        } else androidx.compose.runtime.key(style) {
-            androidx.compose.ui.viewinterop.AndroidView<android.view.View>(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    if (scrolling) app.pitstop.video.car.ScrollingLyricsView(ctx, { graph.hub.player.currentPosition }, car = false).apply {
-                        player = graph.hub.player
-                        onSeek = { ms -> graph.hub.seekBy(ms - graph.hub.player.currentPosition) }
-                    } else app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition }
-                },
-                update = { view ->
-                    val v = view as app.pitstop.video.car.LyricsPane
-                    v.setSong(item.title, item.author)
-                    v.setLyrics(found)
-                    v.setCover(art)
+        } else LyricsCanvas(
+            graph = graph,
+            item = item,
+            lyrics = found,
+            cover = art,
+            style = style,
+            playing = s.wantsToPlay,
+            car = false,
+            textColor = textColor,
+            sungColor = sungColor,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** Shared AndroidView host for KTV / scrolling lyrics, used on both phone and car screens. */
+@Composable
+internal fun LyricsCanvas(
+    graph: AppGraph,
+    item: VideoItem,
+    lyrics: app.pitstop.video.core.Lyrics,
+    cover: android.graphics.Bitmap?,
+    style: app.pitstop.video.core.LyricsStyle,
+    playing: Boolean,
+    car: Boolean,
+    modifier: Modifier = Modifier,
+    textColor: Color? = null,
+    sungColor: Color? = null,
+) {
+    val scrolling = style == app.pitstop.video.core.LyricsStyle.SCROLLING
+    androidx.compose.runtime.key(style) {
+        androidx.compose.ui.viewinterop.AndroidView<android.view.View>(
+            modifier = modifier,
+            factory = { ctx ->
+                if (scrolling) app.pitstop.video.car.ScrollingLyricsView(ctx, { graph.hub.player.currentPosition }, car = car).apply {
+                    player = graph.hub.player
+                    if (!car) onSeek = { ms -> graph.hub.seekBy(ms - graph.hub.player.currentPosition) }
+                } else app.pitstop.video.car.KtvLyricsView(ctx) { graph.hub.player.currentPosition }
+            },
+            update = { view ->
+                val v = view as app.pitstop.video.car.LyricsPane
+                v.setSong(item.title, item.author)
+                v.setLyrics(lyrics)
+                v.setCover(cover)
+                if (textColor != null && sungColor != null) {
                     (view as? app.pitstop.video.car.ScrollingLyricsView)?.setColors(textColor.toArgb(), sungColor.toArgb())
-                    v.playing = s.wantsToPlay
-                    view.invalidate()
-                },
-                onRelease = { (it as app.pitstop.video.car.LyricsPane).playing = false },
-            )
-        }
+                }
+                v.playing = playing
+                view.invalidate()
+            },
+            onRelease = { (it as app.pitstop.video.car.LyricsPane).playing = false },
+        )
     }
 }
 

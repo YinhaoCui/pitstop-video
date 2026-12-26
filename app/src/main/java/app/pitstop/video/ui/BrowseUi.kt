@@ -49,6 +49,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.pitstop.video.core.SourceId
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
@@ -192,9 +197,9 @@ internal fun PagedVideoList(
             Button(onClick = { reload++ }) { Text(S.retry) }
         }
         is LoadState.Loaded -> {
-          // Blocked creators never show in discovery lists; the user's own collections (favourites, liked,
+          // Blocked creators, videos, categories and words never show in discovery lists; the user's own collections (favourites, liked,
           // playlists: [playlist]) keep everything they saved.
-          val blocked by Blocklist.creators.collectAsStateWithLifecycle()
+          val blocked by Blocklist.rules.collectAsStateWithLifecycle()
           val visible = remember(l.items, blocked, playlist) { if (playlist) l.items else source.withoutBlocked(l.items) }
           val shown = remember(visible, view) { view.apply(visible, source::isFolder) }
           // Long-press any video / song to select several (folders open their own menu instead).
@@ -273,6 +278,43 @@ internal fun PagedVideoList(
 }
 
 /**
+ * A platform's search: the field ([open]) stays hidden behind the search icon beside the platform chips, so
+ * the list keeps its room. [active] is the search whose results are listed; it outlives the field.
+ */
+internal class SearchState(open: Boolean = false, query: String = "", active: String? = null) {
+    var open by mutableStateOf(open)
+        private set
+    var query by mutableStateOf(query)
+    var active by mutableStateOf(active)
+        private set
+    /** Counts the times the icon opened the field: a creator's page or folder in front of the list closes then. */
+    var opened by mutableIntStateOf(0)
+        private set
+
+    fun toggle() { if (open) close() else { open = true; opened++ } }
+
+    /** Hides the field; what was typed but not searched is dropped. */
+    fun close() { open = false; query = active.orEmpty() }
+
+    /** Lists the results of [q]; the field gives its room to them. */
+    fun run(q: String) { active = q; close() }
+
+    /** Back to browsing. */
+    fun clear() { active = null; close() }
+
+    companion object {
+        val Saver = androidx.compose.runtime.saveable.listSaver<SearchState, Any?>(
+            save = { listOf(it.open, it.query, it.active) },
+            restore = { SearchState(it[0] as Boolean, it[1] as String, it[2] as String?) },
+        )
+    }
+}
+
+/** The search of platform [id]; another platform starts with its own. */
+@Composable
+internal fun rememberSearchState(id: SourceId): SearchState = rememberSaveable(id, saver = SearchState.Saver) { SearchState() }
+
+/**
  * Search field with suggestions while typing (from the platform) and recent searches when empty.
  * [onSearch] runs the search (it is also saved to the recent list).
  */
@@ -280,6 +322,9 @@ internal fun PagedVideoList(
 internal fun SearchField(source: VideoSource, query: String, onQuery: (String) -> Unit, onSearch: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    // Opened with the search icon: ready to type.
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
     val history by Settings.searchHistory.collectAsStateWithLifecycle()
     // Suggestions: wait for a short typing pause, then ask the platform.
     val suggestions by produceState(emptyList<String>(), source.id, query, focused) {
@@ -299,20 +344,35 @@ internal fun SearchField(source: VideoSource, query: String, onQuery: (String) -
         focusManager.clearFocus()
     }
     Column {
-        OutlinedTextField(
+        // About as tall as the chips it covers (a Material text field is at least 56 dp).
+        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        val style = MaterialTheme.typography.bodyMedium
+        androidx.compose.foundation.text.BasicTextField(
             value = query,
             onValueChange = onQuery,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-                .onFocusChanged { focused = it.isFocused },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                .focusRequester(focus).onFocusChanged { focused = it.isFocused },
             singleLine = true,
-            placeholder = { Text(S.searchIn(S.sourceName(source.id))) },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                { IconButton(onClick = { onQuery("") }) { Icon(painterResource(R.drawable.ic_close), S.close) } }
-            } else null,
+            textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit(query) }),
-        )
+        ) { field ->
+            Row(
+                Modifier.heightIn(min = 40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_search), null, Modifier.size(18.dp), tint = quiet)
+                Spacer(Modifier.size(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(S.searchIn(S.sourceName(source.id)), color = quiet, maxLines = 1, style = style)
+                    field()
+                }
+                if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }, modifier = Modifier.size(40.dp)) {
+                    Icon(painterResource(R.drawable.ic_close), S.close, Modifier.size(18.dp), tint = quiet)
+                } else Spacer(Modifier.size(12.dp))
+            }
+        }
         if (focused && query.isBlank() && history.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),

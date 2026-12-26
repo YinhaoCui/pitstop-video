@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -75,6 +76,11 @@ internal fun BlockDialog(graph: AppGraph, item: VideoItem? = null, creator: Crea
     }
     var picked by remember { mutableStateOf<BlockChoice?>(null) }
     val chosen = picked ?: choices.firstOrNull()
+    var typingWord by remember { mutableStateOf(false) }
+    if (typingWord && item != null) {
+        KeywordDialog(graph, item.title, onDismiss = onDismiss)
+        return
+    }
     var pickingCategories by remember { mutableStateOf(false) }
     if (pickingCategories) {
         CategoryBlockDialog(graph, source) { pickingCategories = false; onDismiss() }
@@ -101,6 +107,7 @@ internal fun BlockDialog(graph: AppGraph, item: VideoItem? = null, creator: Crea
                         )
                     }
                 }
+                if (item != null) TextButton(onClick = { typingWord = true }) { Text(S.blockByKeyword) }
                 if (item != null && source.blocksCategories) {
                     TextButton(onClick = { pickingCategories = true }) { Text(S.blockMoreCategories) }
                 }
@@ -180,6 +187,67 @@ private suspend fun toggleCategory(graph: AppGraph, source: VideoSource, c: Cate
     else graph.hub.blockCategory(runCatching { source.categoryBlock(c) }.getOrElse { BlockedCategory.of(source.id, c) })
 }
 
+/** A word to block, trimmed down from [title] (selected, so typing replaces it). */
+@Composable
+private fun KeywordDialog(graph: AppGraph, title: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var word by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(title, androidx.compose.ui.text.TextRange(0, title.length))) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(S.keywordAdd) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedTextField(word, { word = it }, Modifier.fillMaxWidth())
+                Text(S.keywordsHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = word.text.isNotBlank(), onClick = {
+                graph.hub.blockKeyword(word.text)
+                android.widget.Toast.makeText(context, I18n.s.blockedName(word.text.trim()), android.widget.Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }) { Text(S.blockAction) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
+    )
+}
+
+/** Settings → Blocked words: the words that hide a video by its title; tap one's x to take it out. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun KeywordSection(graph: AppGraph) {
+    val words = Blocklist.rules.collectAsStateWithLifecycle().value.keywords
+    var input by remember { mutableStateOf("") }
+    fun add() {
+        // Several at once, separated by commas or line breaks.
+        input.split(',', '，', '、', '\n').filter { it.isNotBlank() }.forEach(graph.hub::blockKeyword)
+        input = ""
+    }
+    Text(S.keywordsHint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(
+            input, { input = it }, Modifier.weight(1f), singleLine = true,
+            placeholder = { Text(S.keywordAdd) },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+        )
+        TextButton(onClick = ::add, enabled = input.isNotBlank()) { Text(S.add) }
+    }
+    if (words.isEmpty()) Text(S.keywordNone, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        words.forEach { w ->
+            androidx.compose.material3.InputChip(
+                selected = false, onClick = { Blocklist.unblockKeyword(w) }, label = { Text(w) },
+                trailingIcon = {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(app.pitstop.video.R.drawable.ic_close), S.remove, Modifier.size(16.dp),
+                    )
+                },
+            )
+        }
+    }
+}
+
 /** Settings → Platforms: everything blocked (creators, videos, categories) with Unblock, and the category lists. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -191,7 +259,7 @@ internal fun BlocklistSection(graph: AppGraph) {
     fun toast(name: String) = android.widget.Toast.makeText(context, I18n.s.unblockedName(name), android.widget.Toast.LENGTH_SHORT).show()
 
     Text(S.blockedCreators, style = MaterialTheme.typography.titleMedium)
-    if (rules.isEmpty) Text(S.noBlockedCreators, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (rules.copy(keywords = emptyList()).isEmpty) Text(S.noBlockedCreators, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     @Composable
     fun Entry(title: String, sub: String, onUnblock: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

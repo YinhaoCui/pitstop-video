@@ -7,9 +7,8 @@ import kotlinx.coroutines.asContextElement
  * [live] sources are live video (Live tab); the parked-only lock applies to them like any video.
  */
 enum class SourceId(val music: Boolean = false, val live: Boolean = false) {
-    YOUTUBE, BILIBILI, PEERTUBE, LOCAL,
-    BILI_MUSIC(true), YT_MUSIC(true), NETEASE(true), SOUNDCLOUD(true), BANDCAMP(true),
-    PODCASTS(true), RADIO(true), GDRIVE(true), LOCAL_MUSIC(true),
+    YOUTUBE, BILIBILI, LOCAL,
+    BILI_MUSIC(true), YT_MUSIC(true), NETEASE(true), SOUNDCLOUD(true), GDRIVE(true), LOCAL_MUSIC(true),
     BILI_LIVE(live = true), TWITCH(live = true), DOUYU(live = true),
 }
 
@@ -110,7 +109,7 @@ data class PlayableStream(
     val subtitles: List<SubtitleTrack> = emptyList(),
     /** Only the sound of a video was fetched (data saver): show the cover like a song. */
     val audioOnly: Boolean = false,
-    /** A live stream or radio station: no seeking back to an old position, no prefetching (links expire). */
+    /** A live stream: no seeking back to an old position, no prefetching (links expire). */
     val live: Boolean = false,
     /** A live room's own qualities and lines, as its platform's player offers them; null when it has none. */
     val liveOptions: LiveOptions? = null,
@@ -233,7 +232,57 @@ interface VideoSource {
 
     /** The uploader's chapters of [item] (YouTube chapters, Bilibili 分段章节), cleaned by [cleanChapters]; empty when it has none. */
     suspend fun chapters(item: VideoItem): List<Chapter> = emptyList()
+
+    /** When [item] was published, for the player page; null when the platform doesn't say. */
+    suspend fun published(item: VideoItem): Published? = null
+
+    /** True when [comments] works for this platform's videos. */
+    val supportsComments: Boolean get() = false
+
+    /** The video's comments, best first: [cursor] null for the first page, then the previous page's [CommentPage.next]. */
+    suspend fun comments(item: VideoItem, cursor: String?): CommentPage = CommentPage(emptyList())
+
+    /** The replies to one comment: its [Comment.repliesCursor], then the previous page's [CommentPage.next]. */
+    suspend fun commentReplies(item: VideoItem, cursor: String): CommentPage = CommentPage(emptyList())
+
+    /** True when [danmaku] gives the bullet comments (弹幕) shown over a video. */
+    val supportsDanmaku: Boolean get() = false
+
+    /** The bullet comments of one six-minute [segment] (from 1) of [item], sorted by time; empty when it has none. */
+    suspend fun danmaku(item: VideoItem, segment: Int): List<Danmaku> = emptyList()
 }
+
+/** One comment (or reply), as plain text. */
+data class Comment(
+    val id: String,
+    val author: String,
+    val text: String,
+    val avatarUrl: String? = null,
+    /** Null when the platform doesn't say. */
+    val likes: Long? = null,
+    val timeMs: Long? = null,
+    /** The platform's own wording, for when [timeMs] is unknown. */
+    val timeText: String? = null,
+    val replyCount: Int = 0,
+    /** What [VideoSource.commentReplies] starts from; null when there are no replies to load. */
+    val repliesCursor: String? = null,
+    val pinned: Boolean = false,
+)
+
+/** One page of comments; [next] is the cursor for the following page, null at the end. */
+data class CommentPage(
+    val items: List<Comment>,
+    val next: String? = null,
+    /** All comments of the video, replies included, where the platform says so. */
+    val total: Long? = null,
+    /** The uploader or the platform turned comments off. */
+    val closed: Boolean = false,
+    /** The platform holds the rest back from visitors who aren't signed in. */
+    val signInForMore: Boolean = false,
+)
+
+/** When a video was published (epoch ms). [dateOnly]: only the day is known, [ms] is its midnight in UTC. */
+data class Published(val ms: Long, val dateOnly: Boolean = false)
 
 /** One chapter of a video: where it starts and its title. */
 data class Chapter(val startMs: Long, val title: String)
@@ -298,8 +347,8 @@ object StreamPolicy {
      */
     @Volatile var liveQuality: String? = null
     @Volatile var liveLine: String? = null
-    /** Lowered step by step when the connection keeps stalling; reset when the network changes. */
-    @Volatile var capHeight: Int = 1080
+    /** Lowered step by step when the connection keeps stalling; reset when the network changes, after a while, or by picking a quality. */
+    @Volatile var capHeight: Int = QualityLadder.steps.first()
     @Volatile private var chosenQuality: VideoQuality = VideoQuality.AUTO
     @Volatile private var meteredNow: Boolean = false
 
@@ -337,9 +386,12 @@ object StreamPolicy {
     }
 }
 
-/** Highest video height the user allows; [AUDIO] streams sound only (biggest data saving). */
+/**
+ * Highest video height the user allows; [AUDIO] streams sound only (biggest data saving). Above 1080p is only
+ * played when picked: it takes several times the data.
+ */
 enum class VideoQuality(val maxHeight: Int) {
-    AUTO(1080), P720(720), P480(480), P360(360), AUDIO(0),
+    AUTO(1080), P2160(2160), P1440(1440), P1080(1080), P720(720), P480(480), P360(360), AUDIO(0),
 }
 
 /** Thrown for problems the user can fix (sign in, grant permission...). Message is shown as-is. */

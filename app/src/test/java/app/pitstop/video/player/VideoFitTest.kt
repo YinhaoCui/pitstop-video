@@ -7,6 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoFitTest {
+    @Test fun resolutionsHaveTheirUsualNames() {
+        assertEquals(1080, VideoFit.resolution(1920, 1080))
+        assertEquals(1080, VideoFit.resolution(1920, 800))
+        assertEquals(1080, VideoFit.resolution(1080, 1920))
+        assertEquals(1080, VideoFit.resolution(1440, 1080))
+        assertEquals(480, VideoFit.resolution(852, 476))
+        assertEquals(2160, VideoFit.resolution(3840, 1608))
+    }
+
     @Test fun aspectAppliesPixelRatio() {
         assertEquals(16f / 9f, VideoFit.aspect(1920, 1080)!!, 0.001f)
         // Anamorphic 1440x1080 with 4:3 pixels shows as 16:9.

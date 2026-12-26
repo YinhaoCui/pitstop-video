@@ -86,7 +86,7 @@ class MediaLibraryTest {
             LibraryRef.Node(LibraryNode.Platform(SourceId.YT_MUSIC)),
             LibraryRef.Node(LibraryNode.Feed(SourceId.NETEASE, "creator:$odd")),
             LibraryRef.Node(LibraryNode.Creators(SourceId.SOUNDCLOUD)),
-            LibraryRef.Node(LibraryNode.Folder(SourceId.PODCASTS, "list:show:https://x/feed.xml")),
+            LibraryRef.Node(LibraryNode.Folder(SourceId.GDRIVE, "list:show:https://x/feed.xml")),
             LibraryRef.Node(LibraryNode.SearchLists(odd)),
             LibraryRef.Node(LibraryNode.SearchPlatform(SourceId.BILI_MUSIC, "")),
             LibraryRef.Item(LibraryNode.Playlist("p1"), 7, SourceId.BILIBILI, "BV1xx/$odd", part = 3),
@@ -103,7 +103,7 @@ class MediaLibraryTest {
 
     @Test fun rootListsWhatHasItemsThenPlatforms() {
         val a = FakeSource(SourceId.NETEASE, supportsCreators = true)
-        val b = FakeSource(SourceId.PODCASTS)
+        val b = FakeSource(SourceId.GDRIVE)
         val data = Data(
             playlists = listOf(Playlist("p0", "Empty"), Playlist("p1", "Road", listOf(song("1")))),
             later = LaterItems(listen = listOf(song("2"))),
@@ -112,7 +112,7 @@ class MediaLibraryTest {
         )
         val library = MediaLibrary(data)
         assertEquals(
-            listOf(LibraryNode.Playlists, LibraryNode.Later(true), LibraryNode.History, LibraryNode.Platform(SourceId.NETEASE), LibraryNode.Platform(SourceId.PODCASTS)),
+            listOf(LibraryNode.Playlists, LibraryNode.Later(true), LibraryNode.History, LibraryNode.Platform(SourceId.NETEASE), LibraryNode.Platform(SourceId.GDRIVE)),
             nodes(library.localChildren(LibraryNode.Root)!!),
         )
         // Followed music shows once someone is followed on a music platform that lists creators.
@@ -120,7 +120,7 @@ class MediaLibraryTest {
         assertEquals(LibraryNode.FollowedMusic, nodes(library.localChildren(LibraryNode.Root)!!)[3])
         // Titles in the app's language.
         val s = I18n.s
-        assertEquals(listOf(s.playlists, s.listenLaterList, s.libraryRecent, s.followedMusic, s.sourceName(SourceId.NETEASE), s.sourceName(SourceId.PODCASTS)), titles(library.localChildren(LibraryNode.Root)!!))
+        assertEquals(listOf(s.playlists, s.listenLaterList, s.libraryRecent, s.followedMusic, s.sourceName(SourceId.NETEASE), s.sourceName(SourceId.GDRIVE)), titles(library.localChildren(LibraryNode.Root)!!))
         // Empty playlists are left out.
         assertEquals(listOf("Road"), titles(library.localChildren(LibraryNode.Playlists)!!))
     }
@@ -128,7 +128,7 @@ class MediaLibraryTest {
     @Test fun rootRowsPastTheHostLimitGoUnderMore() {
         val data = Data(
             playlists = listOf(Playlist("p", "P", listOf(song("1")))),
-            musicSources = listOf(SourceId.NETEASE, SourceId.SOUNDCLOUD, SourceId.PODCASTS, SourceId.RADIO).map { FakeSource(it) },
+            musicSources = listOf(SourceId.NETEASE, SourceId.SOUNDCLOUD, SourceId.GDRIVE, SourceId.LOCAL_MUSIC).map { FakeSource(it) },
         )
         val library = MediaLibrary(data)
         library.rootLimit = 4
@@ -137,7 +137,7 @@ class MediaLibraryTest {
             nodes(library.localChildren(LibraryNode.Root)!!),
         )
         assertEquals(
-            listOf(LibraryNode.Platform(SourceId.PODCASTS), LibraryNode.Platform(SourceId.RADIO)),
+            listOf(LibraryNode.Platform(SourceId.GDRIVE), LibraryNode.Platform(SourceId.LOCAL_MUSIC)),
             nodes(library.localChildren(LibraryNode.More)!!),
         )
     }
@@ -236,7 +236,7 @@ class MediaLibraryTest {
     }
 
     @Test fun searchListsYourListsFirstThenTheFirstSearchingPlatform() = runBlocking {
-        val noSearch = FakeSource(SourceId.RADIO, supportsSearch = false, results = listOf(song("radio", "Hello radio", SourceId.RADIO)))
+        val noSearch = FakeSource(SourceId.LOCAL_MUSIC, supportsSearch = false, results = listOf(song("radio", "Hello radio", SourceId.LOCAL_MUSIC)))
         val platform = FakeSource(SourceId.NETEASE, results = listOf(song("web1", "Hello web"), song("web2", "Hello again")))
         val data = Data(
             playlists = listOf(Playlist("p", "Morning", listOf(song("mine", "Hello mine"), song("other", "Other")))),

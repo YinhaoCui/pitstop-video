@@ -3,8 +3,8 @@
 **English** | [简体中文](README_zh.md)
 
 A video and music player for the car's screen. Video plays **only while parked**; music and
-audio-only playback keep going while driving. It covers YouTube, Bilibili, PeerTube and videos on
-the device, plus YouTube Music, NetEase Cloud Music, SoundCloud, Bandcamp, podcasts, radio,
+audio-only playback keep going while driving. It covers YouTube, Bilibili and videos on
+the device, plus YouTube Music, NetEase Cloud Music, SoundCloud,
 Google Drive and live streams, with or without accounts. The goal is one all-in-one entertainment
 app for the car and the phone.
 
@@ -39,15 +39,12 @@ the car's browse list follows the same choice.
 | Tab | Platform | Without an account | With sign-in |
 |---|---|---|---|
 | Video | **YouTube** | Popular / Trending (endless, through every trending chart), categories, search | Google sign-in on Google's own page (nothing to set up): *Subscriptions*, *Liked videos*, *Watch later*, *History* |
-| Video | **Bilibili** | Recommended, Popular, video zones, search (≤ 480–720p); multi-part videos (分P) become one entry per part | Web page or QR code: 1080p and the *Following* feed |
-| Video | **PeerTube** | Instance feeds and categories, search, channels | – |
+| Video | **Bilibili** | Recommended, Popular, video zones, search (480p); multi-part videos (分P) become one entry per part | Web page or QR code: 1080p and the *Following* feed |
 | Video | **On this device** | Every video in the device's MediaStore (Camera, Downloads, Movies…), offline | – |
 | Music | **Bilibili Music** | Music charts and sub-zones, search | Higher audio quality |
 | Music | **YouTube Music** | Charts, genres and moods, search | Same Google sign-in: *Liked music* and your playlists |
 | Music | **NetEase Cloud Music** | Official charts, playlist tags, artist pages, search; big playlists play in full | Web page or QR code: *Daily picks* and your playlists |
-| Music | **SoundCloud**, **Bandcamp** | Charts / discover tags, search, albums and playlists as folders | – |
-| Music | **Podcasts** | Apple top charts and genres, search; shows open as folders of episodes | – |
-| Music | **Radio** | radio-browser.info: popular, near you, genres, countries, languages | – |
+| Music | **SoundCloud** | Charts, search, albums and playlists as folders | – |
 | Music | **Google Drive** | *Pick from Google Drive* (Google's own picker) or *Add from files*; see [Google Drive](#google-drive) | Personal builds only: browse the whole Drive |
 | Music | **On this phone** | Songs stored on the device | – |
 | Live | **Bilibili Live** | Recommended, popular, live areas, search | The account's followed streamers join *Following* |
@@ -68,10 +65,12 @@ or NetEase instead.
 - *Sort & filter* on every list: sort by title, creator or length; filter by length, words or
   platform. Platform-side options too: YouTube upload date / length, Bilibili sort and length,
   uploader sort, radio sort.
-- Tap a creator's name for their latest uploads, and *Follow* them there, with the person button in
-  the player, or from an item's menu. Every video and music platform with creators gets two chips
+- Tap a creator's name for their latest uploads, and *Follow* them there or
+  from an item's menu. Every video and music platform with creators gets two chips
   after Categories: *Followed videos* / *Followed music* (the latest uploads of everyone you follow
   there, mixed) and *Followed creators* (the list of them). The car has the same rows.
+- **Blocked words** (*Settings → Blocked words*, or *Block…* on an item): videos, songs and streams with one
+  of them in the title are hidden from feeds, searches and recommendations on every platform.
 - **Following** (Live tab, all three platforms, no account needed): tap a streamer's name, or
   *Follow* in a room's menu. The *Following* chip, first on each live platform, lists everyone you
   follow: live rooms first, the rest greyed as *Not live*. It is checked when you open it or pull to
@@ -95,12 +94,9 @@ or NetEase instead.
 - Playlists mix every platform, videos and songs alike (a song after a video shows its cover, even
   in full screen). Reorder them by dragging (in their own order), sort them and keep a sorted
   order, play or shuffle from the phone or the car.
-- **Duplicates** in a playlist groups items that are probably the same song or video (same item,
-  same title, or the same title once tags like "(Official Video)" are ignored) so the extra copies
-  can be removed in one go.
 - **Import** (Playlists tab): paste a link or a song list, or open a file. NetEase, YouTube /
-  YouTube Music playlists and Bilibili favourites import as they are. QQ Music, Kugou, Spotify and
-  Apple Music playlists, CSV files (Exportify, TuneMyMusic…) and "Artist - Title" text are matched
+  YouTube Music playlists and Bilibili favourites import as they are. QQ Music and Spotify
+  playlists, CSV files (Exportify, TuneMyMusic…) and "Artist - Title" text are matched
   song by song on the platforms you choose. Short share links are resolved first.
 - **Export**: a re-importable Pitstop file (one playlist or all), CSV or plain text through the
   share sheet.
@@ -117,7 +113,7 @@ or NetEase instead.
   video goes to the car display.
 - Shuffle (restorable) and repeat off / all / one.
 - Quality button on the video (gear + current quality), with separate defaults for Wi-Fi and
-  mobile data: Auto / 720p / 480p / 360p / *Audio only*. Audio only fetches just the sound and
+  mobile data: Auto / 4K / 1440p / 1080p / 720p / 480p / 360p / *Audio only*. Audio only fetches just the sound and
   shows the cover like a song.
 - Picks only streams the device can decode; on a decoder failure it retries once at 480p AVC.
   Reconnects with backoff at the same position, refreshes expired stream links, and steps quality
@@ -137,11 +133,15 @@ or NetEase instead.
   middle, translations under their lines. On the phone, drag the list to look ahead (it comes back
   after a few seconds) and tap a line to jump to it. Off / KTV / Scrolling is set separately for the
   phone and the car in *Settings → Playback*; the car screen shows lyrics only while parked.
-- **Continue where you left off**: videos longer than 10 minutes and podcast episodes start again
+- **Continue where you left off**: videos longer than 10 minutes start again
   where they were stopped (not in their last 5%, which counts as finished). Songs and live streams
   always start at the beginning. Needs Recently played to be on.
-- **Speed** 0.5× to 2× for videos and podcasts, remembered for the next one. Songs and live streams
+- **Speed** 0.5× to 2× for videos, remembered for the next one. Songs and live streams
   play at 1×.
+- **Gestures**: double-tap the left / right of the picture for ∓10 s, the middle to pause, hold to play faster;
+  in full screen swipe sideways to seek, up / down on the left for brightness and on the right for volume.
+- **Comments** (YouTube, Bilibili, read-only) and **bullet comments** over Bilibili videos (how much of the
+  picture they cover, or off, is in the player's ⋮ panel).
 - **Sleep timer**: pause after 15, 30 or 60 minutes, or at the end of the current item.
 - **Chapters** (YouTube, Bilibili): marks on the progress bar, the current chapter under the player,
   tap one to jump to it.
@@ -174,7 +174,7 @@ is what developer head units show.
   from the car, or GPS as a fallback. The lock can't be turned off.
 - The queue panel also has the speed, the sleep timer and, while parked, the video's chapters.
 - **Android Auto's media app** (the music player with the album art) lists your playlists, Watch /
-  Listen later, Recently played, followed music and the music platforms, podcasts and radio
+  Listen later, Recently played, followed music and the music platforms
   included. Videos picked there play as sound only. Voice search ("play … on Pitstop") looks in
   your playlists first, then on your first music platform, and goes on with its recommendations.
 
@@ -203,7 +203,7 @@ is what developer head units show.
   that session. Subscribed channels are remembered, and *Subscriptions* falls back to their public
   RSS feeds if the web API changes or the session ends.
 - Bilibili uses its public web API (WBI-signed), DASH video + audio merged by ExoPlayer.
-- SoundCloud, Bandcamp and PeerTube also come through NewPipeExtractor. NetEase uses its web API
+- SoundCloud also comes through NewPipeExtractor. NetEase uses its web API
   (weapi encryption), Twitch its HLS playlists, Douyu its signed web API.
 - Every platform implements `core/VideoSource` (feeds, categories, search, creator pages), so the
   phone UI, the car screens and search treat them all the same way.
@@ -214,13 +214,11 @@ app/src/main/java/app/pitstop/video/
   youtube/    YouTube + YouTube Music sources, YouTubeAccount (web sign-in, feeds, RSS fallback), subtitles
   bilibili/   BiliApi, video / music / live sources, cookie jar, WBI signer, CDN choice
   netease/    NetEase Cloud Music API, crypto, source
-  newpipe/    SoundCloud, Bandcamp, PeerTube
-  podcast/    Apple charts + iTunes search, RSS parser
-  radio/      radio-browser.info
+  newpipe/    SoundCloud
   live/       Twitch, Douyu
   gdrive/     Drive picker (drive.file) and Drive source
   local/      videos and songs on the device (MediaStore)
-  importer/   playlist import (NetEase, YouTube, Bilibili, QQ Music, Kugou, Spotify, Apple Music, CSV, text) and track matching
+  importer/   playlist import (NetEase, YouTube, Bilibili, QQ Music, Spotify, CSV, text) and track matching
   download/   download service, stream merging, Drive upload
   player/     PlaybackHub, PlaybackService, StreamSelector, data saver, DrivingMonitor (parked-only lock)
   car/        CarAppService, screens, VirtualDisplay renderer + presentation

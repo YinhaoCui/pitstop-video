@@ -19,10 +19,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Disk cache for streamed media (songs, videos, podcast episodes): what was played starts at once the
+ * Disk cache for streamed media (songs, videos): what was played starts at once the
  * next time and costs no data, and the next track's start is written here ahead of time ([precache]).
  * Least recently used files go first; Android may also clear it when storage runs low (it's in cacheDir).
- * Live streams and radio never go through it.
+ * Live streams never go through it.
  */
 @OptIn(UnstableApi::class)
 class MediaCache(context: Context) {

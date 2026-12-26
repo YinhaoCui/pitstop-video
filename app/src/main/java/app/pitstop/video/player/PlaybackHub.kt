@@ -56,6 +56,7 @@ import app.pitstop.video.core.isBlocked
 import app.pitstop.video.core.Blocklist
 import app.pitstop.video.core.Creator
 import app.pitstop.video.core.Chapter
+import app.pitstop.video.core.Published
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,9 @@ data class HubState(
     /** Subtitle languages available for the current video, and the one shown (null = off). */
     val subtitleOptions: List<String> = emptyList(),
     val subtitle: String? = null,
+    /** Names of the video's sound tracks (dubs), and the one playing; a choice only when there are several. */
+    val audioOptions: List<String> = emptyList(),
+    val audioTrack: Int = -1,
     /** A list / browse panel is open on the car screen: the video shrinks beside it. */
     val panelOpen: Boolean = false,
     /** Driving with audio-only mode on: picture hidden, sound keeps playing. */
@@ -131,6 +135,10 @@ data class HubState(
     val restored: Boolean = false,
     /** The picture's shape (width / height) once the video reports its size; the last video's until then. */
     val videoAspect: Float? = null,
+    /** The resolution really playing, as its "p" (1080, 720 ...); null until the video reports it. */
+    val videoLines: Int? = null,
+    /** When the current video was published; null while unknown. */
+    val published: Published? = null,
     /**
      * The current item came on by itself (the one before ended or couldn't play), not because the user
      * picked it: the player page doesn't open for it, so a list the user is browsing stays in front.
@@ -240,13 +248,16 @@ class PlaybackHub(
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 val aspect = VideoFit.aspect(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio) ?: return
-                _state.update { it.copy(videoAspect = aspect) }
+                _state.update { it.copy(videoAspect = aspect, videoLines = VideoFit.resolution(videoSize.width, videoSize.height)) }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
                 val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
                 _state.update { st ->
                     st.copy(
+                        audioOptions = audio.mapIndexed { i, g -> g.getTrackFormat(0).let { it.label ?: it.language } ?: "${i + 1}" },
+                        audioTrack = audio.indexOfFirst { it.isSelected },
                         subtitleOptions = text.map { label(it) },
                         subtitle = text.firstOrNull { it.isSelected }?.let(::label),
                     )
@@ -290,7 +301,7 @@ class PlaybackHub(
                     return
                 }
                 val cur = s.current
-                val key = cur?.let { "${it.source}:${it.id}:${it.part}" }
+                val key = cur?.let(::keyOf)
                 // A content:// file Android no longer lets us read (e.g. over the 512 file-grant limit).
                 if (isPermissionLoss(error)) {
                     // One unreadable file shouldn't stop a long queue: move on to the next song.
@@ -392,7 +403,7 @@ class PlaybackHub(
                     _state.update { it.copy(drivingLocked = locked, audioOnly = audioOnly) }
                     // Audio-only: stop decoding / downloading video, keep the sound. Otherwise pause.
                     applyVideoTrack()
-                    if (locked && !audioOnly && !_state.value.isMusic && !_state.value.phoneOpen) player.pause()
+                    if (!playAllowed()) player.pause()
                 }
         }
         // Subtitle preferences: on/off by default and the preferred language.
@@ -405,11 +416,6 @@ class PlaybackHub(
                         .build()
                 }
         }
-    }
-
-    fun play(item: VideoItem, queue: List<VideoItem> = listOf(item)) {
-        val q = if (item in queue) queue else listOf(item) + queue
-        playAt(q, q.indexOf(item))
     }
 
     /** The queue in the order it was given, so shuffle can be turned off again. */
@@ -499,13 +505,17 @@ class PlaybackHub(
         return true
     }
 
+    /** True when the player currently holds [s]'s active item (not loading a new one or restored-only). */
+    internal fun holdsCurrent(s: HubState = _state.value): Boolean =
+        !s.loading && !s.restored && player.currentMediaItem?.mediaId == s.current?.let(::keyOf)
+
     /** Where playback is now, to come back to. */
     fun place(): QueuePlace {
         val s = _state.value
         val position = when {
             // The player is empty or still holds the item before.
             s.restored || s.loading -> resumeAtMs
-            player.playbackState == Player.STATE_ENDED || player.currentMediaItem?.mediaId != s.current?.let(::keyOf) -> 0
+            player.playbackState == Player.STATE_ENDED || !holdsCurrent(s) -> 0
             else -> player.currentPosition
         }
         return QueuePlace(s.index, position, endless.relatedMode)
@@ -567,17 +577,7 @@ class PlaybackHub(
     // --- Queue editing (queue screen long-press menu, item menus) ---------------------------------
 
     /** Removes queue entry [at]; removing the playing one plays the next (or stops at the end). */
-    fun removeFromQueue(at: Int) {
-        val s = _state.value
-        val item = s.queue.getOrNull(at) ?: return
-        val r = QueueOps.remove(s.queue, s.index, at)
-        order.removed(listOf(item))
-        when {
-            r.queue.isEmpty() -> stopAll()
-            r.currentRemoved -> playAt(r.queue, r.index)
-            else -> applyQueue(r)
-        }
-    }
+    fun removeFromQueue(at: Int) = removeAllFromQueue(setOf(at))
 
     /** Removes several queue entries (a multi-selection); see [removeFromQueue]. */
     fun removeAllFromQueue(at: Set<Int>) {
@@ -641,6 +641,12 @@ class PlaybackHub(
         dropBlocked()
     }
 
+    /** Blocks a word in titles; matching items waiting in the queue go. */
+    fun blockKeyword(word: String) {
+        Blocklist.blockKeyword(word)
+        dropBlocked()
+    }
+
     /** Removes blocked items from the playing one onwards (the playing one too: the next starts). */
     fun dropBlocked() {
         val s = _state.value
@@ -668,7 +674,7 @@ class PlaybackHub(
         resolveJob?.cancel()
         scrubJob?.cancel()
         preload.cancelPrecache()
-        endless.stop()
+        endless.reset()
         preload.dropQueued()
         player.stop()
         player.clearMediaItems()
@@ -757,10 +763,14 @@ class PlaybackHub(
         pauseKnown = false
         // The position to resume at belongs to the item that was interrupted.
         if (!sameItem) resumeAtMs = 0
+        // A slow moment must not keep every later video at a low quality: the next one tries the full one again.
+        if (!sameItem && StreamPolicy.capHeight < QualityLadder.steps.first() &&
+            QualityLadder.recovered(cappedAt, android.os.SystemClock.elapsedRealtime())
+        ) StreamPolicy.capHeight = QualityLadder.steps.first()
         // Leaving an item played past 90% counts as finishing it (an ended one was counted already).
         val leaving = _state.value
         // Only when the player holds that item: while the next one loads or failed, it still holds the one before.
-        val holdsLeaving = !leaving.loading && !leaving.restored && player.currentMediaItem?.mediaId == leaving.current?.let(::keyOf)
+        val holdsLeaving = holdsCurrent(leaving)
         if (!sameItem && holdsLeaving && player.playbackState != Player.STATE_ENDED && LaterLists.finished(player.currentPosition, player.duration)) {
             LaterLists.completes(leaving.queue, leaving.index)?.let(onFinished)
         }
@@ -772,7 +782,7 @@ class PlaybackHub(
         editQueue {
             it.copy(
                 queue = queue, index = index, loading = true, error = if (keepError) it.error else null,
-                noPicture = sameItem && it.noPicture, restored = false, scrubMs = null,
+                noPicture = sameItem && it.noPicture, restored = false, scrubMs = null, videoLines = null,
                 // The app reloading the item itself keeps how it came on; anything else is as the caller says.
                 movedOn = if (auto && sameItem) it.movedOn else movedOn,
                 // The same room keeps its menu while it reloads (a new quality or line was picked).
@@ -797,7 +807,7 @@ class PlaybackHub(
                     editQueue { it.copy(queue = q, index = i) }
                 }
                 val item = q[i]
-                // Another item continues where it was left (long videos, podcasts); a place already given wins.
+                // Another item continues where it was left (long videos); a place already given wins.
                 history?.let { resumeAtMs = it.startAt(item, sameItem, resumeAtMs) }
                 applyNetworkPolicy()
                 StreamPolicy.safe = safeNext
@@ -891,6 +901,8 @@ class PlaybackHub(
     private var reconnectAttempts = 0
     private var reconnectJob: Job? = null
     private val stalls = StallTracker()
+    /** When stalls last lowered [StreamPolicy.capHeight]. */
+    private var cappedAt = 0L
 
     private val network = NetworkMonitor(context) { scope.launch { stalls.reset() } }
     private val online get() = network.online
@@ -911,6 +923,23 @@ class PlaybackHub(
                     playAt(s.queue, s.index, auto = true)
                 }
         }
+    }
+
+    /**
+     * The quality picked in the player's menu for the network in use. Picking also ends a cap that stalls
+     * set, so choosing "Auto" again brings the full quality back at once.
+     */
+    fun pickQuality(quality: VideoQuality) {
+        val capped = StreamPolicy.capHeight < QualityLadder.steps.first()
+        StreamPolicy.capHeight = QualityLadder.steps.first()
+        stalls.reset()
+        val m = metered.value
+        if (Settings.quality(m) != quality) { Settings.setQuality(m, quality); return }
+        val s = _state.value
+        if (!capped || s.loading || s.current == null || resolvedQuality == null) return
+        preload.forget()
+        resumeAtMs = player.currentPosition
+        playAt(s.queue, s.index, auto = true)
     }
 
     /** Lost connection or an expired stream link: wait for the network, get a fresh link, resume at the same second. */
@@ -940,6 +969,7 @@ class PlaybackHub(
         applyNetworkPolicy()
         val lower = QualityLadder.lower(StreamPolicy.maxHeight) ?: return
         StreamPolicy.capHeight = lower
+        cappedAt = android.os.SystemClock.elapsedRealtime()
         resumeAtMs = player.currentPosition
         playAt(s.queue, s.index, auto = true)
         showBriefly(I18n.s.qualityLowered(lower))
@@ -974,19 +1004,13 @@ class PlaybackHub(
         pokeInfo()
         val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         val showing = groups.any { it.isSelected }
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
-            clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            if (showing || groups.isEmpty()) {
-                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            } else {
-                val lang = Settings.subtitleLanguage()
-                val match = groups.firstOrNull { g ->
-                    g.getTrackFormat(0).language?.let { it.startsWith(lang.substringBefore('-'), ignoreCase = true) } == true
-                } ?: groups.first()
-                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                setOverrideForType(TrackSelectionOverride(match.mediaTrackGroup, 0))
-            }
-        }.build()
+        val match = if (showing || groups.isEmpty()) null else {
+            val lang = Settings.subtitleLanguage()
+            groups.firstOrNull { g ->
+                g.getTrackFormat(0).language?.let { it.startsWith(lang.substringBefore('-'), ignoreCase = true) } == true
+            } ?: groups.first()
+        }
+        selectTextTrack(match, persistLanguage = false)
     }
 
     /** Off -> each available language -> off. The language choice sticks for following videos. */
@@ -995,17 +1019,28 @@ class PlaybackHub(
         val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         if (groups.isEmpty()) return
         val current = groups.indexOfFirst { it.isSelected }
-        val next = groups.getOrNull(current + 1)
+        selectTextTrack(groups.getOrNull(current + 1), persistLanguage = true)
+    }
+
+    /** Shows the subtitles at [index] of [HubState.subtitleOptions]; null turns them off. The language sticks for following videos. */
+    fun pickSubtitle(index: Int?) {
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        selectTextTrack(index?.let(groups::getOrNull), persistLanguage = index != null)
+    }
+
+    /** Plays the sound track at [index] of [HubState.audioOptions]. */
+    fun pickAudioTrack(index: Int) {
+        val group = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }.getOrNull(index) ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
+    }
+
+    private fun selectTextTrack(group: Tracks.Group?, persistLanguage: Boolean) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
             clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            if (next == null) {
-                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                setPreferredTextLanguage(null)
-            } else {
-                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                setPreferredTextLanguage(next.getTrackFormat(0).language)
-                setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0))
-            }
+            setTrackTypeDisabled(C.TRACK_TYPE_TEXT, group == null)
+            if (persistLanguage) setPreferredTextLanguage(group?.getTrackFormat(0)?.language)
+            if (group != null) setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
         }.build()
     }
 
@@ -1030,8 +1065,7 @@ class PlaybackHub(
     fun previous() {
         val s = _state.value
         // While the current item loads or has failed, the player still holds the one before, at its old position.
-        val holds = !s.loading && player.currentMediaItem?.mediaId == s.current?.let(::keyOf)
-        if (s.index <= 0 || (holds && player.currentPosition > 5_000)) player.seekTo(0) else playAt(s.queue, s.index - 1)
+        if (s.index <= 0 || (holdsCurrent(s) && player.currentPosition > 5_000)) player.seekTo(0) else playAt(s.queue, s.index - 1)
     }
 
     /**
@@ -1049,16 +1083,19 @@ class PlaybackHub(
         return true
     }
 
+    /**
+     * Checks driving lock and handles restored / post-sleep / failed-retry starts.
+     * Returns true when the caller should proceed to start/resume the underlying ExoPlayer.
+     */
+    fun canResumePlayer(): Boolean = playAllowed() && !startRestored() && !playAfterSleep() && !retryFailed()
+
     fun togglePause() {
         pokeInfo()
         if (player.playWhenReady) {
             player.pause()
             return
         }
-        if (!playAllowed()) return
-        if (startRestored()) return
-        if (playAfterSleep()) return
-        if (retryFailed()) return
+        if (!canResumePlayer()) return
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         // Pressed while the app reloads a paused item: it plays once it is ready.
         startPaused = false
@@ -1117,10 +1154,19 @@ class PlaybackHub(
 
     // --- Speed, sleep timer, chapters ---------------------------------------------------------------
 
-    /** Sets the speed for videos and podcasts ([PlaybackSpeed]); remembered, and applied when the item takes one. */
+    /** Sets the speed for videos ([PlaybackSpeed]); remembered, and applied when the item takes one. */
     fun setSpeed(speed: Float) {
         pokeInfo()
         Settings.setPlaybackSpeed(PlaybackSpeed.snap(speed))
+    }
+
+    /** Faster while a finger holds the picture (2×, or 3× when 2× is chosen already); the chosen speed again after. */
+    fun holdSpeed(on: Boolean): Float? {
+        if (!on) { applySpeed(); return null }
+        if (!_state.value.speedApplies || !player.playWhenReady) return null
+        val fast = if (Settings.playbackSpeed.value >= 2f) 3f else 2f
+        player.setPlaybackSpeed(fast)
+        return fast
     }
 
     /** The chosen speed, or 1× for songs and live streams. Called when an item starts and when the speed changes. */
@@ -1171,14 +1217,24 @@ class PlaybackHub(
             combine(Settings.playbackSpeed, _state.map { Triple(it.current?.let(::keyOf), it.noPicture, it.loading) }.distinctUntilChanged()) { _, _ -> }
                 .collect { applySpeed() }
         }
-        // Chapters: looked up once the item has started (YouTube reads them from the watch page it just loaded).
-        // Failing means no chapters, never an error.
+        // Publish time and chapters: looked up once the item has started (YouTube reads them from the watch page it just loaded).
+        // Failing means none are shown, never an error.
         scope.launch {
             _state.map { s -> s.current?.takeIf { !s.loading && !s.restored && ChapterMarks.wanted(it) } }
                 .distinctUntilChanged()
                 .collectLatest { item ->
-                    if (_state.value.chapters.isNotEmpty()) _state.update { it.copy(chapters = emptyList()) }
+                    _state.update { it.copy(chapters = emptyList(), published = null) }
                     if (item == null) return@collectLatest
+                    if (!item.source.music) {
+                        val published = try {
+                            withContext(Dispatchers.IO) { sources[item.source]?.published(item) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (_state.value.current == item) _state.update { it.copy(published = published) }
+                    }
                     val found = try {
                         withContext(Dispatchers.IO) { sources[item.source]?.chapters(item) }.orEmpty()
                     } catch (e: CancellationException) {
@@ -1223,6 +1279,8 @@ class PlaybackHub(
         // Audio-only data saver: never pick a video track (matters for live HLS, which carries both).
         val disabled = (s.drivingLocked && !s.phoneOpen) || ((phoneBackground || carBackground) && !s.carActive && !s.onCarDisplay) || resolvedQuality == VideoQuality.AUDIO
         if (player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == disabled) return
+        // The picture coming back rebuffers like a seek does: not a stall of the connection.
+        lastSeekAt = android.os.SystemClock.elapsedRealtime()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled).build()
     }
@@ -1234,15 +1292,13 @@ class PlaybackHub(
     fun setPhoneOpen(open: Boolean) {
         _state.update { it.copy(phoneOpen = open) }
         applyVideoTrack()
-        val s = _state.value
-        if (!open && s.drivingLocked && !s.audioOnly && !s.isMusic) player.pause()
+        if (!open && !playAllowed()) player.pause()
     }
 
     fun setInCarDevice(value: Boolean) {
         _state.update { it.copy(inCarDevice = value, phoneOpen = if (value) false else it.phoneOpen) }
         applyVideoTrack()
-        val s = _state.value
-        if (value && s.drivingLocked && !s.audioOnly && !s.isMusic && !s.phoneOpen) player.pause()
+        if (value && !playAllowed()) player.pause()
     }
 
     fun setOnCarDisplay(value: Boolean) {
@@ -1255,9 +1311,9 @@ class PlaybackHub(
         .setDefaultRequestProperties(stream.headers - "User-Agent")
 
     private fun buildMediaSource(stream: PlayableStream, item: VideoItem): MediaSource {
-        // Single files (songs, most videos, podcast episodes) go through the disk cache. Live streams,
-        // radio and adaptive manifests (expiring links inside) are always fetched fresh.
-        val cacheable = !stream.live && !item.source.live && item.source != SourceId.RADIO &&
+        // Single files (songs, most videos) go through the disk cache. Live streams,
+        // and adaptive manifests (expiring links inside) are always fetched fresh.
+        val cacheable = !stream.live && !item.source.live &&
             stream.kind == PlayableStream.Kind.PROGRESSIVE
         // Subtitles never come from the cache (their links differ only in the query: see MediaCache.factory).
         val subtitleLinks = stream.subtitles.map { it.uri }.toSet()

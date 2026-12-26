@@ -1,7 +1,14 @@
 package app.pitstop.video.newpipe
 
+import app.pitstop.video.core.Published
 import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.stream.StreamInfo
+
+/** NewPipe's upload time; exactly midnight means the page only named the day (YouTube). */
+internal fun publishedAt(t: java.time.OffsetDateTime): Published =
+    if (t.toLocalTime() == java.time.LocalTime.MIDNIGHT) {
+        Published(t.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), dateOnly = true)
+    } else Published(t.toInstant().toEpochMilli())
 
 /**
  * The last few stream pages NewPipe loaded. Playing always fetches a fresh one (its stream links

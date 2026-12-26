@@ -35,11 +35,7 @@ import app.pitstop.video.core.PlayableStream
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.download.Downloads
 import app.pitstop.video.download.DriveUploader
-import app.pitstop.video.newpipe.PeerTubeSource
 import app.pitstop.video.newpipe.SoundCloudSource
-import app.pitstop.video.newpipe.BandcampSource
-import app.pitstop.video.podcast.PodcastSource
-import app.pitstop.video.radio.RadioSource
 import app.pitstop.video.bilibili.BiliLiveSource
 import app.pitstop.video.live.TwitchSource
 import app.pitstop.video.live.DouyuSource
@@ -135,15 +131,11 @@ class AppGraph(app: Application) {
     val sources: List<VideoSource> = listOf(
         YouTubeSource(youTubeAccount),
         BiliSource(biliApi, biliCookies),
-        PeerTubeSource(),
         LocalSource(app),
         BiliMusicSource(biliApi, biliCookies) { song -> playElsewhere(song) },
         YouTubeMusicSource(youTubeAccount),
         NeteaseSource(neteaseApi, neteaseCookies),
         SoundCloudSource(),
-        BandcampSource(),
-        PodcastSource(http),
-        RadioSource(http),
         driveSource,
         LocalMusicSource(app),
         BiliLiveSource(http, biliCookies),
@@ -175,7 +167,7 @@ class AppGraph(app: Application) {
 
     fun source(id: SourceId): VideoSource = sources.first { it.id == id }
 
-    /** Playlist import from links (NetEase, QQ, Kugou, Spotify, Apple Music, YouTube, Bilibili), text and files. */
+    /** Playlist import from links (NetEase, QQ, Spotify, YouTube, Bilibili), text and files. */
     val importer by lazy { PlaylistImport(http, biliApi, neteaseApi, ::source) }
 
     /** A song one platform can't play here (e.g. Bilibili's mainland-only licensed songs), from YouTube Music or NetEase. */

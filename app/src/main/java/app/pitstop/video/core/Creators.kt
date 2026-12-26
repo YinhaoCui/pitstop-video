@@ -107,7 +107,7 @@ fun VideoSource.playsInOrder(feed: Feed): Boolean =
 
 /**
  * Who following [item] follows: a live room's streamer, or a video's / song's creator on platforms
- * that list creators. Null for anything without one (local files, radio, Drive).
+ * that list creators. Null for anything without one (local files, Drive).
  */
 fun VideoSource.followTarget(item: VideoItem): Creator? = when {
     supportsFollowing -> LiveFollow.creatorOf(item)

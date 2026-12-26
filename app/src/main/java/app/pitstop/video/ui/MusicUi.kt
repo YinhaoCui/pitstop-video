@@ -78,31 +78,37 @@ fun MusicTab(graph: AppGraph) {
     val source = sources.firstOrNull { it.id == selected } ?: sources.first()
     var pendingQuery by remember { mutableStateOf<String?>(null) }
 
-    val ytSignedIn by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
-    val biliLoggedIn by graph.biliCookies.loggedIn.collectAsStateWithLifecycle()
-    val neteaseSignedIn by graph.neteaseCookies.signedIn.collectAsStateWithLifecycle()
-    val driveSignedIn by graph.driveAccount.signedIn.collectAsStateWithLifecycle()
-    val drivePicked by graph.driveSource.picked.collectAsStateWithLifecycle()
-
     Column(Modifier.fillMaxSize()) {
-        SourceChips(sources.map { S.sourceName(it.id) }, sources.indexOf(source)) { selected = sources[it].id }
-        val needsLogin = when (source.id) {
-            SourceId.YT_MUSIC -> !ytSignedIn
-            SourceId.BILI_MUSIC -> !biliLoggedIn
-            SourceId.NETEASE -> !neteaseSignedIn
-            SourceId.GDRIVE -> BuildConfig.DRIVE_FULL_ACCESS && !driveSignedIn
-            else -> false
+        val search = rememberSearchState(source.id)
+        SourceChips(sources.map { S.sourceName(it.id) }, sources.indexOf(source), search.takeIf { source.supportsSearch }) { selected = sources[it].id }
+        val (needsLogin, refreshKey) = when (source.id) {
+            SourceId.YT_MUSIC -> {
+                val signedIn by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
+                !signedIn to "yt/$signedIn"
+            }
+            SourceId.BILI_MUSIC -> {
+                val loggedIn by graph.biliCookies.loggedIn.collectAsStateWithLifecycle()
+                !loggedIn to "bili/$loggedIn"
+            }
+            SourceId.NETEASE -> {
+                val signedIn by graph.neteaseCookies.signedIn.collectAsStateWithLifecycle()
+                !signedIn to "ne/$signedIn"
+            }
+            SourceId.GDRIVE -> {
+                val driveSignedIn by graph.driveAccount.signedIn.collectAsStateWithLifecycle()
+                val drivePicked by graph.driveSource.picked.collectAsStateWithLifecycle()
+                val googlePicked by graph.driveSource.picker.files.collectAsStateWithLifecycle()
+                val driveFolders by graph.driveSource.trees.collectAsStateWithLifecycle()
+                if (BuildConfig.DRIVE_FULL_ACCESS && !driveSignedIn) MusicLoginCard(graph, source.id)
+                DrivePickerCard(graph, drivePicked, googlePicked.isNotEmpty(), driveFolders)
+                false to "gd/$driveSignedIn/${drivePicked.size}/${googlePicked.size}/${driveFolders.size}"
+            }
+            else -> false to source.id.name
         }
         if (needsLogin) MusicLoginCard(graph, source.id)
-        // Without sign-in: Google's Drive picker, whole folders, or songs from the system file picker.
-        val googlePicked by graph.driveSource.picker.files.collectAsStateWithLifecycle()
-        val driveFolders by graph.driveSource.trees.collectAsStateWithLifecycle()
-        if (source.id == SourceId.GDRIVE) {
-            DrivePickerCard(graph, hasFiles = drivePicked.isNotEmpty() || driveFolders.isNotEmpty(), hasGooglePicked = googlePicked.isNotEmpty())
-        }
         SourceTab(
-            graph, source,
-            refreshKey = "$ytSignedIn/$biliLoggedIn/$neteaseSignedIn/$driveSignedIn/${drivePicked.size}/${googlePicked.size}/${driveFolders.size}",
+            graph, source, search,
+            refreshKey = refreshKey,
             siblings = sources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
             onSearchIn = { s, q -> selected = s.id; pendingQuery = q },
         )
@@ -116,7 +122,13 @@ fun MusicTab(graph: AppGraph) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DrivePickerCard(graph: AppGraph, hasFiles: Boolean, hasGooglePicked: Boolean) {
+private fun DrivePickerCard(
+    graph: AppGraph,
+    picked: List<app.pitstop.video.core.VideoItem>,
+    hasGooglePicked: Boolean,
+    folders: List<app.pitstop.video.core.VideoItem>,
+) {
+    val hasFiles = picked.isNotEmpty() || folders.isNotEmpty()
     val drivePicker = graph.driveSource.picker
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -132,7 +144,6 @@ private fun DrivePickerCard(graph: AppGraph, hasFiles: Boolean, hasGooglePicked:
         }
     }
     // Songs added with the file picker whose access Android dropped (it keeps 512 per app).
-    val picked by graph.driveSource.picked.collectAsStateWithLifecycle()
     val lost = remember(picked) { graph.driveSource.withoutAccess().size }
     val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         scope.launch {
@@ -168,7 +179,6 @@ private fun DrivePickerCard(graph: AppGraph, hasFiles: Boolean, hasGooglePicked:
         }
         if (lost > 0) {
             Text(I18n.s.filesNoAccess(lost), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            val folders by graph.driveSource.trees.collectAsStateWithLifecycle()
             var fixing by remember { mutableStateOf(false) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Songs that are also in an added folder: point playlists at the folder copies.
@@ -193,13 +203,17 @@ private fun DrivePickerCard(graph: AppGraph, hasFiles: Boolean, hasGooglePicked:
     }
 }
 
-/** Which service / source to browse: a scrollable row of chips under the Video / Music switch. */
+/**
+ * Which service / source to browse: a scrollable row of chips under the Video / Music switch, with the
+ * icon that shows and hides its search field at the end ([search] null: it has no search).
+ */
 @Composable
-fun SourceChips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun SourceChips(labels: List<String>, selected: Int, search: SearchState?, onSelect: (Int) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     if (picking) PlatformPickerDialog { picking = false }
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -218,6 +232,14 @@ fun SourceChips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         IconButton(onClick = { picking = true }) {
             Icon(painterResource(R.drawable.ic_tune), S.choosePlatforms, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+    // Always in reach, however many platforms scroll beside it.
+    if (search != null) IconButton(onClick = search::toggle) {
+        Icon(
+            painterResource(R.drawable.ic_search), S.search,
+            tint = if (search.open || search.active != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     }
 }
 

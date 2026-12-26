@@ -63,32 +63,22 @@ class Strings(val language: AppLanguage) {
         SourceId.NETEASE -> netease
         SourceId.GDRIVE -> googleDrive
         SourceId.LOCAL_MUSIC -> musicOnDevice
-        SourceId.PEERTUBE -> "PeerTube"
         SourceId.SOUNDCLOUD -> "SoundCloud"
-        SourceId.BANDCAMP -> "Bandcamp"
-        SourceId.PODCASTS -> podcasts
-        SourceId.RADIO -> radio
         SourceId.BILI_LIVE -> biliLive
         SourceId.TWITCH -> "Twitch"
         SourceId.DOUYU -> douyu
     }
-    val podcasts get() = t("Podcasts", "播客")
-    val radio get() = t("Radio", "电台")
     val biliLive get() = t("Bilibili Live", "B站直播")
     val douyu get() = t("Douyu", "斗鱼")
     val live get() = t("Live", "直播")
     val topCharts get() = t("Top charts", "排行榜")
     val newReleases get() = t("New releases", "新发布")
     val featured get() = t("Featured", "精选")
-    val radioTop get() = t("Most popular", "最受欢迎")
-    val radioLocal get() = t("Near you", "本地电台")
-    val radioChinese get() = t("Chinese stations", "中文电台")
     val followingStreamers get() = t("Following", "关注")
     val followStreamer get() = t("Follow", "关注主播")
     val unfollowStreamer get() = t("Unfollow", "取消关注")
     val followed get() = t("Following", "已关注")
     val notLive get() = t("Not live", "未开播")
-    val followingLiveNow get() = t("Following · live now", "关注的主播 · 正在开播")
     val noFollowing get() = t("You don't follow anyone here yet. Tap a streamer's name, then Follow.", "还没有关注的主播。点主播名字，再点“关注主播”。")
     val followedInAccount get() = t("Followed in your account", "在账号中关注")
     val streamOffline get() = t("This channel isn't live right now.", "该主播当前未开播。")
@@ -99,9 +89,6 @@ class Strings(val language: AppLanguage) {
 
     // --- Strings for Douyu (add new ones here) ---
 
-    // --- Strings for Podcasts + Radio (add new ones here) ---
-    val podcastNoFeed get() = t("This podcast has no public feed", "该播客没有公开的订阅源")
-    val radioNoStream get() = t("This station has no playable stream", "该电台没有可播放的音频流")
 
     // --- Categories & search ---
     val categories get() = t("Categories", "分类")
@@ -116,7 +103,7 @@ class Strings(val language: AppLanguage) {
     // --- Playlist import / export, search everywhere ---
     val importPlaylist get() = t("Import", "导入")
     val importTitle get() = t("Import a playlist", "导入歌单")
-    val importHint get() = t("Paste a playlist link (NetEase, QQ Music, Kugou, Spotify, Apple Music, YouTube, Bilibili) or a list of songs, one \"Artist - Title\" per line.", "粘贴歌单链接（网易云、QQ音乐、酷狗、Spotify、Apple Music、YouTube、B站），或歌曲列表，每行一首“歌手 - 歌名”。")
+    val importHint get() = t("Paste a playlist link (NetEase, QQ Music, Spotify, YouTube, Bilibili) or a list of songs, one \"Artist - Title\" per line.", "粘贴歌单链接（网易云、QQ音乐、Spotify、YouTube、B站），或歌曲列表，每行一首“歌手 - 歌名”。")
     val importOpenFile get() = t("Open file", "打开文件")
     val importAsMusic get() = t("Songs", "歌曲")
     val importAsVideo get() = t("Videos", "视频")
@@ -138,14 +125,13 @@ class Strings(val language: AppLanguage) {
     val exportCsv get() = t("CSV spreadsheet", "CSV 表格")
     val exportText get() = t("Text (Artist - Title)", "文本（歌手 - 歌名）")
     val exportAll get() = t("Export all", "全部导出")
-    val exported get() = t("Saved", "已保存")
     val searchEverywhere get() = t("All platforms", "全部平台")
     val moreResults get() = t("More", "更多")
     val moreOptions get() = t("More options", "更多选项")
 
     // --- Category strings: Bilibili family (add new ones here) ---
 
-    // --- Category strings: YouTube / YouTube Music / SoundCloud / Bandcamp / PeerTube (add new ones here) ---
+    // --- Category strings: YouTube / YouTube Music / SoundCloud (add new ones here) ---
     val catTrending get() = t("Trending", "时下流行")
     val catTopics get() = t("Topics", "主题")
     val catGenres get() = t("Genres", "流派")
@@ -203,7 +189,7 @@ class Strings(val language: AppLanguage) {
         else -> ytCategory(key) ?: key
     }
 
-    /** Music genre / mood names (YouTube Music, SoundCloud, Bandcamp); null for an unknown key. */
+    /** Music genre / mood names (YouTube Music, SoundCloud); null for an unknown key. */
     fun musicGenre(key: String): String? = when (key) {
         "pop" -> t("Pop", "流行")
         "rock" -> t("Rock", "摇滚")
@@ -295,54 +281,22 @@ class Strings(val language: AppLanguage) {
         else -> musicGenre(key) ?: key
     }
 
-    // --- Category strings: Twitch / Douyu / Podcasts / Radio (add new ones here) ---
+    // --- Category strings: Twitch / Douyu (add new ones here) ---
     /** Douyu: the "everything in this area" entry heading each parent area (e.g. 网游竞技). */
     fun douyuAllOf(area: String) = t("All of $area", "全部$area")
-    val radioGenres get() = t("Genres", "流派")
-    val radioCountries get() = t("Countries", "国家和地区")
-    val radioLanguages get() = t("Languages", "语言")
-    /** Apple podcast genre names by genre id (PodcastParser.GENRES). */
-    fun podcastGenre(id: Int) = when (id) {
-        1301 -> t("Arts", "艺术")
-        1321 -> t("Business", "商业")
-        1303 -> t("Comedy", "喜剧")
-        1304 -> t("Education", "教育")
-        1483 -> t("Fiction", "小说")
-        1511 -> t("Government", "政府")
-        1512 -> t("Health & Fitness", "健康与健身")
-        1487 -> t("History", "历史")
-        1305 -> t("Kids & Family", "儿童与家庭")
-        1502 -> t("Leisure", "休闲")
-        1310 -> t("Music", "音乐")
-        1489 -> t("News", "新闻")
-        1314 -> t("Religion & Spirituality", "宗教与灵修")
-        1533 -> t("Science", "科学")
-        1324 -> t("Society & Culture", "社会与文化")
-        1545 -> t("Sports", "体育")
-        1309 -> t("TV & Film", "电视与电影")
-        1318 -> t("Technology", "科技")
-        1488 -> t("True Crime", "真实罪案")
-        else -> id.toString()
-    }
-
     // --- Category strings: NetEase (add new ones here) ---
-    // Playlist importers (QQ Music / Kugou / Spotify / Apple Music)
+    // Playlist importers (QQ Music / Spotify)
     val importBadLink get() = t("This link is not a playlist that can be imported.", "这个链接不是可导入的歌单。")
     val importNotFound get() = t("Playlist not found, or it is private. Make it public and try again.", "歌单不存在或未公开，请设为公开后再试。")
     val importEmpty get() = t("No readable tracks in this playlist.", "这个歌单里没有可读取的歌曲。")
     val importFailed get() = t("Could not read the playlist right now. Try again later.", "暂时无法读取歌单，请稍后再试。")
     val backupDamaged get() = t("This Pitstop file is damaged or incomplete and can't be read.", "这个 Pitstop 文件已损坏或不完整，无法读取。")
     val saveFailed get() = t("Could not save the file.", "文件保存失败。")
-    val importKugouList get() = t("Kugou playlist", "酷狗歌单")
     val neteaseCharts get() = t("Charts", "排行榜")
 
-    // --- Strings for SoundCloud / Bandcamp / PeerTube (add new ones here) ---
+    // --- Strings for SoundCloud (add new ones here) ---
     val newAndHot get() = t("New & hot", "新歌热榜")
-    val bandcampRadio get() = t("Bandcamp Radio", "Bandcamp 电台")
-    val mostLiked get() = t("Most liked", "最多点赞")
-    val peertubeLocal get() = t("This instance", "本站")
     val noAudioStream get() = t("No playable audio for this track.", "这首歌没有可播放的音频。")
-    val noVideoStream get() = t("No playable stream was found.", "没有找到可播放的流。")
 
     // Music
     val video get() = t("Video", "视频")
@@ -373,7 +327,6 @@ class Strings(val language: AppLanguage) {
     val downloadAudioOnly get() = t("Audio only", "仅音频")
     fun downloadVideoP(p: Int) = t("Video ${p}p", "视频 ${p}p")
     val downloadSaveTo get() = t("Save to", "保存到")
-    val downloadToPhone get() = t("This phone (Download/Pitstop)", "本机（Download/Pitstop）")
     val downloadPhoneShort get() = t("Phone", "本机")
     // Sort & filter
     val sortFilter get() = t("Sort & filter", "排序与筛选")
@@ -424,7 +377,6 @@ class Strings(val language: AppLanguage) {
     val downloadFolders get() = t("Download folders", "下载文件夹")
     val drivePickAFolder get() = t("Pick a folder (not a file) in the Drive picker.", "请在 Drive 选择器中选择一个文件夹（而不是文件）。")
     fun downloadFolderLost(name: String) = t("Can't write to \"$name\" any more. Pick the phone folder again.", "无法再写入“$name”，请重新选择手机文件夹。")
-    val downloadToDrive get() = t("Google Drive (Pitstop folder)", "Google Drive（Pitstop 文件夹）")
     val downloadStart get() = t("Download", "开始下载")
     val downloadStarted get() = t("Download started. Progress is in Settings → Downloads and in the notification.", "已开始下载，进度见 设置 → 下载 和通知栏。")
     val downloadNothing get() = t("Nothing downloaded yet. Use the download button in the player, or in the + menu of a video or song.", "还没有下载。可在播放器中，或在视频、歌曲的 + 菜单中点击下载。")
@@ -523,10 +475,6 @@ class Strings(val language: AppLanguage) {
     val blockedCreators get() = t("Blocked creators", "黑名单")
     val noBlockedCreators get() = t("No one is blocked.", "黑名单是空的。")
     fun blockTitle(name: String) = t("Block $name?", "拉黑 $name？")
-    val blockText get() = t(
-        "Their videos and songs won't show up in feeds, searches or recommendations any more, and the ones waiting in the queue are removed. You can unblock them in Settings.",
-        "TA 的视频和歌曲将不再出现在推荐、热门、搜索和推荐队列里，队列中待播的也会移除。可以在设置里取消拉黑。",
-    )
     fun blockedName(name: String) = t("Blocked $name", "已拉黑 $name")
     val block get() = t("Block…", "拉黑…")
     val blockWhat get() = t("Block what?", "拉黑什么？")
@@ -545,6 +493,31 @@ class Strings(val language: AppLanguage) {
     val blockedCreatorsHeading get() = t("Creators", "作者")
     val blockedVideosHeading get() = t("Videos", "视频")
     val blockedCategoriesHeading get() = t("Categories", "分类")
+    // Bullet comments over videos
+    val danmaku get() = t("Bullet comments", "弹幕")
+    fun danmakuArea(share: Float) = when {
+        share <= 0f -> t("Off", "关闭")
+        share < 0.4f -> t("Top quarter", "四分之一屏")
+        share < 0.8f -> t("Top half", "半屏")
+        else -> t("Whole picture", "全屏")
+    }
+
+    // Gestures on the picture
+    fun seekedBy(sec: Int) = if (sec < 0) t("$sec s", "快退 ${-sec} 秒") else t("+$sec s", "快进 $sec 秒")
+    fun holdingSpeed(label: String) = t("$label while held", "长按 $label 播放")
+    fun brightness(percent: Int) = t("Brightness $percent%", "亮度 $percent%")
+    fun volume(percent: Int) = t("Volume $percent%", "音量 $percent%")
+
+    // Blocked words in titles
+    val keywords get() = t("Blocked words", "屏蔽关键词")
+    val keywordsText get() = t("Hide videos by words in their title", "按标题里的关键词隐藏视频")
+    val keywordsHint get() = t(
+        "Videos, songs and streams whose title has one of these words don't show up in feeds, searches or recommendations, on any platform. Letter case and spaces don't matter; English words match as whole words. Your own favourites, playlists and files keep everything.",
+        "标题包含这些词的视频、歌曲和直播，不会出现在任何平台的列表、搜索和推荐里。不区分大小写和空格；英文按整个单词匹配。自己的收藏、播放列表和本地文件不受影响。",
+    )
+    val keywordAdd get() = t("Add a word", "添加关键词")
+    val keywordNone get() = t("No blocked words yet.", "还没有屏蔽关键词。")
+    val blockByKeyword get() = t("Block a word…", "按关键词屏蔽…")
     fun unblockedName(name: String) = t("Unblocked $name", "已取消拉黑 $name")
 
     // Common
@@ -560,6 +533,8 @@ class Strings(val language: AppLanguage) {
     fun sleepMinutes(n: Int) = t("$n minutes", "$n 分钟")
     val sleepEndOfItem get() = t("End of current item", "播完当前内容")
     fun sleepIn(time: String) = t("Pause in $time", "$time 后暂停")
+    val sleepAtEndShort get() = t("after this one", "播完暂停")
+    val audioTrack get() = t("Audio track", "音轨")
     val sleepAtEnd get() = t("Pauses after this one", "播完当前内容后暂停")
     fun sleepMinutesLeft(n: Int) = t("$n min left", "还剩 $n 分钟")
     val chapters get() = t("Chapters", "章节")
@@ -605,7 +580,54 @@ class Strings(val language: AppLanguage) {
     }
     fun skippedUnplayable(title: String) = t("Skipped, can't be played: $title", "无法播放，已跳过：$title")
     fun qualityLowered(h: Int) = t("Slow connection: switched to ${h}p", "网络较慢，已切换到 ${h}p")
+    /** The day a video was published, in the phone's time zone: "Dec 25, 2026" / "2026年12月25日". */
+    fun published(at: Published, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+        val zh = language == AppLanguage.ZH
+        val locale = if (zh) java.util.Locale.SIMPLIFIED_CHINESE else java.util.Locale.US
+        return java.text.SimpleDateFormat(if (zh) "yyyy年M月d日" else "MMM d, yyyy", locale)
+            .apply { timeZone = if (at.dateOnly) java.util.TimeZone.getTimeZone("UTC") else zone }.format(java.util.Date(at.ms))
+    }
     val nowPlaying get() = t("Now playing", "正在播放")
+
+    // Comments
+    val comments get() = t("Comments", "评论")
+    val commentsNone get() = t("No comments yet", "还没有评论")
+    val commentsClosed get() = t("Comments are turned off for this video", "此视频的评论区已关闭")
+    val commentsSignIn get() = t("Sign in to Bilibili to see more comments", "登录哔哩哔哩后可查看更多评论")
+    val commentPinned get() = t("Pinned", "置顶")
+    val commentPicture get() = t("[Picture]", "[图片]")
+    val commentShowMore get() = t("Show more", "展开")
+    val commentShowLess get() = t("Show less", "收起")
+    val commentMoreReplies get() = t("More replies", "更多回复")
+    fun commentLikes(n: Long) = t(if (n == 1L) "1 like" else "${shortCount(n)} likes", "${shortCount(n)} 赞")
+    /** 0: the platform has replies but doesn't say how many. */
+    fun commentReplies(n: Int) = if (n <= 0) t("Replies", "回复") else t(if (n == 1) "1 reply" else "${shortCount(n.toLong())} replies", "${shortCount(n.toLong())} 条回复")
+    /** 1234 -> "1.2K" / "1234", 56789 -> "56K" / "5.6万" (rounded down). */
+    fun shortCount(n: Long): String {
+        val (unit, name) = when {
+            language == AppLanguage.ZH -> if (n >= 100_000_000) 100_000_000L to "亿" else 10_000L to "万"
+            n >= 1_000_000_000 -> 1_000_000_000L to "B"
+            n >= 1_000_000 -> 1_000_000L to "M"
+            else -> 1_000L to "K"
+        }
+        if (n < unit) return n.toString()
+        val tenths = n * 10 / unit
+        return (if (tenths >= 100 || tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}") + name
+    }
+    /** How long ago [ms] was. Only ever one unit: YouTube itself says no more than "2 years ago". */
+    fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
+        val min = (now - ms) / 60_000
+        fun en(n: Long, unit: String) = if (n == 1L) "1 $unit ago" else "$n ${unit}s ago"
+        val days = min / 1440
+        return when {
+            min < 1 -> t("just now", "刚刚")
+            min < 60 -> t(en(min, "minute"), "$min 分钟前")
+            days < 1 -> (min / 60).let { t(en(it, "hour"), "$it 小时前") }
+            days < 30 -> t(en(days, "day"), "$days 天前")
+            days < 365 -> (days / 30).coerceAtMost(11).let { t(en(it, "month"), "$it 个月前") }
+            else -> (days / 365).let { t(en(it, "year"), "$it 年前") }
+        }
+    }
     val carPickSomething get() = t("Pick something in Browse.", "在“浏览”里选一个开始播放。")
     val close get() = t("Close", "关闭")
     val cancel get() = t("Cancel", "取消")
@@ -679,7 +701,6 @@ class Strings(val language: AppLanguage) {
     val repeatOne get() = t("Repeat one", "单曲循环")
     val playlistEmpty get() = t("Empty. Tap + next to a video or song in any tab to add it here.", "列表为空。点击任意视频或歌曲旁的 + 添加到这里。")
     val queueOptions get() = t("Queue options", "队列选项")
-    val playNow get() = t("Play now", "立即播放")
     val playNext get() = t("Play next", "接下来播放")
     val addToQueue get() = t("Add to queue", "加入队列")
     val moveToTop get() = t("Move to top", "移到最前")
@@ -698,7 +719,6 @@ class Strings(val language: AppLanguage) {
     val nothingQueuedPhone get() = t("Nothing queued.", "队列为空。")
     val added get() = t("added", "已添加")
     val name get() = t("Name", "名称")
-    val defaultPlaylistName get() = t("Playlist", "播放列表")
     // Multi-select (long-press a row in any list)
     val select get() = t("Select", "多选")
     fun selectedCount(n: Int) = t("$n selected", "已选 $n 项")
@@ -708,16 +728,6 @@ class Strings(val language: AppLanguage) {
     val playSelected get() = t("Play", "播放")
     fun removeSelectedConfirm(n: Int) = t("Remove $n item(s) from this playlist?", "从此列表移除 $n 项？")
     val remove get() = t("Remove", "移除")
-    // Duplicates in a playlist
-    val findDuplicates get() = t("Duplicates", "重复项")
-    val noDuplicates get() = t("No duplicates found", "没有发现重复项")
-    fun duplicateGroups(n: Int) = t(if (n == 1) "1 group of similar items" else "$n groups of similar items", "$n 组相似内容")
-    val duplicatesHint get() = t(
-        "The first of each group is kept. Exact copies are ticked; items that only look alike aren't, so check them before removing.",
-        "每组保留第一项。完全相同的副本已勾选；只是相似的未勾选，请确认后再移除。",
-    )
-    val duplicateKept get() = t("Kept", "保留")
-    fun removeCount(n: Int) = t("Remove $n", "移除 $n 项")
     fun deletePlaylistsConfirm(n: Int) = t("Delete $n playlist(s)?", "删除 $n 个播放列表？")
 
     // Account
@@ -731,7 +741,7 @@ class Strings(val language: AppLanguage) {
     val signInGoogle get() = t("Sign in with Google", "使用 Google 登录")
     fun googleFailed(msg: String?) = t("Google sign-in failed: $msg. See README → Google Drive (personal builds).", "Google 登录失败：$msg。请参阅 README 中的 Google Drive（自行构建）。")
     fun biliSignedIn(name: String?) = t("Signed in${name?.let { " as $it" } ?: ""}. Following feed and 1080p are on.", "已登录${name?.let { "（$it）" } ?: ""}。可看关注动态和 1080p。")
-    val biliSignedOut get() = t("Plays up to 720p without an account. Sign in for 1080p and your Following feed.", "不登录最高 720p。登录后可看 1080p 和关注动态。")
+    val biliSignedOut get() = t("Bilibili gives 480p without an account. Sign in for 1080p and your Following feed.", "不登录时 B 站只提供 480p。登录后可看 1080p 和关注动态。")
     val signOutBili get() = t("Sign out of Bilibili", "退出哔哩哔哩")
     val signInWeb get() = t("Sign in (web)", "网页登录")
     val signInQr get() = t("Sign in (QR code)", "扫码登录")
@@ -825,7 +835,7 @@ class Strings(val language: AppLanguage) {
         "最近播放已关闭，不再记录新的内容（设置 → 播放）。",
     )
     val historySettingText get() = t(
-        "Remembers what you played and where long videos and podcast episodes were left, to continue there. Kept on this device only, up to 500 items.",
+        "Remembers what you played and where long videos were left, to continue there. Kept on this device only, up to 500 items.",
         "记住播放过的内容，以及长视频和播客单集停在哪里，下次从那里继续。只保存在本机，最多 500 条。",
     )
     val restoreTitle get() = t("Restore a backup", "恢复备份")
@@ -898,7 +908,6 @@ class Strings(val language: AppLanguage) {
     val liveChat get() = t("Chat", "聊天弹幕")
     val add get() = t("Add", "添加")
     val chatBlockedWords get() = t("Blocked words", "屏蔽词")
-    fun chatBlockedCount(n: Int) = t("Blocked words ($n)", "屏蔽词（$n）")
     val chatBlockedText get() = t(
         "Chat messages containing any of these words are hidden, in every live room. Letter case, full-width characters and spaces don't matter.",
         "包含这些词的聊天消息会被隐藏，对所有直播间生效。不区分大小写、全角半角和空格。",
@@ -935,7 +944,7 @@ class Strings(val language: AppLanguage) {
     val choosePlatforms get() = t("Choose platforms", "选择平台")
     val done get() = t("Done", "完成")
     val dataSaver get() = t("Video quality & data", "画质与流量")
-    val dataSaverText get() = t("Lower quality uses less data. \"Audio only\" fetches just the sound of videos, great for music and podcasts. On mobile data the app also streams music at about 128 kbps, buffers less ahead, skips preloading the next track and loads smaller thumbnails.", "画质越低越省流量。“仅音频”只获取视频的声音，适合听歌和播客。使用移动数据时，还会以约 128 kbps 播放音乐、减少预缓冲、不预加载下一首，并加载较小的缩略图。")
+    val dataSaverText get() = t("Lower quality uses less data. \"Audio only\" fetches just the sound of videos, great for music. On mobile data the app also streams music at about 128 kbps, buffers less ahead, skips preloading the next track and loads smaller thumbnails.", "画质越低越省流量。“仅音频”只获取视频的声音，适合听歌。使用移动数据时，还会以约 128 kbps 播放音乐、减少预缓冲、不预加载下一首，并加载较小的缩略图。")
     val onWifi get() = t("On Wi-Fi", "Wi-Fi 下")
     val onMobileData get() = t("On mobile data", "移动数据下")
     val qualityAuto get() = t("Auto", "自动")

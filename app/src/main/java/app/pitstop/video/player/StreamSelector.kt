@@ -10,7 +10,13 @@ object StreamSelector {
         val codec: String,
         val bandwidth: Long = 0,
         val width: Int = 0,
-    )
+    ) {
+        /**
+         * The "p" of the resolution: the picture's short side, so an upright 1080x1920 clip is 1080p like a
+         * 1920x1080 one. By its height alone it would pass for 1920p and lose to its 480p version.
+         */
+        val lines: Int get() = if (width > 0 && height > 0) minOf(width, height) else height
+    }
 
     data class AudioTrack(
         val url: String,
@@ -22,14 +28,23 @@ object StreamSelector {
         val original: Boolean? = null,
     )
 
-    /** Codec preference: AVC plays everywhere, HEVC/AV1 are hardware-decoded on recent phones. */
-    private fun codecRank(codec: String): Int = when {
-        codec.startsWith("avc") -> 0
-        codec.startsWith("hev") || codec.startsWith("hvc") -> 1
-        codec.startsWith("av01") || codec == "av1" -> 2
-        codec.startsWith("vp9") || codec.startsWith("vp09") -> 3
-        else -> 4
+    /** Known video codecs in preference order: AVC plays everywhere, HEVC/AV1 are hardware-decoded on recent phones. */
+    enum class VideoCodec(val rank: Int, val mime: String) {
+        AVC(0, "video/avc"),
+        HEVC(1, "video/hevc"),
+        AV1(2, "video/av01"),
+        VP9(3, "video/x-vnd.on2.vp9"),
     }
+
+    fun classifyCodec(codec: String): VideoCodec? = when {
+        codec.startsWith("avc") -> VideoCodec.AVC
+        codec.startsWith("hev") || codec.startsWith("hvc") -> VideoCodec.HEVC
+        codec.startsWith("av01") || codec == "av1" -> VideoCodec.AV1
+        codec.startsWith("vp9") || codec.startsWith("vp09") -> VideoCodec.VP9
+        else -> null
+    }
+
+    private fun codecRank(codec: String): Int = classifyCodec(codec)?.rank ?: 4
 
     /**
      * Highest resolution not above [maxHeight] (falls back to the smallest one), best codec within it.
@@ -43,10 +58,10 @@ object StreamSelector {
         if (tracks.isEmpty()) return null
         val playable = tracks.filter(supported)
         if (playable.isNotEmpty() && playable.size < tracks.size) return pickVideo(playable, maxHeight)
-        val allowed = tracks.filter { it.height in 1..maxHeight }
-        val pool = allowed.ifEmpty { listOf(tracks.minBy { it.height }) }
-        val best = pool.maxOf { it.height }
-        return pool.filter { it.height == best }
+        val allowed = tracks.filter { it.lines in 1..maxHeight }
+        val pool = allowed.ifEmpty { listOf(tracks.minBy { it.lines }) }
+        val best = pool.maxOf { it.lines }
+        return pool.filter { it.lines == best }
             .sortedWith(compareBy<VideoTrack> { codecRank(it.codec) }.thenByDescending { it.bandwidth })
             .first()
     }

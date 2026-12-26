@@ -13,7 +13,6 @@ class HistoryTrackerTest {
     private val min = 60_000L
     private val longVideo = VideoItem(SourceId.YOUTUBE, "long", "Long", durationSec = 40 * 60)
     private val shortVideo = VideoItem(SourceId.YOUTUBE, "short", "Short", durationSec = 5 * 60)
-    private val episode = VideoItem(SourceId.PODCASTS, "https://x/ep.mp3", "Episode", durationSec = 5 * 60)
     private val song = VideoItem(SourceId.NETEASE, "1", "Song", durationSec = 4 * 60)
     private val live = VideoItem(SourceId.TWITCH, "t", "Live")
 
@@ -21,8 +20,6 @@ class HistoryTrackerTest {
 
     @Test fun anotherItemResumesWhereItWasLeft() {
         assertEquals(12 * min, HistoryPlan.startAt(longVideo, at(longVideo, 12 * min, 40 * min), sameItem = false, givenMs = 0, enabled = true))
-        // Podcasts resume whatever their length.
-        assertEquals(2 * min, HistoryPlan.startAt(episode, at(episode, 2 * min, 5 * min), false, 0, true))
         // Never mentioned: from the start.
         assertEquals(0L, HistoryPlan.startAt(longVideo, null, false, 0, true))
     }

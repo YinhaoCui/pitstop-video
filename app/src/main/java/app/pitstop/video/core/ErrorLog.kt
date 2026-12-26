@@ -142,4 +142,6 @@ class LoggedSource(private val source: VideoSource) : VideoSource by source {
     override suspend fun followedRooms(creators: List<Creator>) = logged("following") { source.followedRooms(creators) }
     override suspend fun accountFollowing() = logged("following") { source.accountFollowing() }
     override suspend fun related(item: VideoItem) = logged("related") { source.related(item) }
+    override suspend fun comments(item: VideoItem, cursor: String?) = logged("comments") { source.comments(item, cursor) }
+    override suspend fun commentReplies(item: VideoItem, cursor: String) = logged("comments") { source.commentReplies(item, cursor) }
 }

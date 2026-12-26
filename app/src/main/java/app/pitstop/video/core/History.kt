@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One played item: when it was last played and, for long videos and podcasts, where it was left. */
+/** One played item: when it was last played and, for long videos, where it was left. */
 data class HistoryEntry(
     val item: VideoItem,
     val playedAtMs: Long,
@@ -16,8 +16,8 @@ data class HistoryEntry(
 /**
  * Recently played, kept on this device only. The pure rules (unit-tested); [HistoryStore] keeps the list.
  * - Newest first, at most [MAX] entries; the same item (source + id + part) appears once.
- * - A resume position is kept for videos longer than [LONG_VIDEO_MS] and for every podcast episode;
- *   never for songs, radio or live streams.
+ * - A resume position is kept for videos longer than [LONG_VIDEO_MS]; never for songs
+ *   or live streams.
  * - Reaching the last 5% counts as finished: the position is cleared, the entry stays.
  * - With [enabled] false nothing is recorded or changed.
  */
@@ -29,7 +29,6 @@ object HistoryRules {
 
     /** True when [item] keeps a resume position; [durationMs] is the player's length (0 or less when unknown). */
     fun keepsPosition(item: VideoItem, durationMs: Long): Boolean = when {
-        item.source == SourceId.PODCASTS -> true
         item.source.music || item.source.live -> false
         else -> (durationMs.takeIf { it > 0 } ?: item.durationSec?.times(1000) ?: 0) > LONG_VIDEO_MS
     }

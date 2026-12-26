@@ -22,7 +22,7 @@ object HistoryPlan {
      * Where [item] starts. [givenMs] is the place the hub already has for it: the same item loaded again
      * ([sameItem]: a reconnect, another quality, the queue of last time restored, a one-item queue on
      * repeat) or any place a caller gave keeps it. Otherwise the place saved in [entry], when the item keeps
-     * one (long videos, podcasts) and it wasn't finished. Nothing is resumed while history is off.
+     * one (long videos) and it wasn't finished. Nothing is resumed while history is off.
      */
     fun startAt(item: VideoItem, entry: HistoryEntry?, sameItem: Boolean, givenMs: Long, enabled: Boolean): Long {
         if (sameItem || givenMs > 0 || !enabled) return givenMs
@@ -49,7 +49,7 @@ object HistoryPlan {
 
 /**
  * Recently played ([HistoryStore]) kept from the hub: an item goes in once it really plays, and where a long
- * video or a podcast episode was left is saved every [SAVE_EVERY_MS] while playing, on pause and before
+ * video was left is saved every [SAVE_EVERY_MS] while playing, on pause and before
  * another item starts. The hub asks [startAt] where a new item starts. History stays on this device: nothing
  * of it goes to ErrorLog.
  */
@@ -86,8 +86,7 @@ class HistoryTracker(private val hub: PlaybackHub, private val store: HistorySto
         val item = s.current ?: return
         val player = hub.player
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        val holds = !s.loading && !s.restored && player.currentMediaItem?.mediaId == keyOf(item)
-        val at = HistoryPlan.placeToSave(holds, player.playbackState == Player.STATE_ENDED, player.currentPosition, duration) ?: return
+        val at = HistoryPlan.placeToSave(hub.holdsCurrent(s), player.playbackState == Player.STATE_ENDED, player.currentPosition, duration) ?: return
         store.savePosition(item, at, duration)
     }
 

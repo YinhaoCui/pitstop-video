@@ -4,8 +4,6 @@ import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.live.DouyuParse
 import app.pitstop.video.live.TwitchParse
-import app.pitstop.video.podcast.PodcastParser
-import app.pitstop.video.radio.RadioParser
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,7 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Categories, endless search and paging for Twitch, Douyu, Podcasts and Radio (trimmed real JSON, Nov 2026). */
+/** Categories, endless search and paging for Twitch and Douyu (trimmed real JSON, Nov 2026). */
 class LiveAudioCategoriesTest {
     private val viewers: (Long) -> String = { "$it watching" }
 
@@ -114,72 +112,5 @@ class LiveAudioCategoriesTest {
     @Test fun douyuSearchTotal() {
         val json = """{"error":0,"msg":"请求成功","data":{"pageSize":20,"relateShow":[],"total":272}}"""
         assertEquals(272, DouyuParse.searchTotal(json))
-    }
-
-    // --- Podcasts ---
-
-    @Test fun podcastGenreChart() {
-        val json = """{"feed":{"entry":[
-            {"im:name":{"label":"The Joe Rogan Experience"},
-             "im:image":[{"label":"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d8/97/mza_86.jpg/55x55bb.png","attributes":{"height":"55"}},
-                         {"label":"https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d8/97/mza_86.jpg/170x170bb.png","attributes":{"height":"170"}}],
-             "id":{"label":"https://podcasts.apple.com/us/podcast/the-joe-rogan-experience/id360084272?uo=2","attributes":{"im:id":"360084272"}},
-             "im:artist":{"label":"Joe Rogan"}},
-            {"im:name":{"label":"No id"},"id":{"label":"x"}}]}}"""
-        val shows = PodcastParser.legacyChartShows(json)
-        assertEquals(1, shows.size)
-        assertEquals(PodcastParser.SHOW_PREFIX + "360084272", shows[0].id)
-        assertEquals("The Joe Rogan Experience", shows[0].title)
-        assertEquals("Joe Rogan", shows[0].author)
-        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d8/97/mza_86.jpg/600x600bb.png", shows[0].thumbnailUrl)
-        // A one-show chart has `entry` as an object.
-        val single = """{"feed":{"entry":{"im:name":{"label":"凹凸电波"},"id":{"attributes":{"im:id":"1"}}}}}"""
-        assertEquals(listOf("凹凸电波"), PodcastParser.legacyChartShows(single).map { it.title })
-        assertTrue(PodcastParser.legacyChartShows("""{"feed":{"author":{}}}""").isEmpty())
-    }
-
-    @Test fun podcastSearchGenreFilter() {
-        val json = """{"resultCount":2,"results":[
-            {"collectionId":1,"collectionName":"Stand up Comedy","feedUrl":"https://feeds.example.com/a","genreIds":["1303","26"]},
-            {"collectionId":2,"collectionName":"Comedy History","feedUrl":"https://feeds.example.com/b","genreIds":["1487","26"]}]}"""
-        assertEquals(2, PodcastParser.itunesShows(json).size)
-        assertEquals(listOf("Stand up Comedy"), PodcastParser.itunesShows(json, genreId = 1303).values.map { it.title })
-        assertEquals(19, PodcastParser.GENRES.distinct().size)
-    }
-
-    @Test fun podcastEpisodePages() {
-        val all = (1..120).map { VideoItem(SourceId.PODCASTS, "https://x/$it.mp3", "Ep $it") }
-        val p1 = PodcastParser.episodePage(all, 0, 50)
-        assertEquals(50, p1.items.size)
-        assertEquals("50", p1.next)
-        val p3 = PodcastParser.episodePage(all, 100, 50)
-        assertEquals(20, p3.items.size)
-        assertNull(p3.next)
-        assertTrue(PodcastParser.episodePage(all, 500, 50).items.isEmpty())
-    }
-
-    // --- Radio ---
-
-    @Test fun radioCategories() {
-        val tags = """[{"name":"pop","stationcount":5101},{"name":"music","stationcount":3613},{"name":"punk","stationcount":99}]"""
-        val countries = """[{"name":"The United States Of America","iso_3166_1":"US","stationcount":6922},
-            {"name":"Germany","iso_3166_1":"DE","stationcount":5592},{"name":"Nowhere","iso_3166_1":"","stationcount":50},
-            {"name":"Aruba","iso_3166_1":"AW","stationcount":9}]"""
-        val languages = """[{"name":"english","iso_639":"en","stationcount":11258},{"name":"yiddish","iso_639":"yi","stationcount":3}]"""
-        val t = RadioParser.tagCategories(tags, "Genres")
-        assertEquals(listOf("tag:pop", "tag:music"), t.map { it.key })
-        assertEquals("Genres", t[0].group)
-        val c = RadioParser.countryCategories(countries, "Countries")
-        assertEquals(listOf("country:US", "country:DE"), c.map { it.key })
-        assertEquals("The United States Of America", c[0].title)
-        assertEquals(listOf("lang:english"), RadioParser.languageCategories(languages, "Languages").map { it.key })
-    }
-
-    @Test fun radioCategoryFilters() {
-        assertEquals(listOf("tag" to "jazz", "tagExact" to "true"), RadioParser.categoryFilter("tag:jazz"))
-        assertEquals(listOf("countrycode" to "FR"), RadioParser.categoryFilter("country:FR"))
-        assertEquals(listOf("language" to "german", "languageExact" to "true"), RadioParser.categoryFilter("lang:german"))
-        assertNull(RadioParser.categoryFilter("tag:"))
-        assertNull(RadioParser.categoryFilter("bogus"))
     }
 }

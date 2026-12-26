@@ -90,8 +90,8 @@ class LyricsFinder(private val http: OkHttpClient, private val netease: NeteaseA
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Lyrics?>) = size > 40
     }
 
-    /** Songs only: podcasts and radio have nothing to sing along to. */
-    fun hasLyrics(item: VideoItem) = item.source.music && item.source != SourceId.PODCASTS && item.source != SourceId.RADIO
+    /** Songs only. */
+    fun hasLyrics(item: VideoItem) = item.source.music
 
     suspend fun find(item: VideoItem): Lyrics? {
         if (!hasLyrics(item)) return null

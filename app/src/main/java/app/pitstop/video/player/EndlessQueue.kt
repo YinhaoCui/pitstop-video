@@ -50,19 +50,12 @@ internal class EndlessQueue(
     /** Queue items whose recommendations were already added ([keyOf]). */
     private val usedSeeds = HashSet<String>()
 
-    /** A new queue was picked: it doesn't go on. */
+    /** A new queue was picked or cleared: it doesn't go on. */
     fun reset() {
         relatedMode = false
         listPager = null
         browsedFrom = null
         relatedJob?.cancel()
-    }
-
-    /** The queue was cleared. */
-    fun stop() {
-        relatedJob?.cancel()
-        relatedMode = false
-        listPager = null
     }
 
     /** The queue is topped up with recommendations; [list] at [index] is where its first item was picked. */

@@ -31,7 +31,7 @@ import app.pitstop.video.core.Settings
 
 /**
  * Recently played, newest first (on the Watch later page). Tap plays the item, where it was left for long
- * videos and podcasts (the bar under the platform shows how far); the bin takes one out, Clear empties it.
+ * videos (the bar under the platform shows how far); the bin takes one out, Clear empties it.
  */
 @Composable
 fun HistoryList(graph: AppGraph, entries: List<HistoryEntry>) {
@@ -69,13 +69,7 @@ fun HistorySettingsSection(graph: AppGraph) {
     val on by Settings.historyEnabled.collectAsStateWithLifecycle()
     val entries by graph.history.entries.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.libraryRecent, style = MaterialTheme.typography.bodyLarge)
-                Text(S.historySettingText, style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = on, onCheckedChange = Settings::setHistoryEnabled)
-        }
+        SwitchRow(S.libraryRecent, S.historySettingText, on, Settings::setHistoryEnabled)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(S.backupHistory(entries.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onClick = { graph.history.clear() }, enabled = entries.isNotEmpty()) { Text(S.clearHistory) }
