@@ -661,7 +661,9 @@ class BiliApi(
         val winner = CompletableDeferred<String>()
         val failed = java.util.concurrent.atomic.AtomicInteger()
         val calls = candidates.map { url ->
-            val request = Request.Builder().url(url).header("Range", "bytes=0-${SPEED_TEST_BYTES - 1}")
+            // Open-ended, as the player asks: Akamai gives the first bytes when asked for just those, but answers
+            // 403 to this (Dec 2026). Tested the other way it won, and the video started ten seconds late.
+            val request = Request.Builder().url(url).header("Range", "bytes=0-")
                 .apply { headers.forEach { (k, v) -> header(k, v) } }.build()
             http.newCall(request).also { call ->
                 call.enqueue(object : Callback {
