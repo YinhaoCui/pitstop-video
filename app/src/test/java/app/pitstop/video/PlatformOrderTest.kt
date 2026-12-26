@@ -10,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlatformOrderTest {
-    private val video = listOf(YOUTUBE, BILIBILI, PEERTUBE, LOCAL)
+    private val video = listOf(YOUTUBE, BILIBILI, LOCAL)
 
     @Test fun noSavedOrderKeepsTheDefault() {
         assertEquals(video, orderedSources(video, emptyList()) { it })
@@ -18,16 +18,16 @@ class PlatformOrderTest {
     }
 
     @Test fun followsTheSavedOrder() {
-        assertEquals(listOf(LOCAL, BILIBILI, YOUTUBE, PEERTUBE),
-            orderedSources(video, listOf(LOCAL, BILIBILI, YOUTUBE, PEERTUBE)) { it })
+        assertEquals(listOf(LOCAL, BILIBILI, YOUTUBE),
+            orderedSources(video, listOf(LOCAL, BILIBILI, YOUTUBE)) { it })
     }
 
     @Test fun platformsMissingFromTheOrderGoLastInDefaultOrder() {
-        assertEquals(listOf(LOCAL, YOUTUBE, BILIBILI, PEERTUBE), orderedSources(video, listOf(LOCAL)) { it })
+        assertEquals(listOf(LOCAL, YOUTUBE, BILIBILI), orderedSources(video, listOf(LOCAL)) { it })
     }
 
     @Test fun otherBarsInTheOrderDontMatter() {
-        assertEquals(listOf(BILIBILI, YOUTUBE, PEERTUBE, LOCAL),
+        assertEquals(listOf(BILIBILI, YOUTUBE, LOCAL),
             orderedSources(video, listOf(NETEASE, BILIBILI, TWITCH)) { it })
     }
 
@@ -40,15 +40,15 @@ class PlatformOrderTest {
 
     @Test fun moveUpSwapsWithThePreviousPlatformOfTheSameBar() {
         // NETEASE (music) sits between BILIBILI and LOCAL, but only video platforms swap.
-        val order = listOf(YOUTUBE, BILIBILI, NETEASE, LOCAL, PEERTUBE)
+        val order = listOf(YOUTUBE, BILIBILI, NETEASE, LOCAL)
         val moved = moveSource(order, LOCAL, -1) { LOCAL.sameBar(it) }
-        assertEquals(listOf(YOUTUBE, LOCAL, NETEASE, BILIBILI, PEERTUBE), moved.take(5))
-        assertEquals(listOf(YOUTUBE, LOCAL, BILIBILI, PEERTUBE), orderedSources(video, moved) { it })
+        assertEquals(listOf(YOUTUBE, LOCAL, NETEASE, BILIBILI), moved.take(4))
+        assertEquals(listOf(YOUTUBE, LOCAL, BILIBILI), orderedSources(video, moved) { it })
     }
 
     @Test fun moveDown() {
         val moved = moveSource(emptyList(), YOUTUBE, 1) { YOUTUBE.sameBar(it) }
-        assertEquals(listOf(BILIBILI, YOUTUBE, PEERTUBE, LOCAL), orderedSources(video, moved) { it })
+        assertEquals(listOf(BILIBILI, YOUTUBE, LOCAL), orderedSources(video, moved) { it })
     }
 
     @Test fun movingPastTheEndChangesNothing() {

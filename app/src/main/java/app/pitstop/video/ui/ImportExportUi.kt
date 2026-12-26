@@ -86,7 +86,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** Platforms songs / videos can be matched on, in the default search order. */
-private val MUSIC_MATCH = listOf(SourceId.NETEASE, SourceId.YT_MUSIC, SourceId.BILI_MUSIC, SourceId.SOUNDCLOUD, SourceId.BANDCAMP)
+private val MUSIC_MATCH = listOf(SourceId.NETEASE, SourceId.YT_MUSIC, SourceId.BILI_MUSIC, SourceId.SOUNDCLOUD)
 private val VIDEO_MATCH = listOf(SourceId.YOUTUBE, SourceId.BILIBILI)
 
 /**

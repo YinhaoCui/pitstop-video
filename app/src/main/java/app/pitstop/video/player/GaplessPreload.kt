@@ -96,8 +96,8 @@ internal class GaplessPreload(
         val next = s.queue.getOrNull(s.index + 1) ?: return
         if (s.restored) return
         if (next.id.startsWith(COLLECTION_PREFIX) || next.source == SourceId.LOCAL) return
-        // Live links expire quickly and radio streams never end: nothing useful to prefetch.
-        if (next.source.live || next.source == SourceId.RADIO) return
+        // Live links expire quickly: nothing useful to prefetch.
+        if (next.source.live) return
         applyNetworkPolicy()
         // Data saver: on mobile data, look the next stream up only when it is actually played.
         // Songs on the phone cost no data: they are still lined up for gapless playback.

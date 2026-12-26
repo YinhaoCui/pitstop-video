@@ -121,7 +121,7 @@ object Settings {
     const val CHAT_SCALE_MAX = 1.8f
 
     private val _playbackSpeed = MutableStateFlow(1f)
-    /** Speed of videos and podcasts (0.5×–2×); songs and live streams always play at 1× (see PlaybackSpeed). */
+    /** Speed of videos (0.5×–2×); songs and live streams always play at 1× (see PlaybackSpeed). */
     val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
 
     fun setPlaybackSpeed(value: Float) {

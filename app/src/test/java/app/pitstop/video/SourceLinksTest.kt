@@ -30,10 +30,8 @@ class SourceLinksTest {
     }
 
     @Test
-    fun noPageForOwnFilesPodcastsAndRadio() {
+    fun noPageForOwnFiles() {
         assertNull(url(SourceId.LOCAL, "content://media/external/video/1"))
-        assertNull(url(SourceId.PODCASTS, "https://cdn.example.com/ep1.mp3"))
-        assertNull(url(SourceId.RADIO, "9617a958-0601-11e8-ae97-52543be04c81"))
         assertNull(url(SourceId.GDRIVE, "content://com.android.externalstorage/x"))
         assertNull(url(SourceId.BILIBILI, "fav:123"))
     }

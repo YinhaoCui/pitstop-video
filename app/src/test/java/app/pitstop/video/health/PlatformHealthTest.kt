@@ -19,11 +19,7 @@ import app.pitstop.video.live.TwitchSource
 import app.pitstop.video.netease.NeteaseApi
 import app.pitstop.video.netease.NeteaseCookieJar
 import app.pitstop.video.netease.NeteaseSource
-import app.pitstop.video.newpipe.BandcampSource
-import app.pitstop.video.newpipe.PeerTubeSource
 import app.pitstop.video.newpipe.SoundCloudSource
-import app.pitstop.video.podcast.PodcastSource
-import app.pitstop.video.radio.RadioSource
 import app.pitstop.video.youtube.NewPipeDownloader
 import app.pitstop.video.youtube.YouTubeAccount
 import app.pitstop.video.youtube.YouTubeMusicSource
@@ -59,8 +55,8 @@ class PlatformHealthTest {
         val youTube = YouTubeAccount(context, http)
         val biliApi = BiliApi(http, biliCookies, File("build/health/cache").apply { mkdirs() })
         val sources: List<VideoSource> = listOf(
-            YouTubeSource(youTube), YouTubeMusicSource(youTube), PeerTubeSource(), SoundCloudSource(), BandcampSource(),
-            PodcastSource(http), RadioSource(http), TwitchSource(http),
+            YouTubeSource(youTube), YouTubeMusicSource(youTube), SoundCloudSource(),
+            TwitchSource(http),
             BiliSource(biliApi, biliCookies), BiliMusicSource(biliApi, biliCookies), BiliLiveSource(http, biliCookies),
             NeteaseSource(NeteaseApi(http, neteaseCookies), neteaseCookies),
         )
@@ -117,7 +113,7 @@ class PlatformHealthTest {
         return out
     }
 
-    /** Up to three items that play as they are: a folder (podcast show, album) is opened, a multi-part video split. */
+    /** Up to three items that play as they are: a folder (album) is opened, a multi-part video split. */
     private suspend fun playable(source: VideoSource, items: List<VideoItem>): List<VideoItem> {
         val out = ArrayList<VideoItem>()
         for (item in items.take(6)) {

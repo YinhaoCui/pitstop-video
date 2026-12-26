@@ -31,7 +31,7 @@ import app.pitstop.video.core.Settings
 
 /**
  * Recently played, newest first (on the Watch later page). Tap plays the item, where it was left for long
- * videos and podcasts (the bar under the platform shows how far); the bin takes one out, Clear empties it.
+ * videos (the bar under the platform shows how far); the bin takes one out, Clear empties it.
  */
 @Composable
 fun HistoryList(graph: AppGraph, entries: List<HistoryEntry>) {

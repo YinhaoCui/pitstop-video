@@ -7,9 +7,8 @@ import kotlinx.coroutines.asContextElement
  * [live] sources are live video (Live tab); the parked-only lock applies to them like any video.
  */
 enum class SourceId(val music: Boolean = false, val live: Boolean = false) {
-    YOUTUBE, BILIBILI, PEERTUBE, LOCAL,
-    BILI_MUSIC(true), YT_MUSIC(true), NETEASE(true), SOUNDCLOUD(true), BANDCAMP(true),
-    PODCASTS(true), RADIO(true), GDRIVE(true), LOCAL_MUSIC(true),
+    YOUTUBE, BILIBILI, LOCAL,
+    BILI_MUSIC(true), YT_MUSIC(true), NETEASE(true), SOUNDCLOUD(true), GDRIVE(true), LOCAL_MUSIC(true),
     BILI_LIVE(live = true), TWITCH(live = true), DOUYU(live = true),
 }
 
@@ -110,7 +109,7 @@ data class PlayableStream(
     val subtitles: List<SubtitleTrack> = emptyList(),
     /** Only the sound of a video was fetched (data saver): show the cover like a song. */
     val audioOnly: Boolean = false,
-    /** A live stream or radio station: no seeking back to an old position, no prefetching (links expire). */
+    /** A live stream: no seeking back to an old position, no prefetching (links expire). */
     val live: Boolean = false,
     /** A live room's own qualities and lines, as its platform's player offers them; null when it has none. */
     val liveOptions: LiveOptions? = null,

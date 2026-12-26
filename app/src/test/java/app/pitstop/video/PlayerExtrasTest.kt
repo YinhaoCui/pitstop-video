@@ -28,12 +28,9 @@ class PlayerExtrasTest {
         assertEquals(0.5f, PlaybackSpeed.cycle(2f))
     }
 
-    @Test fun videosAndPodcastsGetTheSpeedSongsAndLiveDoNot() {
+    @Test fun videosGetTheSpeedSongsAndLiveDoNot() {
         assertTrue(PlaybackSpeed.applies(SourceId.YOUTUBE, noPicture = false, live = false))
-        assertTrue(PlaybackSpeed.applies(SourceId.PODCASTS, noPicture = false, live = false))
-        assertTrue(PlaybackSpeed.applies(SourceId.PODCASTS, noPicture = true, live = false))
         assertFalse(PlaybackSpeed.applies(SourceId.NETEASE, noPicture = false, live = false))
-        assertFalse(PlaybackSpeed.applies(SourceId.RADIO, noPicture = false, live = false))
         // A video fetched as sound only plays like a song.
         assertFalse(PlaybackSpeed.applies(SourceId.YOUTUBE, noPicture = true, live = false))
         assertFalse(PlaybackSpeed.applies(SourceId.TWITCH, noPicture = false, live = false))
@@ -99,9 +96,7 @@ class PlayerExtrasTest {
     @Test fun chaptersAreLookedUpForVideosNotSongsOrLive() {
         assertTrue(ChapterMarks.wanted(VideoItem(SourceId.YOUTUBE, "a", "a")))
         assertTrue(ChapterMarks.wanted(VideoItem(SourceId.BILIBILI, "a", "a")))
-        assertTrue(ChapterMarks.wanted(VideoItem(SourceId.PODCASTS, "a", "a")))
         assertFalse(ChapterMarks.wanted(VideoItem(SourceId.YT_MUSIC, "a", "a")))
-        assertFalse(ChapterMarks.wanted(VideoItem(SourceId.RADIO, "a", "a")))
         assertFalse(ChapterMarks.wanted(VideoItem(SourceId.BILI_LIVE, "a", "a")))
     }
 }

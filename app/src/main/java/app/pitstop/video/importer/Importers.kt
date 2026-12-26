@@ -11,7 +11,7 @@ data class TrackMeta(
     val artists: List<String> = emptyList(),
     val album: String? = null,
     val durationSec: Long? = null,
-    /** International Standard Recording Code, when the platform exposes it (Spotify, Apple). */
+    /** International Standard Recording Code, when the platform exposes it (Spotify). */
     val isrc: String? = null,
 )
 

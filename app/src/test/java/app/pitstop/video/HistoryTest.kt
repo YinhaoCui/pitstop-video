@@ -44,10 +44,8 @@ class HistoryTest {
         // The player's length counts over the listed one.
         assertTrue(HistoryRules.keepsPosition(video("x", 1), 11 * min))
         assertFalse(HistoryRules.keepsPosition(VideoItem(SourceId.YOUTUBE, "nolength", "t"), 0))
-        assertTrue(HistoryRules.keepsPosition(VideoItem(SourceId.PODCASTS, "ep", "Episode", durationSec = 120), 0))
         assertFalse(HistoryRules.keepsPosition(VideoItem(SourceId.NETEASE, "1", "Song", durationSec = 3600), 3600_000))
         assertFalse(HistoryRules.keepsPosition(VideoItem(SourceId.YT_MUSIC, "1", "Long mix", durationSec = 3600), 3600_000))
-        assertFalse(HistoryRules.keepsPosition(VideoItem(SourceId.RADIO, "r", "Radio"), 0))
         assertFalse(HistoryRules.keepsPosition(VideoItem(SourceId.TWITCH, "t", "Live", durationSec = 7200), 7200_000))
 
         val song = VideoItem(SourceId.NETEASE, "1", "Song", durationSec = 3600)

@@ -58,7 +58,7 @@ class PlaylistImport(
     private val source: (SourceId) -> VideoSource,
 ) {
     private val importers: List<PlaylistImporter> = listOf(
-        QqMusicImporter(http), KugouImporter(http), SpotifyImporter(http), AppleMusicImporter(http),
+        QqMusicImporter(http), SpotifyImporter(http),
     )
 
     /** Pitstop playlist files contain whole playlists; returns them as-is, or null when [text] isn't one. */

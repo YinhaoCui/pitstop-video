@@ -92,7 +92,7 @@ class BackupTest {
         assertEquals(listOf("p1", "new0"), merged.map { it.id })
         assertEquals(full().playlists, BackupMerge.playlists(have, full().playlists, RestoreMode.REPLACE))
 
-        val mine = listOf(Creator(SourceId.YOUTUBE, "UCx", "Channel"), Creator(SourceId.PEERTUBE, "p", "P"))
+        val mine = listOf(Creator(SourceId.YOUTUBE, "UCx", "Channel"), Creator(SourceId.SOUNDCLOUD, "p", "P"))
         assertEquals(listOf("UCx", "p", "123"), BackupMerge.follows(mine, full().follows!!, RestoreMode.MERGE).map { it.id })
         assertEquals(full().follows, BackupMerge.follows(mine, full().follows!!, RestoreMode.REPLACE))
 

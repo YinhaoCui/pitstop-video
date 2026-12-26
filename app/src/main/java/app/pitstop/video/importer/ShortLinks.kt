@@ -9,8 +9,8 @@ import okhttp3.Request
 import java.io.IOException
 
 /**
- * Expands share short links (QQ Music `c6.y.qq.com/base/fcgi-bin/u?__=…`, Kugou `t1.kugou.com/…`,
- * `spotify.link/…`, `apple.co/…`) by following HTTP redirects hop by hop without reading bodies. Stops as soon
+ * Expands share short links (QQ Music `c6.y.qq.com/base/fcgi-bin/u?__=…`,
+ * `spotify.link/…`) by following HTTP redirects hop by hop without reading bodies. Stops as soon
  * as the link is no longer a short link, so the playlist page itself is never downloaded (and an http:// hop is
  * upgraded to https, since Android blocks cleartext). Any other URL is returned unchanged; on network errors
  * the last URL reached is returned.
@@ -42,9 +42,7 @@ object ShortLinks {
 
     private val shortHosts = setOf(
         "c6.y.qq.com", "url.cn", // QQ Music share links
-        "t1.kugou.com", "t.kugou.com", "m.t.kugou.com", // Kugou share links
         "spotify.link", "spotify.app.link", "link.tospotify.com",
-        "apple.co",
     )
 
     /** True for share short links that need expanding before an importer can read them. */

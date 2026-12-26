@@ -63,26 +63,17 @@ class Strings(val language: AppLanguage) {
         SourceId.NETEASE -> netease
         SourceId.GDRIVE -> googleDrive
         SourceId.LOCAL_MUSIC -> musicOnDevice
-        SourceId.PEERTUBE -> "PeerTube"
         SourceId.SOUNDCLOUD -> "SoundCloud"
-        SourceId.BANDCAMP -> "Bandcamp"
-        SourceId.PODCASTS -> podcasts
-        SourceId.RADIO -> radio
         SourceId.BILI_LIVE -> biliLive
         SourceId.TWITCH -> "Twitch"
         SourceId.DOUYU -> douyu
     }
-    val podcasts get() = t("Podcasts", "播客")
-    val radio get() = t("Radio", "电台")
     val biliLive get() = t("Bilibili Live", "B站直播")
     val douyu get() = t("Douyu", "斗鱼")
     val live get() = t("Live", "直播")
     val topCharts get() = t("Top charts", "排行榜")
     val newReleases get() = t("New releases", "新发布")
     val featured get() = t("Featured", "精选")
-    val radioTop get() = t("Most popular", "最受欢迎")
-    val radioLocal get() = t("Near you", "本地电台")
-    val radioChinese get() = t("Chinese stations", "中文电台")
     val followingStreamers get() = t("Following", "关注")
     val followStreamer get() = t("Follow", "关注主播")
     val unfollowStreamer get() = t("Unfollow", "取消关注")
@@ -98,9 +89,6 @@ class Strings(val language: AppLanguage) {
 
     // --- Strings for Douyu (add new ones here) ---
 
-    // --- Strings for Podcasts + Radio (add new ones here) ---
-    val podcastNoFeed get() = t("This podcast has no public feed", "该播客没有公开的订阅源")
-    val radioNoStream get() = t("This station has no playable stream", "该电台没有可播放的音频流")
 
     // --- Categories & search ---
     val categories get() = t("Categories", "分类")
@@ -115,7 +103,7 @@ class Strings(val language: AppLanguage) {
     // --- Playlist import / export, search everywhere ---
     val importPlaylist get() = t("Import", "导入")
     val importTitle get() = t("Import a playlist", "导入歌单")
-    val importHint get() = t("Paste a playlist link (NetEase, QQ Music, Kugou, Spotify, Apple Music, YouTube, Bilibili) or a list of songs, one \"Artist - Title\" per line.", "粘贴歌单链接（网易云、QQ音乐、酷狗、Spotify、Apple Music、YouTube、B站），或歌曲列表，每行一首“歌手 - 歌名”。")
+    val importHint get() = t("Paste a playlist link (NetEase, QQ Music, Spotify, YouTube, Bilibili) or a list of songs, one \"Artist - Title\" per line.", "粘贴歌单链接（网易云、QQ音乐、Spotify、YouTube、B站），或歌曲列表，每行一首“歌手 - 歌名”。")
     val importOpenFile get() = t("Open file", "打开文件")
     val importAsMusic get() = t("Songs", "歌曲")
     val importAsVideo get() = t("Videos", "视频")
@@ -143,7 +131,7 @@ class Strings(val language: AppLanguage) {
 
     // --- Category strings: Bilibili family (add new ones here) ---
 
-    // --- Category strings: YouTube / YouTube Music / SoundCloud / Bandcamp / PeerTube (add new ones here) ---
+    // --- Category strings: YouTube / YouTube Music / SoundCloud (add new ones here) ---
     val catTrending get() = t("Trending", "时下流行")
     val catTopics get() = t("Topics", "主题")
     val catGenres get() = t("Genres", "流派")
@@ -201,7 +189,7 @@ class Strings(val language: AppLanguage) {
         else -> ytCategory(key) ?: key
     }
 
-    /** Music genre / mood names (YouTube Music, SoundCloud, Bandcamp); null for an unknown key. */
+    /** Music genre / mood names (YouTube Music, SoundCloud); null for an unknown key. */
     fun musicGenre(key: String): String? = when (key) {
         "pop" -> t("Pop", "流行")
         "rock" -> t("Rock", "摇滚")
@@ -293,54 +281,22 @@ class Strings(val language: AppLanguage) {
         else -> musicGenre(key) ?: key
     }
 
-    // --- Category strings: Twitch / Douyu / Podcasts / Radio (add new ones here) ---
+    // --- Category strings: Twitch / Douyu (add new ones here) ---
     /** Douyu: the "everything in this area" entry heading each parent area (e.g. 网游竞技). */
     fun douyuAllOf(area: String) = t("All of $area", "全部$area")
-    val radioGenres get() = t("Genres", "流派")
-    val radioCountries get() = t("Countries", "国家和地区")
-    val radioLanguages get() = t("Languages", "语言")
-    /** Apple podcast genre names by genre id (PodcastParser.GENRES). */
-    fun podcastGenre(id: Int) = when (id) {
-        1301 -> t("Arts", "艺术")
-        1321 -> t("Business", "商业")
-        1303 -> t("Comedy", "喜剧")
-        1304 -> t("Education", "教育")
-        1483 -> t("Fiction", "小说")
-        1511 -> t("Government", "政府")
-        1512 -> t("Health & Fitness", "健康与健身")
-        1487 -> t("History", "历史")
-        1305 -> t("Kids & Family", "儿童与家庭")
-        1502 -> t("Leisure", "休闲")
-        1310 -> t("Music", "音乐")
-        1489 -> t("News", "新闻")
-        1314 -> t("Religion & Spirituality", "宗教与灵修")
-        1533 -> t("Science", "科学")
-        1324 -> t("Society & Culture", "社会与文化")
-        1545 -> t("Sports", "体育")
-        1309 -> t("TV & Film", "电视与电影")
-        1318 -> t("Technology", "科技")
-        1488 -> t("True Crime", "真实罪案")
-        else -> id.toString()
-    }
-
     // --- Category strings: NetEase (add new ones here) ---
-    // Playlist importers (QQ Music / Kugou / Spotify / Apple Music)
+    // Playlist importers (QQ Music / Spotify)
     val importBadLink get() = t("This link is not a playlist that can be imported.", "这个链接不是可导入的歌单。")
     val importNotFound get() = t("Playlist not found, or it is private. Make it public and try again.", "歌单不存在或未公开，请设为公开后再试。")
     val importEmpty get() = t("No readable tracks in this playlist.", "这个歌单里没有可读取的歌曲。")
     val importFailed get() = t("Could not read the playlist right now. Try again later.", "暂时无法读取歌单，请稍后再试。")
     val backupDamaged get() = t("This Pitstop file is damaged or incomplete and can't be read.", "这个 Pitstop 文件已损坏或不完整，无法读取。")
     val saveFailed get() = t("Could not save the file.", "文件保存失败。")
-    val importKugouList get() = t("Kugou playlist", "酷狗歌单")
     val neteaseCharts get() = t("Charts", "排行榜")
 
-    // --- Strings for SoundCloud / Bandcamp / PeerTube (add new ones here) ---
+    // --- Strings for SoundCloud (add new ones here) ---
     val newAndHot get() = t("New & hot", "新歌热榜")
-    val bandcampRadio get() = t("Bandcamp Radio", "Bandcamp 电台")
-    val mostLiked get() = t("Most liked", "最多点赞")
-    val peertubeLocal get() = t("This instance", "本站")
     val noAudioStream get() = t("No playable audio for this track.", "这首歌没有可播放的音频。")
-    val noVideoStream get() = t("No playable stream was found.", "没有找到可播放的流。")
 
     // Music
     val video get() = t("Video", "视频")
@@ -717,16 +673,6 @@ class Strings(val language: AppLanguage) {
     val playSelected get() = t("Play", "播放")
     fun removeSelectedConfirm(n: Int) = t("Remove $n item(s) from this playlist?", "从此列表移除 $n 项？")
     val remove get() = t("Remove", "移除")
-    // Duplicates in a playlist
-    val findDuplicates get() = t("Duplicates", "重复项")
-    val noDuplicates get() = t("No duplicates found", "没有发现重复项")
-    fun duplicateGroups(n: Int) = t(if (n == 1) "1 group of similar items" else "$n groups of similar items", "$n 组相似内容")
-    val duplicatesHint get() = t(
-        "The first of each group is kept. Exact copies are ticked; items that only look alike aren't, so check them before removing.",
-        "每组保留第一项。完全相同的副本已勾选；只是相似的未勾选，请确认后再移除。",
-    )
-    val duplicateKept get() = t("Kept", "保留")
-    fun removeCount(n: Int) = t("Remove $n", "移除 $n 项")
     fun deletePlaylistsConfirm(n: Int) = t("Delete $n playlist(s)?", "删除 $n 个播放列表？")
 
     // Account
@@ -834,7 +780,7 @@ class Strings(val language: AppLanguage) {
         "最近播放已关闭，不再记录新的内容（设置 → 播放）。",
     )
     val historySettingText get() = t(
-        "Remembers what you played and where long videos and podcast episodes were left, to continue there. Kept on this device only, up to 500 items.",
+        "Remembers what you played and where long videos were left, to continue there. Kept on this device only, up to 500 items.",
         "记住播放过的内容，以及长视频和播客单集停在哪里，下次从那里继续。只保存在本机，最多 500 条。",
     )
     val restoreTitle get() = t("Restore a backup", "恢复备份")
@@ -943,7 +889,7 @@ class Strings(val language: AppLanguage) {
     val choosePlatforms get() = t("Choose platforms", "选择平台")
     val done get() = t("Done", "完成")
     val dataSaver get() = t("Video quality & data", "画质与流量")
-    val dataSaverText get() = t("Lower quality uses less data. \"Audio only\" fetches just the sound of videos, great for music and podcasts. On mobile data the app also streams music at about 128 kbps, buffers less ahead, skips preloading the next track and loads smaller thumbnails.", "画质越低越省流量。“仅音频”只获取视频的声音，适合听歌和播客。使用移动数据时，还会以约 128 kbps 播放音乐、减少预缓冲、不预加载下一首，并加载较小的缩略图。")
+    val dataSaverText get() = t("Lower quality uses less data. \"Audio only\" fetches just the sound of videos, great for music. On mobile data the app also streams music at about 128 kbps, buffers less ahead, skips preloading the next track and loads smaller thumbnails.", "画质越低越省流量。“仅音频”只获取视频的声音，适合听歌。使用移动数据时，还会以约 128 kbps 播放音乐、减少预缓冲、不预加载下一首，并加载较小的缩略图。")
     val onWifi get() = t("On Wi-Fi", "Wi-Fi 下")
     val onMobileData get() = t("On mobile data", "移动数据下")
     val qualityAuto get() = t("Auto", "自动")

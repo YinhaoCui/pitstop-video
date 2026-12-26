@@ -6,8 +6,8 @@ import app.pitstop.video.core.VideoItem
 
 /** Chapters on a progress bar: a mark where each chapter after the first starts. */
 object ChapterMarks {
-    /** Chapters are looked up for videos (and podcasts), never for songs, radio or live streams. */
-    fun wanted(item: VideoItem): Boolean = !item.source.live && (!item.source.music || item.source == SourceId.PODCASTS)
+    /** Chapters are looked up for videos, never for songs or live streams. */
+    fun wanted(item: VideoItem): Boolean = !item.source.live && !item.source.music
 
     /** Start times (ms) of the marks: every chapter's start except one at the very beginning. */
     fun times(chapters: List<Chapter>): LongArray = chapters.map { it.startMs }.filter { it > 0 }.toLongArray()

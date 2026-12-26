@@ -807,7 +807,7 @@ class PlaybackHub(
                     editQueue { it.copy(queue = q, index = i) }
                 }
                 val item = q[i]
-                // Another item continues where it was left (long videos, podcasts); a place already given wins.
+                // Another item continues where it was left (long videos); a place already given wins.
                 history?.let { resumeAtMs = it.startAt(item, sameItem, resumeAtMs) }
                 applyNetworkPolicy()
                 StreamPolicy.safe = safeNext
@@ -1154,7 +1154,7 @@ class PlaybackHub(
 
     // --- Speed, sleep timer, chapters ---------------------------------------------------------------
 
-    /** Sets the speed for videos and podcasts ([PlaybackSpeed]); remembered, and applied when the item takes one. */
+    /** Sets the speed for videos ([PlaybackSpeed]); remembered, and applied when the item takes one. */
     fun setSpeed(speed: Float) {
         pokeInfo()
         Settings.setPlaybackSpeed(PlaybackSpeed.snap(speed))
@@ -1302,9 +1302,9 @@ class PlaybackHub(
         .setDefaultRequestProperties(stream.headers - "User-Agent")
 
     private fun buildMediaSource(stream: PlayableStream, item: VideoItem): MediaSource {
-        // Single files (songs, most videos, podcast episodes) go through the disk cache. Live streams,
-        // radio and adaptive manifests (expiring links inside) are always fetched fresh.
-        val cacheable = !stream.live && !item.source.live && item.source != SourceId.RADIO &&
+        // Single files (songs, most videos) go through the disk cache. Live streams,
+        // and adaptive manifests (expiring links inside) are always fetched fresh.
+        val cacheable = !stream.live && !item.source.live &&
             stream.kind == PlayableStream.Kind.PROGRESSIVE
         // Subtitles never come from the cache (their links differ only in the query: see MediaCache.factory).
         val subtitleLinks = stream.subtitles.map { it.uri }.toSet()
