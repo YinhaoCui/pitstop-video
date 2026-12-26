@@ -10,7 +10,13 @@ object StreamSelector {
         val codec: String,
         val bandwidth: Long = 0,
         val width: Int = 0,
-    )
+    ) {
+        /**
+         * The "p" of the resolution: the picture's short side, so an upright 1080x1920 clip is 1080p like a
+         * 1920x1080 one. By its height alone it would pass for 1920p and lose to its 480p version.
+         */
+        val lines: Int get() = if (width > 0 && height > 0) minOf(width, height) else height
+    }
 
     data class AudioTrack(
         val url: String,
@@ -52,10 +58,10 @@ object StreamSelector {
         if (tracks.isEmpty()) return null
         val playable = tracks.filter(supported)
         if (playable.isNotEmpty() && playable.size < tracks.size) return pickVideo(playable, maxHeight)
-        val allowed = tracks.filter { it.height in 1..maxHeight }
-        val pool = allowed.ifEmpty { listOf(tracks.minBy { it.height }) }
-        val best = pool.maxOf { it.height }
-        return pool.filter { it.height == best }
+        val allowed = tracks.filter { it.lines in 1..maxHeight }
+        val pool = allowed.ifEmpty { listOf(tracks.minBy { it.lines }) }
+        val best = pool.maxOf { it.lines }
+        return pool.filter { it.lines == best }
             .sortedWith(compareBy<VideoTrack> { codecRank(it.codec) }.thenByDescending { it.bandwidth })
             .first()
     }

@@ -46,6 +46,12 @@ object QualityLadder {
 
     /** The next lower height cap, or null when already at the bottom. */
     fun lower(current: Int): Int? = steps.firstOrNull { it < current }
+
+    /** A lowered cap is tried at full quality again on the next video once this much time has passed. */
+    const val RECOVER_MS = 10 * 60_000L
+
+    /** Whether a cap lowered at [loweredAt] is over at [now] (both elapsedRealtime). */
+    fun recovered(loweredAt: Long, now: Long): Boolean = now - loweredAt >= RECOVER_MS
 }
 
 /** Exponential backoff for reconnect attempts: 1 s, 2 s, 4 s, 8 s, then 16 s. */

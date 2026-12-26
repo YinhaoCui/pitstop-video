@@ -537,6 +537,16 @@ class Strings(val language: AppLanguage) {
     val blockedCreatorsHeading get() = t("Creators", "作者")
     val blockedVideosHeading get() = t("Videos", "视频")
     val blockedCategoriesHeading get() = t("Categories", "分类")
+    // Blocked words in titles
+    val keywords get() = t("Blocked words", "屏蔽关键词")
+    val keywordsText get() = t("Hide videos by words in their title", "按标题里的关键词隐藏视频")
+    val keywordsHint get() = t(
+        "Videos, songs and streams whose title has one of these words don't show up in feeds, searches or recommendations, on any platform. Letter case and spaces don't matter; English words match as whole words. Your own favourites, playlists and files keep everything.",
+        "标题包含这些词的视频、歌曲和直播，不会出现在任何平台的列表、搜索和推荐里。不区分大小写和空格；英文按整个单词匹配。自己的收藏、播放列表和本地文件不受影响。",
+    )
+    val keywordAdd get() = t("Add a word", "添加关键词")
+    val keywordNone get() = t("No blocked words yet.", "还没有屏蔽关键词。")
+    val blockByKeyword get() = t("Block a word…", "按关键词屏蔽…")
     fun unblockedName(name: String) = t("Unblocked $name", "已取消拉黑 $name")
 
     // Common
@@ -552,6 +562,8 @@ class Strings(val language: AppLanguage) {
     fun sleepMinutes(n: Int) = t("$n minutes", "$n 分钟")
     val sleepEndOfItem get() = t("End of current item", "播完当前内容")
     fun sleepIn(time: String) = t("Pause in $time", "$time 后暂停")
+    val sleepAtEndShort get() = t("after this one", "播完暂停")
+    val audioTrack get() = t("Audio track", "音轨")
     val sleepAtEnd get() = t("Pauses after this one", "播完当前内容后暂停")
     fun sleepMinutesLeft(n: Int) = t("$n min left", "还剩 $n 分钟")
     val chapters get() = t("Chapters", "章节")
@@ -597,6 +609,13 @@ class Strings(val language: AppLanguage) {
     }
     fun skippedUnplayable(title: String) = t("Skipped, can't be played: $title", "无法播放，已跳过：$title")
     fun qualityLowered(h: Int) = t("Slow connection: switched to ${h}p", "网络较慢，已切换到 ${h}p")
+    /** The day a video was published, in the phone's time zone: "Dec 25, 2026" / "2026年12月25日". */
+    fun published(at: Published, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+        val zh = language == AppLanguage.ZH
+        val locale = if (zh) java.util.Locale.SIMPLIFIED_CHINESE else java.util.Locale.US
+        return java.text.SimpleDateFormat(if (zh) "yyyy年M月d日" else "MMM d, yyyy", locale)
+            .apply { timeZone = if (at.dateOnly) java.util.TimeZone.getTimeZone("UTC") else zone }.format(java.util.Date(at.ms))
+    }
     val nowPlaying get() = t("Now playing", "正在播放")
     val carPickSomething get() = t("Pick something in Browse.", "在“浏览”里选一个开始播放。")
     val close get() = t("Close", "关闭")
@@ -721,7 +740,7 @@ class Strings(val language: AppLanguage) {
     val signInGoogle get() = t("Sign in with Google", "使用 Google 登录")
     fun googleFailed(msg: String?) = t("Google sign-in failed: $msg. See README → Google Drive (personal builds).", "Google 登录失败：$msg。请参阅 README 中的 Google Drive（自行构建）。")
     fun biliSignedIn(name: String?) = t("Signed in${name?.let { " as $it" } ?: ""}. Following feed and 1080p are on.", "已登录${name?.let { "（$it）" } ?: ""}。可看关注动态和 1080p。")
-    val biliSignedOut get() = t("Plays up to 720p without an account. Sign in for 1080p and your Following feed.", "不登录最高 720p。登录后可看 1080p 和关注动态。")
+    val biliSignedOut get() = t("Bilibili gives 480p without an account. Sign in for 1080p and your Following feed.", "不登录时 B 站只提供 480p。登录后可看 1080p 和关注动态。")
     val signOutBili get() = t("Sign out of Bilibili", "退出哔哩哔哩")
     val signInWeb get() = t("Sign in (web)", "网页登录")
     val signInQr get() = t("Sign in (QR code)", "扫码登录")

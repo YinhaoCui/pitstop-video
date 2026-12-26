@@ -67,6 +67,7 @@ private enum class SettingsPage(val icon: Int) {
     PLAYBACK(R.drawable.ic_play),
     SUBTITLES(R.drawable.ic_subtitles),
     PLATFORMS(R.drawable.ic_category),
+    KEYWORDS(R.drawable.ic_block),
     CAR(R.drawable.ic_car),
     APPEARANCE(R.drawable.ic_palette),
     DOWNLOADS(R.drawable.ic_download),
@@ -79,6 +80,7 @@ private fun SettingsPage.title() = when (this) {
     SettingsPage.PLAYBACK -> S.settingsPlayback
     SettingsPage.SUBTITLES -> S.subtitlesTitle
     SettingsPage.PLATFORMS -> S.platforms
+    SettingsPage.KEYWORDS -> S.keywords
     SettingsPage.CAR -> S.settingsCar
     SettingsPage.APPEARANCE -> S.settingsAppearance
     SettingsPage.DOWNLOADS -> S.downloads
@@ -91,6 +93,7 @@ private fun SettingsPage.summary() = when (this) {
     SettingsPage.PLAYBACK -> S.settingsPlaybackText
     SettingsPage.SUBTITLES -> S.settingsSubtitlesText
     SettingsPage.PLATFORMS -> S.settingsPlatformsText
+    SettingsPage.KEYWORDS -> S.keywordsText
     SettingsPage.CAR -> S.settingsCarText
     SettingsPage.APPEARANCE -> S.settingsAppearanceText
     SettingsPage.DOWNLOADS -> S.settingsDownloadsText
@@ -157,6 +160,7 @@ fun AccountScreen(graph: AppGraph) {
                     HorizontalDivider()
                     BlocklistSection(graph)
                 }
+                SettingsPage.KEYWORDS -> KeywordSection(graph)
                 SettingsPage.CAR -> {
                     SafetySection(graph)
                     DrivingAudioSection()

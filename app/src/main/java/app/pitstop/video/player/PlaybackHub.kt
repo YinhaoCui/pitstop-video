@@ -56,6 +56,7 @@ import app.pitstop.video.core.isBlocked
 import app.pitstop.video.core.Blocklist
 import app.pitstop.video.core.Creator
 import app.pitstop.video.core.Chapter
+import app.pitstop.video.core.Published
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,9 @@ data class HubState(
     /** Subtitle languages available for the current video, and the one shown (null = off). */
     val subtitleOptions: List<String> = emptyList(),
     val subtitle: String? = null,
+    /** Names of the video's sound tracks (dubs), and the one playing; a choice only when there are several. */
+    val audioOptions: List<String> = emptyList(),
+    val audioTrack: Int = -1,
     /** A list / browse panel is open on the car screen: the video shrinks beside it. */
     val panelOpen: Boolean = false,
     /** Driving with audio-only mode on: picture hidden, sound keeps playing. */
@@ -131,6 +135,10 @@ data class HubState(
     val restored: Boolean = false,
     /** The picture's shape (width / height) once the video reports its size; the last video's until then. */
     val videoAspect: Float? = null,
+    /** The resolution really playing, as its "p" (1080, 720 ...); null until the video reports it. */
+    val videoLines: Int? = null,
+    /** When the current video was published; null while unknown. */
+    val published: Published? = null,
     /**
      * The current item came on by itself (the one before ended or couldn't play), not because the user
      * picked it: the player page doesn't open for it, so a list the user is browsing stays in front.
@@ -240,13 +248,16 @@ class PlaybackHub(
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 val aspect = VideoFit.aspect(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio) ?: return
-                _state.update { it.copy(videoAspect = aspect) }
+                _state.update { it.copy(videoAspect = aspect, videoLines = minOf(videoSize.width, videoSize.height)) }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
                 val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
                 _state.update { st ->
                     st.copy(
+                        audioOptions = audio.mapIndexed { i, g -> g.getTrackFormat(0).let { it.label ?: it.language } ?: "${i + 1}" },
+                        audioTrack = audio.indexOfFirst { it.isSelected },
                         subtitleOptions = text.map { label(it) },
                         subtitle = text.firstOrNull { it.isSelected }?.let(::label),
                     )
@@ -630,6 +641,12 @@ class PlaybackHub(
         dropBlocked()
     }
 
+    /** Blocks a word in titles; matching items waiting in the queue go. */
+    fun blockKeyword(word: String) {
+        Blocklist.blockKeyword(word)
+        dropBlocked()
+    }
+
     /** Removes blocked items from the playing one onwards (the playing one too: the next starts). */
     fun dropBlocked() {
         val s = _state.value
@@ -746,6 +763,10 @@ class PlaybackHub(
         pauseKnown = false
         // The position to resume at belongs to the item that was interrupted.
         if (!sameItem) resumeAtMs = 0
+        // A slow moment must not keep every later video at a low quality: the next one tries the full one again.
+        if (!sameItem && StreamPolicy.capHeight < QualityLadder.steps.first() &&
+            QualityLadder.recovered(cappedAt, android.os.SystemClock.elapsedRealtime())
+        ) StreamPolicy.capHeight = QualityLadder.steps.first()
         // Leaving an item played past 90% counts as finishing it (an ended one was counted already).
         val leaving = _state.value
         // Only when the player holds that item: while the next one loads or failed, it still holds the one before.
@@ -761,7 +782,7 @@ class PlaybackHub(
         editQueue {
             it.copy(
                 queue = queue, index = index, loading = true, error = if (keepError) it.error else null,
-                noPicture = sameItem && it.noPicture, restored = false, scrubMs = null,
+                noPicture = sameItem && it.noPicture, restored = false, scrubMs = null, videoLines = null,
                 // The app reloading the item itself keeps how it came on; anything else is as the caller says.
                 movedOn = if (auto && sameItem) it.movedOn else movedOn,
                 // The same room keeps its menu while it reloads (a new quality or line was picked).
@@ -880,6 +901,8 @@ class PlaybackHub(
     private var reconnectAttempts = 0
     private var reconnectJob: Job? = null
     private val stalls = StallTracker()
+    /** When stalls last lowered [StreamPolicy.capHeight]. */
+    private var cappedAt = 0L
 
     private val network = NetworkMonitor(context) { scope.launch { stalls.reset() } }
     private val online get() = network.online
@@ -900,6 +923,23 @@ class PlaybackHub(
                     playAt(s.queue, s.index, auto = true)
                 }
         }
+    }
+
+    /**
+     * The quality picked in the player's menu for the network in use. Picking also ends a cap that stalls
+     * set, so choosing "Auto" again brings the full quality back at once.
+     */
+    fun pickQuality(quality: VideoQuality) {
+        val capped = StreamPolicy.capHeight < QualityLadder.steps.first()
+        StreamPolicy.capHeight = QualityLadder.steps.first()
+        stalls.reset()
+        val m = metered.value
+        if (Settings.quality(m) != quality) { Settings.setQuality(m, quality); return }
+        val s = _state.value
+        if (!capped || s.loading || s.current == null || resolvedQuality == null) return
+        preload.forget()
+        resumeAtMs = player.currentPosition
+        playAt(s.queue, s.index, auto = true)
     }
 
     /** Lost connection or an expired stream link: wait for the network, get a fresh link, resume at the same second. */
@@ -929,6 +969,7 @@ class PlaybackHub(
         applyNetworkPolicy()
         val lower = QualityLadder.lower(StreamPolicy.maxHeight) ?: return
         StreamPolicy.capHeight = lower
+        cappedAt = android.os.SystemClock.elapsedRealtime()
         resumeAtMs = player.currentPosition
         playAt(s.queue, s.index, auto = true)
         showBriefly(I18n.s.qualityLowered(lower))
@@ -979,6 +1020,19 @@ class PlaybackHub(
         if (groups.isEmpty()) return
         val current = groups.indexOfFirst { it.isSelected }
         selectTextTrack(groups.getOrNull(current + 1), persistLanguage = true)
+    }
+
+    /** Shows the subtitles at [index] of [HubState.subtitleOptions]; null turns them off. The language sticks for following videos. */
+    fun pickSubtitle(index: Int?) {
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        selectTextTrack(index?.let(groups::getOrNull), persistLanguage = index != null)
+    }
+
+    /** Plays the sound track at [index] of [HubState.audioOptions]. */
+    fun pickAudioTrack(index: Int) {
+        val group = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }.getOrNull(index) ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
     }
 
     private fun selectTextTrack(group: Tracks.Group?, persistLanguage: Boolean) {
@@ -1154,14 +1208,24 @@ class PlaybackHub(
             combine(Settings.playbackSpeed, _state.map { Triple(it.current?.let(::keyOf), it.noPicture, it.loading) }.distinctUntilChanged()) { _, _ -> }
                 .collect { applySpeed() }
         }
-        // Chapters: looked up once the item has started (YouTube reads them from the watch page it just loaded).
-        // Failing means no chapters, never an error.
+        // Publish time and chapters: looked up once the item has started (YouTube reads them from the watch page it just loaded).
+        // Failing means none are shown, never an error.
         scope.launch {
             _state.map { s -> s.current?.takeIf { !s.loading && !s.restored && ChapterMarks.wanted(it) } }
                 .distinctUntilChanged()
                 .collectLatest { item ->
-                    if (_state.value.chapters.isNotEmpty()) _state.update { it.copy(chapters = emptyList()) }
+                    _state.update { it.copy(chapters = emptyList(), published = null) }
                     if (item == null) return@collectLatest
+                    if (!item.source.music) {
+                        val published = try {
+                            withContext(Dispatchers.IO) { sources[item.source]?.published(item) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (_state.value.current == item) _state.update { it.copy(published = published) }
+                    }
                     val found = try {
                         withContext(Dispatchers.IO) { sources[item.source]?.chapters(item) }.orEmpty()
                     } catch (e: CancellationException) {
@@ -1206,6 +1270,8 @@ class PlaybackHub(
         // Audio-only data saver: never pick a video track (matters for live HLS, which carries both).
         val disabled = (s.drivingLocked && !s.phoneOpen) || ((phoneBackground || carBackground) && !s.carActive && !s.onCarDisplay) || resolvedQuality == VideoQuality.AUDIO
         if (player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == disabled) return
+        // The picture coming back rebuffers like a seek does: not a stall of the connection.
+        lastSeekAt = android.os.SystemClock.elapsedRealtime()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled).build()
     }

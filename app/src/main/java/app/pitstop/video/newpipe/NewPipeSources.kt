@@ -7,6 +7,7 @@ import app.pitstop.video.core.Feed
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.PlayableStream
+import app.pitstop.video.core.Published
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.StreamPolicy
 import app.pitstop.video.core.Strings
@@ -340,6 +341,10 @@ abstract class NewPipeServiceSource(final override val id: SourceId) : VideoSour
     /** The platform's related tracks / videos from the item's page (the one just loaded to play it). */
     override suspend fun related(item: VideoItem): List<VideoItem> = withContext(Dispatchers.IO) {
         StreamInfoCache.cached(service, item.id).relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull(::toItem)
+    }
+
+    override suspend fun published(item: VideoItem): Published? = withContext(Dispatchers.IO) {
+        StreamInfoCache.cached(service, item.id).uploadDate?.offsetDateTime()?.let(::publishedAt)
     }
 
     override suspend fun creatorVideos(authorId: String): List<VideoItem> = creatorPage(authorId, null).items

@@ -39,7 +39,7 @@ the car's browse list follows the same choice.
 | Tab | Platform | Without an account | With sign-in |
 |---|---|---|---|
 | Video | **YouTube** | Popular / Trending (endless, through every trending chart), categories, search | Google sign-in on Google's own page (nothing to set up): *Subscriptions*, *Liked videos*, *Watch later*, *History* |
-| Video | **Bilibili** | Recommended, Popular, video zones, search (≤ 480–720p); multi-part videos (分P) become one entry per part | Web page or QR code: 1080p and the *Following* feed |
+| Video | **Bilibili** | Recommended, Popular, video zones, search (480p); multi-part videos (分P) become one entry per part | Web page or QR code: 1080p and the *Following* feed |
 | Video | **PeerTube** | Instance feeds and categories, search, channels | – |
 | Video | **On this device** | Every video in the device's MediaStore (Camera, Downloads, Movies…), offline | – |
 | Music | **Bilibili Music** | Music charts and sub-zones, search | Higher audio quality |
@@ -68,10 +68,12 @@ or NetEase instead.
 - *Sort & filter* on every list: sort by title, creator or length; filter by length, words or
   platform. Platform-side options too: YouTube upload date / length, Bilibili sort and length,
   uploader sort, radio sort.
-- Tap a creator's name for their latest uploads, and *Follow* them there, with the person button in
-  the player, or from an item's menu. Every video and music platform with creators gets two chips
+- Tap a creator's name for their latest uploads, and *Follow* them there or
+  from an item's menu. Every video and music platform with creators gets two chips
   after Categories: *Followed videos* / *Followed music* (the latest uploads of everyone you follow
   there, mixed) and *Followed creators* (the list of them). The car has the same rows.
+- **Blocked words** (*Settings → Blocked words*, or *Block…* on an item): videos, songs and streams with one
+  of them in the title are hidden from feeds, searches and recommendations on every platform.
 - **Following** (Live tab, all three platforms, no account needed): tap a streamer's name, or
   *Follow* in a room's menu. The *Following* chip, first on each live platform, lists everyone you
   follow: live rooms first, the rest greyed as *Not live*. It is checked when you open it or pull to

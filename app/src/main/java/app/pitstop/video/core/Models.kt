@@ -233,7 +233,13 @@ interface VideoSource {
 
     /** The uploader's chapters of [item] (YouTube chapters, Bilibili 分段章节), cleaned by [cleanChapters]; empty when it has none. */
     suspend fun chapters(item: VideoItem): List<Chapter> = emptyList()
+
+    /** When [item] was published, for the player page; null when the platform doesn't say. */
+    suspend fun published(item: VideoItem): Published? = null
 }
+
+/** When a video was published (epoch ms). [dateOnly]: only the day is known, [ms] is its midnight in UTC. */
+data class Published(val ms: Long, val dateOnly: Boolean = false)
 
 /** One chapter of a video: where it starts and its title. */
 data class Chapter(val startMs: Long, val title: String)
@@ -298,7 +304,7 @@ object StreamPolicy {
      */
     @Volatile var liveQuality: String? = null
     @Volatile var liveLine: String? = null
-    /** Lowered step by step when the connection keeps stalling; reset when the network changes. */
+    /** Lowered step by step when the connection keeps stalling; reset when the network changes, after a while, or by picking a quality. */
     @Volatile var capHeight: Int = 1080
     @Volatile private var chosenQuality: VideoQuality = VideoQuality.AUTO
     @Volatile private var meteredNow: Boolean = false

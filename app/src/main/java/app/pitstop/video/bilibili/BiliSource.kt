@@ -10,6 +10,7 @@ import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.Picked
 import app.pitstop.video.core.pick
 import app.pitstop.video.core.PlayableStream
+import app.pitstop.video.core.Published
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.VideoSource
@@ -134,6 +135,8 @@ class BiliSource(private val api: BiliApi, private val cookies: BiliCookieJar) :
         val cid = item.extra?.toLongOrNull() ?: api.cidOf(item.id)
         return cleanChapters(api.chapters(item.id, cid), (item.durationSec ?: 0) * 1000)
     }
+
+    override suspend fun published(item: VideoItem): Published? = api.publishedMs(item.id)?.let { Published(it) }
 
     override fun isPlaylistFeed(feed: Feed) = feed.key == FEED_FAVOURITES
 

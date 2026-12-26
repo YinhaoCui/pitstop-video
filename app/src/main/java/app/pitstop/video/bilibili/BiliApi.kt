@@ -241,7 +241,14 @@ class BiliApi(
     }
 
     data class Page(val cid: Long, val page: Int, val name: String, val durationSec: Long)
-    data class View(val title: String, val author: String?, val cover: String?, val cid: Long, val pages: List<Page>)
+    data class View(val title: String, val author: String?, val cover: String?, val cid: Long, val pages: List<Page>, val publishedMs: Long? = null)
+
+    /** Publish times of the videos looked at last ([view] is asked before each one plays anyway). */
+    private val published = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Long>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>) = size > 50
+    })
+
+    suspend fun publishedMs(bvid: String): Long? = published[bvid] ?: view(bvid).publishedMs
 
     suspend fun view(bvid: String): View {
         val d = data("https://api.bilibili.com/x/web-interface/view?bvid=$bvid")
@@ -253,6 +260,7 @@ class BiliApi(
             pages = d.optJSONArray("pages").objects().map {
                 Page(it.getLong("cid"), it.optInt("page"), it.optString("part"), it.optLong("duration"))
             },
+            publishedMs = d.optLong("pubdate").takeIf { it > 0 }?.times(1000)?.also { published[bvid] = it },
         )
     }
 

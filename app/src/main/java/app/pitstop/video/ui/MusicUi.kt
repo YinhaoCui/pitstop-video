@@ -79,7 +79,8 @@ fun MusicTab(graph: AppGraph) {
     var pendingQuery by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        SourceChips(sources.map { S.sourceName(it.id) }, sources.indexOf(source)) { selected = sources[it].id }
+        val search = rememberSearchState(source.id)
+        SourceChips(sources.map { S.sourceName(it.id) }, sources.indexOf(source), search.takeIf { source.supportsSearch }) { selected = sources[it].id }
         val (needsLogin, refreshKey) = when (source.id) {
             SourceId.YT_MUSIC -> {
                 val signedIn by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
@@ -106,7 +107,7 @@ fun MusicTab(graph: AppGraph) {
         }
         if (needsLogin) MusicLoginCard(graph, source.id)
         SourceTab(
-            graph, source,
+            graph, source, search,
             refreshKey = refreshKey,
             siblings = sources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
             onSearchIn = { s, q -> selected = s.id; pendingQuery = q },
@@ -202,13 +203,17 @@ private fun DrivePickerCard(
     }
 }
 
-/** Which service / source to browse: a scrollable row of chips under the Video / Music switch. */
+/**
+ * Which service / source to browse: a scrollable row of chips under the Video / Music switch, with the
+ * icon that shows and hides its search field at the end ([search] null: it has no search).
+ */
 @Composable
-fun SourceChips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun SourceChips(labels: List<String>, selected: Int, search: SearchState?, onSelect: (Int) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     if (picking) PlatformPickerDialog { picking = false }
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -227,6 +232,14 @@ fun SourceChips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         IconButton(onClick = { picking = true }) {
             Icon(painterResource(R.drawable.ic_tune), S.choosePlatforms, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+    // Always in reach, however many platforms scroll beside it.
+    if (search != null) IconButton(onClick = search::toggle) {
+        Icon(
+            painterResource(R.drawable.ic_search), S.search,
+            tint = if (search.open || search.active != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     }
 }
 

@@ -26,17 +26,50 @@ data class BlockedCategory(
     }
 }
 
-/** Everything blocked: creators, single videos, categories. */
+/** Everything blocked: creators, single videos, categories, and words in titles ([KeywordFilter], every platform). */
 data class BlockRules(
     val creators: List<Creator> = emptyList(),
     val videos: List<BlockedVideo> = emptyList(),
     val categories: List<BlockedCategory> = emptyList(),
+    val keywords: List<String> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = creators.isEmpty() && videos.isEmpty() && categories.isEmpty()
+    val isEmpty: Boolean get() = size == 0
+    val size: Int get() = creators.size + videos.size + categories.size + keywords.size
 }
 
 /**
- * What the user never wants to see again (拉黑): creators, single videos and whole categories. Their
+ * Blocked words in titles. Letter case, full-width forms and spaces don't matter. A word of Latin letters and
+ * digits matches as a whole word ("cat" doesn't hide "education"); any other matches anywhere in the title.
+ */
+class KeywordFilter(words: Collection<String>) {
+    private val latin: List<Regex>
+    private val anywhere: List<String>
+
+    init {
+        val (a, b) = words.map(::clean).filter { it.isNotEmpty() }.partition { w -> w.all { it in 'a'..'z' || it in '0'..'9' || it == ' ' } }
+        latin = a.map { Regex("(?<![a-z0-9])" + it.split(' ').joinToString("\\s*") + "(?![a-z0-9])") }
+        anywhere = b.map(ChatFilter::normalize)
+    }
+
+    fun matches(title: String): Boolean {
+        if (latin.isEmpty() && anywhere.isEmpty()) return false
+        if (anywhere.isNotEmpty()) { val t = ChatFilter.normalize(title); if (anywhere.any { it in t }) return true }
+        if (latin.isNotEmpty()) { val t = clean(title); if (latin.any { it.containsMatchIn(t) }) return true }
+        return false
+    }
+
+    companion object {
+        private val spaces = Regex("\\s+")
+        private fun clean(s: String) =
+            java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).lowercase().trim().replace(spaces, " ")
+
+        /** Two spellings of the same word. */
+        fun same(a: String, b: String) = ChatFilter.normalize(a) == ChatFilter.normalize(b)
+    }
+}
+
+/**
+ * What the user never wants to see again (拉黑): creators, single videos, whole categories and words in titles. Their
  * items are left out of feeds, searches, creator lists and recommendation queues. The user's own
  * playlists, favourites, Watch later and folders keep what was put there by hand. Persisted as JSON in
  * app storage ([init]); shared by the phone, the car screens and the desktop.
@@ -68,10 +101,16 @@ object Blocklist {
     fun block(c: BlockedCategory) = update { r -> if (r.categories.any { BlockMatcher.same(it, c) }) r else r.copy(categories = r.categories + c) }
     fun unblock(c: BlockedCategory) = update { r -> r.copy(categories = r.categories.filterNot { BlockMatcher.same(it, c) }) }
 
+    fun blockKeyword(word: String) = update { r ->
+        val w = word.trim()
+        if (w.isEmpty() || r.keywords.any { KeywordFilter.same(it, w) }) r else r.copy(keywords = r.keywords + w)
+    }
+    fun unblockKeyword(word: String) = update { r -> r.copy(keywords = r.keywords - word) }
+
     /** Everything blocked replaced by [rules] (restoring a backup). */
     fun replaceAll(rules: BlockRules) = update { rules }
 
-    /** True when [item] is blocked itself, by its creator ([target], see [blockTarget]) or by its category. */
+    /** True when [item] is blocked itself, by its creator ([target], see [blockTarget]), by its category or by a word in its title. */
     fun blocks(item: VideoItem, target: Creator?): Boolean = matcher.blocks(item, target)
 
     private fun update(change: (BlockRules) -> BlockRules) {
@@ -96,7 +135,7 @@ fun VideoSource.blockTarget(item: VideoItem): Creator? {
 fun blockedVideo(item: VideoItem): BlockedVideo? =
     if (item.source in OWN_FILES) null else BlockedVideo(item.source, item.id, item.title)
 
-/** True when [item] is blocked (itself, its creator or its category). */
+/** True when [item] is blocked (itself, its creator, its category or a word in its title). */
 fun VideoSource.isBlocked(item: VideoItem): Boolean = Blocklist.blocks(item, followTarget(item))
 
 /** [items] without blocked ones. */
@@ -126,13 +165,15 @@ fun groupBlock(source: SourceId, c: Category, all: List<Category>, isAll: Boolea
  *   its name also matches items that carry no creator id (some lists give only a name).
  * - Videos: same platform and id.
  * - Categories: the item's category key, name or group name is one of the blocked category's.
- * The music and video sides of one platform (Bilibili, YouTube) share all three.
+ * - Words: in the title, on every platform but the user's own files ([KeywordFilter]).
+ * The music and video sides of one platform (Bilibili, YouTube) share the first three.
  */
 class BlockMatcher(rules: BlockRules) {
     /** Creators only (older callers and tests). */
     constructor(blocked: List<Creator>) : this(BlockRules(creators = blocked))
 
     private val empty = rules.isEmpty
+    private val keywords = KeywordFilter(rules.keywords)
     private val ids = rules.creators.filter { it.id.isNotEmpty() }.mapTo(HashSet()) { platform(it.source) to it.id }
     private val names = rules.creators.mapTo(HashSet()) { platform(it.source) to norm(it.name) }
     /** Creators blocked when only their name was known. */
@@ -145,6 +186,7 @@ class BlockMatcher(rules: BlockRules) {
         if (empty) return false
         val p = platform(item.source)
         if ((p to item.id) in videos) return true
+        if (item.source !in OWN_FILES && keywords.matches(item.title)) return true
         item.category?.let { c ->
             if ((p to c.key) in catKeys) return true
             if (c.title.isNotBlank() && (p to norm(c.title)) in catNames) return true
@@ -179,7 +221,7 @@ class BlockMatcher(rules: BlockRules) {
 }
 
 /**
- * blocked.json: `{"creators":[...],"videos":[...],"categories":[...]}`. Files from before videos and
+ * blocked.json: `{"creators":[...],"videos":[...],"categories":[...],"keywords":["..."]}`. Files from before videos and
  * categories could be blocked are a bare creator array, read as creators.
  */
 object BlockCodec {
@@ -190,6 +232,7 @@ object BlockCodec {
             JSONObject().put("source", it.source.name).put("key", it.key).put("title", it.title)
                 .put("keys", JSONArray(it.keys.toList())).put("names", JSONArray(it.names.toList()))
         }))
+        .put("keywords", JSONArray(r.keywords))
         .toString()
 
     fun decode(text: String): BlockRules {
@@ -213,6 +256,7 @@ object BlockCodec {
                     names = (strings(j.optJSONArray("names")) + title).filter { it.isNotBlank() }.toSet(),
                 )
             },
+            keywords = strings(o.optJSONArray("keywords")),
         )
     }
 }

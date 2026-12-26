@@ -302,7 +302,7 @@ private fun RestoreChoices(b: Backup, modifier: Modifier, onRestore: (Map<Backup
         }
         if (b.playlists.isNotEmpty()) row(BackupSection.PLAYLISTS, S.backupPlaylists(b.playlists.size))
         b.follows?.let { row(BackupSection.FOLLOWS, S.backupFollows(it.size)) }
-        b.blocklist?.let { row(BackupSection.BLOCKLIST, S.backupBlocklist(it.creators.size + it.videos.size + it.categories.size)) }
+        b.blocklist?.let { row(BackupSection.BLOCKLIST, S.backupBlocklist(it.size)) }
         b.later?.let { row(BackupSection.LATER, S.backupLater(it.watch.size + it.listen.size)) }
         b.history?.let { row(BackupSection.HISTORY, S.backupHistory(it.size)) }
         if (b.settings != null) CheckRow(S.restoreApplySettings, applySettings) { applySettings = it }
@@ -374,7 +374,7 @@ private fun BackupDialog(graph: AppGraph, onDismiss: () -> Unit) {
         BackupSection.PLAYLISTS to S.backupPlaylists(playlists.size),
         BackupSection.SETTINGS to S.backupSettings,
         BackupSection.FOLLOWS to S.backupFollows(creators.size),
-        BackupSection.BLOCKLIST to S.backupBlocklist(blocked.creators.size + blocked.videos.size + blocked.categories.size),
+        BackupSection.BLOCKLIST to S.backupBlocklist(blocked.size),
         BackupSection.LATER to S.backupLater(later.watch.size + later.listen.size),
         BackupSection.HISTORY to S.backupHistory(history.size),
     )

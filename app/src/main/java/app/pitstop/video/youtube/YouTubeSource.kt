@@ -7,6 +7,7 @@ import app.pitstop.video.core.I18n
 import app.pitstop.video.core.Feed
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.PlayableStream
+import app.pitstop.video.core.Published
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.StreamPolicy
 import app.pitstop.video.core.Settings
@@ -24,6 +25,7 @@ import app.pitstop.video.core.categoryKey
 import app.pitstop.video.newpipe.CategoryKeys
 import app.pitstop.video.newpipe.NewPipePager
 import app.pitstop.video.newpipe.StreamInfoCache
+import app.pitstop.video.newpipe.publishedAt
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.channel.ChannelInfo
@@ -287,6 +289,10 @@ class YouTubeSource(private val account: YouTubeAccount) : VideoSource {
             info.streamSegments.orEmpty().map { Chapter(it.startTimeSeconds * 1000L, it.title.orEmpty()) },
             info.duration * 1000,
         )
+    }
+
+    override suspend fun published(item: VideoItem): Published? = withContext(Dispatchers.IO) {
+        StreamInfoCache.cached(ServiceList.YouTube, item.id).uploadDate?.offsetDateTime()?.let(::publishedAt)
     }
 
     private fun toItem(s: StreamInfoItem) = VideoItem(

@@ -47,6 +47,16 @@ class StreamSelectorTest {
         assertEquals("720", StreamSelector.pickVideo(tracks, maxHeight = 720)!!.url)
     }
 
+    @Test fun uprightVideosCountByTheirShortSide() {
+        val tracks = listOf(
+            VideoTrack("480", 852, "avc", width = 480), VideoTrack("720", 1280, "avc", width = 720),
+            VideoTrack("1080", 1920, "avc", width = 1080), VideoTrack("4k", 3840, "hevc", width = 2160),
+        )
+        assertEquals("1080", StreamSelector.pickVideo(tracks)!!.url)
+        assertEquals("720", StreamSelector.pickVideo(tracks, maxHeight = 720)!!.url)
+        assertEquals("480", StreamSelector.pickVideo(tracks, maxHeight = 480)!!.url)
+    }
+
     @Test fun fallsBackToSmallestWhenAllTooBig() =
         assertEquals("1440", StreamSelector.pickVideo(listOf(VideoTrack("2160", 2160, "avc"), VideoTrack("1440", 1440, "avc")))!!.url)
 

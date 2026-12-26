@@ -3,6 +3,7 @@ package app.pitstop.video.importer
 import app.pitstop.video.core.BlockCodec
 import app.pitstop.video.core.BlockMatcher
 import app.pitstop.video.core.BlockRules
+import app.pitstop.video.core.KeywordFilter
 import app.pitstop.video.core.Creator
 import app.pitstop.video.core.CreatorCodec
 import app.pitstop.video.core.HistoryCodec
@@ -105,14 +106,15 @@ object BackupMerge {
     fun follows(have: List<Creator>, file: List<Creator>, mode: RestoreMode): List<Creator> =
         (if (mode == RestoreMode.REPLACE) file else have + file).distinctBy { it.source to it.id }
 
-    /** Union of creators, videos and categories without duplicates. */
+    /** Union of creators, videos, categories and words without duplicates. */
     fun blocklist(have: BlockRules, file: BlockRules, mode: RestoreMode): BlockRules {
         val base = if (mode == RestoreMode.REPLACE) BlockRules() else have
-        val all = BlockRules(base.creators + file.creators, base.videos + file.videos, base.categories + file.categories)
+        val all = BlockRules(base.creators + file.creators, base.videos + file.videos, base.categories + file.categories, base.keywords + file.keywords)
         return BlockRules(
             creators = all.creators.fold(emptyList()) { acc, c -> if (acc.any { BlockMatcher.same(it, c) }) acc else acc + c },
             videos = all.videos.fold(emptyList()) { acc, v -> if (acc.any { BlockMatcher.same(it, v) }) acc else acc + v },
             categories = all.categories.fold(emptyList()) { acc, c -> if (acc.any { BlockMatcher.same(it, c) }) acc else acc + c },
+            keywords = all.keywords.fold(emptyList()) { acc, w -> if (acc.any { KeywordFilter.same(it, w) }) acc else acc + w },
         )
     }
 
