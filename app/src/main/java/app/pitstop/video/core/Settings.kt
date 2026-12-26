@@ -133,6 +133,18 @@ object Settings {
     const val SPEED_MIN = 0.5f
     const val SPEED_MAX = 2f
 
+    private val _danmakuArea = MutableStateFlow(0.5f)
+    /** The share of the picture bullet comments over a video may cover ([DANMAKU_AREAS]); 0: off. */
+    val danmakuArea: StateFlow<Float> = _danmakuArea.asStateFlow()
+
+    fun setDanmakuArea(value: Float) {
+        if (value !in DANMAKU_AREAS) return
+        _danmakuArea.value = value
+        prefs?.edit()?.putFloat("danmaku_area", value)?.apply()
+    }
+
+    val DANMAKU_AREAS = listOf(0f, 0.25f, 0.5f, 1f)
+
     private val _chatBlockedWords = MutableStateFlow<List<String>>(emptyList())
     /** Live chat messages containing any of these are hidden (see ChatFilter). */
     val chatBlockedWords: StateFlow<List<String>> = _chatBlockedWords.asStateFlow()
@@ -212,6 +224,7 @@ object Settings {
             if (p.contains("car_lyrics")) p.getBoolean("car_lyrics", true) else null,
             LyricsStyle.KTV,
         )
+        _danmakuArea.value = p.getFloat("danmaku_area", 0.5f).takeIf { it in DANMAKU_AREAS } ?: 0.5f
         _chatTextScale.value = p.getFloat("chat_text_scale", 1f).coerceIn(CHAT_SCALE_MIN, CHAT_SCALE_MAX)
         _playbackSpeed.value = p.getFloat("playback_speed", 1f).coerceIn(SPEED_MIN, SPEED_MAX)
         _chatBlockedWords.value = p.getString("chat_blocked_words", null).orEmpty().split('\n').filter { it.isNotBlank() }
@@ -348,6 +361,7 @@ object Settings {
             .put("carLyricsStyle", _carLyrics.value.name)
             // The old on/off switch, for older versions of the app reading this file.
             .put("carLyrics", _carLyrics.value != LyricsStyle.OFF)
+            .put("danmakuArea", _danmakuArea.value.toDouble())
             .put("chatTextScale", _chatTextScale.value.toDouble())
             .put("chatBlockedWords", JSONArray(_chatBlockedWords.value))
     }
@@ -391,6 +405,7 @@ object Settings {
         bool("carLyrics") { setCarLyrics(if (it) LyricsStyle.KTV else LyricsStyle.OFF) }
         enum("carLyricsStyle", LyricsStyle.entries.toTypedArray(), ::setCarLyrics)
         enum("phoneLyricsStyle", LyricsStyle.entries.toTypedArray(), ::setPhoneLyrics)
+        (o.opt("danmakuArea") as? Number)?.toFloat()?.let(::setDanmakuArea)
         (o.opt("chatTextScale") as? Number)?.toFloat()?.takeIf { it in CHAT_SCALE_MIN..CHAT_SCALE_MAX }?.let(::setChatTextScale)
         (o.opt("chatBlockedWords") as? JSONArray)?.let { a ->
             setChatBlockedWords((0 until a.length()).mapNotNull { a.opt(it) as? String })

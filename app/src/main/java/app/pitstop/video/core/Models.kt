@@ -244,6 +244,12 @@ interface VideoSource {
 
     /** The replies to one comment: its [Comment.repliesCursor], then the previous page's [CommentPage.next]. */
     suspend fun commentReplies(item: VideoItem, cursor: String): CommentPage = CommentPage(emptyList())
+
+    /** True when [danmaku] gives the bullet comments (弹幕) shown over a video. */
+    val supportsDanmaku: Boolean get() = false
+
+    /** The bullet comments of one six-minute [segment] (from 1) of [item], sorted by time; empty when it has none. */
+    suspend fun danmaku(item: VideoItem, segment: Int): List<Danmaku> = emptyList()
 }
 
 /** One comment (or reply), as plain text. */

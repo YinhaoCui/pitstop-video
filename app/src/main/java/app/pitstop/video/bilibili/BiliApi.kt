@@ -5,6 +5,10 @@ import app.pitstop.video.core.Chapter
 import app.pitstop.video.core.CommentPage
 import app.pitstop.video.core.BlockedCategory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import app.pitstop.video.core.Danmaku
+import app.pitstop.video.core.await
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.DESKTOP_UA
@@ -333,6 +337,26 @@ class BiliApi(
     /** The uploader's chapters of one part (cid), uncleaned; empty when it has none. */
     suspend fun chapters(bvid: String, cid: Long): List<Chapter> =
         BiliSubtitles.chapters(playerInfo(bvid, cid))
+
+    /** The bullet comments of one six-minute [segment] (from 1) of a part; works signed out. */
+    suspend fun danmaku(cid: Long, segment: Int): List<Danmaku> {
+        ensureDeviceId()
+        val url = "https://api.bilibili.com/x/v2/dm/web/seg.so?type=1&oid=$cid&segment_index=$segment"
+        return http.newCall(Request.Builder().url(url).build()).await().use { resp ->
+            // A segment without comments (or past the end) is answered "not modified".
+            if (resp.code == 304) return emptyList()
+            if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code} for /x/v2/dm/web/seg.so")
+            withContext(Dispatchers.IO) {
+                val bytes = resp.body?.bytes() ?: ByteArray(0)
+                // Errors are JSON with status 200.
+                if (resp.header("Content-Type").orEmpty().contains("json")) {
+                    val json = JSONObject(String(bytes))
+                    throw BiliException(json.optInt("code"), json.optString("message"))
+                }
+                BiliDanmaku.parse(bytes)
+            }
+        }
+    }
 
     /** Uploaded + AI subtitles for one part, converted to WebVTT files. AI ones usually need login. */
     suspend fun subtitles(bvid: String, cid: Long): List<SubtitleTrack> {

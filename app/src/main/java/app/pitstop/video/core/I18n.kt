@@ -493,6 +493,15 @@ class Strings(val language: AppLanguage) {
     val blockedCreatorsHeading get() = t("Creators", "作者")
     val blockedVideosHeading get() = t("Videos", "视频")
     val blockedCategoriesHeading get() = t("Categories", "分类")
+    // Bullet comments over videos
+    val danmaku get() = t("Bullet comments", "弹幕")
+    fun danmakuArea(share: Float) = when {
+        share <= 0f -> t("Off", "关闭")
+        share < 0.4f -> t("Top quarter", "四分之一屏")
+        share < 0.8f -> t("Top half", "半屏")
+        else -> t("Whole picture", "全屏")
+    }
+
     // Gestures on the picture
     fun seekedBy(sec: Int) = if (sec < 0) t("$sec s", "快退 ${-sec} 秒") else t("+$sec s", "快进 $sec 秒")
     fun holdingSpeed(label: String) = t("$label while held", "长按 $label 播放")

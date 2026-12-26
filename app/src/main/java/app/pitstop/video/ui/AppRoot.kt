@@ -769,6 +769,7 @@ private fun playbackSettings(graph: AppGraph, s: HubState): List<PlayerAction> {
     val quality = if (metered) mobile else wifi
     val speed = PlaybackSpeed.snap(Settings.playbackSpeed.collectAsStateWithLifecycle().value)
     val sleep = sleepLeft(s) ?: S.sleepOff
+    val danmakuArea by Settings.danmakuArea.collectAsStateWithLifecycle()
     fun setting(icon: Int, label: String, value: String?, choices: List<PlayerAction.Choice>) =
         PlayerAction(icon, label, menuOnly = true, value = value, choices = choices)
     val qualityNow = currentQualityLabel(graph)
@@ -786,6 +787,10 @@ private fun playbackSettings(graph: AppGraph, s: HubState): List<PlayerAction> {
             R.drawable.ic_subtitles, S.subtitlesTitle, s.subtitle ?: S.sleepOff,
             listOf(PlayerAction.Choice(S.sleepOff, s.subtitle == null) { hub.pickSubtitle(null) }) +
                 s.subtitleOptions.mapIndexed { i, l -> PlayerAction.Choice(l, l == s.subtitle) { hub.pickSubtitle(i) } },
+        ))
+        if (graph.source(cur.source).supportsDanmaku) add(setting(
+            R.drawable.ic_danmaku, S.danmaku, S.danmakuArea(danmakuArea),
+            Settings.DANMAKU_AREAS.map { a -> PlayerAction.Choice(S.danmakuArea(a), a == danmakuArea) { Settings.setDanmakuArea(a) } },
         ))
         if (s.audioOptions.size > 1) add(setting(
             R.drawable.ic_music, S.audioTrack, s.audioOptions.getOrNull(s.audioTrack),
@@ -1005,6 +1010,12 @@ fun PhonePlayer(
                 if (view.player !== wanted) view.player = wanted
             },
             onRelease = { it.player = null },
+        )
+        // Bullet comments: over the picture, under the controls; not in the small windows (their text would be too tiny).
+        val danmakuArea by Settings.danmakuArea.collectAsStateWithLifecycle()
+        val danmakuItem = s.current.takeIf { showControls && !s.loading && !s.restored && !elsewhere && !locked && danmakuArea > 0f }
+        if (danmakuItem != null) DanmakuOverlay(
+            graph, danmakuItem, s.isPlaying, Modifier.fillMaxSize(), remember(danmakuArea) { app.pitstop.video.core.DanmakuStyle(area = danmakuArea) },
         )
         // Switching items: the next one's cover and a spinner, not the last frame of the previous video.
         val loadingItem = s.current.takeIf { (s.loading || s.restored) && !elsewhere && !locked }
