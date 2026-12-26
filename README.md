@@ -113,7 +113,7 @@ or NetEase instead.
   video goes to the car display.
 - Shuffle (restorable) and repeat off / all / one.
 - Quality button on the video (gear + current quality), with separate defaults for Wi-Fi and
-  mobile data: Auto / 720p / 480p / 360p / *Audio only*. Audio only fetches just the sound and
+  mobile data: Auto / 4K / 1440p / 1080p / 720p / 480p / 360p / *Audio only*. Audio only fetches just the sound and
   shows the cover like a song.
 - Picks only streams the device can decode; on a decoder failure it retries once at 480p AVC.
   Reconnects with backoff at the same position, refreshes expired stream links, and steps quality
@@ -138,6 +138,10 @@ or NetEase instead.
   always start at the beginning. Needs Recently played to be on.
 - **Speed** 0.5× to 2× for videos, remembered for the next one. Songs and live streams
   play at 1×.
+- **Gestures**: double-tap the left / right of the picture for ∓10 s, the middle to pause, hold to play faster;
+  in full screen swipe sideways to seek, up / down on the left for brightness and on the right for volume.
+- **Comments** (YouTube, Bilibili, read-only) and **bullet comments** over Bilibili videos (how much of the
+  picture they cover, or off, is in the player's ⋮ panel).
 - **Sleep timer**: pause after 15, 30 or 60 minutes, or at the end of the current item.
 - **Chapters** (YouTube, Bilibili): marks on the progress bar, the current chapter under the player,
   tap one to jump to it.
