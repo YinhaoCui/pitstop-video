@@ -233,7 +233,8 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
     }
     // Full screen and picture-in-picture cover the app, they don't replace it: the page, open folder, scroll
     // position and the open player are still there afterwards, also when the queue moved on meanwhile.
-    AppPages(graph, state, covered = inPip || fullscreen, fullscreen = fullscreen, onFullscreenChange = onFullscreenChange)
+    val pages = @Composable { AppPages(graph, state, covered = inPip || fullscreen, fullscreen = fullscreen, onFullscreenChange = onFullscreenChange) }
+    if (LocalCarInstance.current) pages() else KeepWhileRunning(pages)
     if (inPip) {
         if (playingMusic) MusicStage(graph, Modifier.fillMaxSize())
         else PhonePlayer(graph, Modifier.fillMaxSize(), showControls = false)
@@ -270,6 +271,9 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
     var autoOpenedFor by rememberSaveable { mutableStateOf<String?>(null) }
     // Full screen is left to the player it was opened from.
     LaunchedEffect(fullscreen) { if (fullscreen) playerOpen = true }
+    // A brightness swiped on the video goes back to the phone's own when the player closes.
+    val activity = androidx.activity.compose.LocalActivity.current
+    LaunchedEffect(playerOpen) { if (!playerOpen) VideoGestures.resetBrightness(activity) }
     // The search field left open under the player must not keep its keyboard over the video.
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(playerOpen, covered) { if (playerOpen || covered) focus.clearFocus() }
@@ -284,9 +288,28 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
             var page by rememberSaveable { mutableStateOf(Page.VIDEO) }
             var videoSourceId by rememberSaveable { mutableStateOf(videoSources.firstOrNull()?.id) }
             var liveSourceId by rememberSaveable { mutableStateOf(liveSources.firstOrNull()?.id) }
+            val musicSources = remember(hidden, order) { graph.shownMusicSources }
+            var musicSourceId by rememberSaveable { mutableStateOf(musicSources.firstOrNull()?.id) }
             var pendingQuery by remember { mutableStateOf<String?>(null) }
             val ytSignedIn by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
             val biliLoggedIn by graph.biliCookies.loggedIn.collectAsStateWithLifecycle()
+
+            // Swiping goes through the platforms of a page, then on to the page beside it.
+            fun swipe(step: Int): Boolean {
+                val bars = listOf(Page.VIDEO to videoSources, Page.MUSIC to musicSources, Page.LIVE to liveSources).filter { it.second.isNotEmpty() }
+                fun select(p: Page, id: SourceId) {
+                    page = p
+                    when (p) { Page.VIDEO -> videoSourceId = id; Page.MUSIC -> musicSourceId = id; else -> liveSourceId = id }
+                }
+                val at = bars.indexOfFirst { it.first == page }
+                if (at < 0) return false
+                val now = when (page) { Page.VIDEO -> videoSourceId; Page.MUSIC -> musicSourceId; else -> liveSourceId }
+                val sources = bars[at].second
+                sources.getOrNull(sources.indexOfFirst { it.id == now }.coerceAtLeast(0) + step)?.let { select(page, it.id); return true }
+                val (p, next) = bars.getOrNull(at + step) ?: return false
+                select(p, (if (step > 0) next.first() else next.last()).id)
+                return true
+            }
 
             Column {
                 AppHeader(page, onPage = { page = it })
@@ -298,7 +321,7 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                         SourceTab(
                             graph, videoSources[index], search, refreshKey = "$ytSignedIn/$biliLoggedIn",
                             siblings = videoSources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
-                            onSearchIn = { s, q -> videoSourceId = s.id; pendingQuery = q },
+                            onSearchIn = { s, q -> videoSourceId = s.id; pendingQuery = q }, onSwipe = ::swipe,
                         )
                     }
                     Page.LIVE -> if (liveSources.isNotEmpty()) {
@@ -308,10 +331,10 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                         SourceTab(
                             graph, liveSources[index], search, refreshKey = "$ytSignedIn/$biliLoggedIn",
                             siblings = liveSources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
-                            onSearchIn = { s, q -> liveSourceId = s.id; pendingQuery = q },
+                            onSearchIn = { s, q -> liveSourceId = s.id; pendingQuery = q }, onSwipe = ::swipe,
                         )
                     }
-                    Page.MUSIC -> MusicTab(graph)
+                    Page.MUSIC -> MusicTab(graph, musicSources, musicSourceId, onSelect = { musicSourceId = it }, onSwipe = ::swipe)
                     Page.LATER -> LaterTab(graph)
                     Page.PLAYLISTS -> PlaylistsTab(graph)
                     Page.SETTINGS -> AccountScreen(graph)
@@ -937,12 +960,12 @@ fun PhonePlayer(
     var briefHint by remember { mutableStateOf(false) }
     val gestures = remember { VideoGestures(graph.hub, activity, gestureContext) { text, brief -> gestureHint = text; briefHint = brief } }
     LaunchedEffect(gestureHint, briefHint) { if (gestureHint != null && briefHint) { kotlinx.coroutines.delay(900); gestureHint = null } }
-    if (isFullscreen) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { VideoGestures.resetBrightness(activity) } }
     val touchable = showControls && !locked && !elsewhere && !s.restored && !LocalCarInstance.current
     Box(
         modifier.background(Color.Black).then(
             if (touchable) Modifier.videoGestures(
-                gestures, swipes = isFullscreen,
+                // On the player page as in full screen; elsewhere the page itself scrolls under the finger.
+                gestures, swipes = isFullscreen || onBack != null,
                 top = { if (compact || controlsShown) 56.dp else 24.dp }, bottom = { if (compact) 56.dp else if (controlsShown) 110.dp else 24.dp },
                 middle = { compact || !controlsShown },
             ) else Modifier,
@@ -1079,6 +1102,7 @@ internal fun SourceTab(
     pendingQuery: String? = null,
     onPendingConsumed: () -> Unit = {},
     onSearchIn: ((VideoSource, String) -> Unit)? = null,
+    onSwipe: OnSwipe = { false },
 ) {
     if (source is PermissionSource) {
         var granted by remember { mutableStateOf(source.hasPermission()) }
@@ -1086,7 +1110,7 @@ internal fun SourceTab(
             granted = source.hasPermission()
         }
         if (!granted) {
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().swipePages(onSwipe).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (source.id.music) S.allowMusicText else S.allowLocalText)
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = {
@@ -1103,7 +1127,9 @@ internal fun SourceTab(
     var openFolders by remember(source.id) { mutableStateOf(listOf<VideoItem>()) }
     LaunchedEffect(search.opened) { if (search.opened > 0) { creatorId = null; openFolders = emptyList() } }
     creatorId?.let { id ->
-        CreatorPage(graph, source, id, creatorName, onBack = { creatorId = null })
+        Box(Modifier.fillMaxSize().swipePages { step -> (step < 0).also { if (it) creatorId = null } }) {
+            CreatorPage(graph, source, id, creatorName, onBack = { creatorId = null })
+        }
         return
     }
 
@@ -1135,7 +1161,7 @@ internal fun SourceTab(
     BackHandler(enabled = search.open || activeQuery != null || categoryKey != null) {
         if (search.open) search.close() else if (activeQuery != null) search.clear() else categoryKey = null
     }
-    var reload by remember { mutableIntStateOf(0) }
+    var reload by rememberSaveable(source.id) { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf<VideoItem?>(null) }
     adding?.let { AddToPlaylistDialog(graph, it) { adding = null } }
     val feed = feeds.firstOrNull { it.key == feedKey } ?: feeds.firstOrNull()
@@ -1158,7 +1184,7 @@ internal fun SourceTab(
         categoryKey = c.key; categoryTitle = c.title; search.clear(); showCategories = false
     }, onDismiss = { showCategories = false })
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().swipePages(onSwipe)) {
         if (source.supportsSearch && search.open) {
             SearchField(source, search.query, onQuery = { search.query = it }, onSearch = search::run)
         }

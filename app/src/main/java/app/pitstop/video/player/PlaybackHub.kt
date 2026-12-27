@@ -140,8 +140,8 @@ data class HubState(
     /** When the current video was published; null while unknown. */
     val published: Published? = null,
     /**
-     * The current item came on by itself (the one before ended or couldn't play), not because the user
-     * picked it: the player page doesn't open for it, so a list the user is browsing stays in front.
+     * The current item came on by itself (the one before ended or couldn't play) or from the bar under a list,
+     * not because the user picked it: the player page doesn't open for it, so a list the user is browsing stays in front.
      */
     val movedOn: Boolean = false,
 ) {
@@ -1062,10 +1062,15 @@ class PlaybackHub(
         }
     }
 
-    fun previous() {
+    /** Next (1) / previous (-1) from the bar under a list: the list stays in front, the player page doesn't open. */
+    fun skipInList(step: Int) = if (step > 0) advance(movedOn = true) else previous(movedOn = true)
+
+    fun previous() = previous(movedOn = false)
+
+    private fun previous(movedOn: Boolean) {
         val s = _state.value
         // While the current item loads or has failed, the player still holds the one before, at its old position.
-        if (s.index <= 0 || (holdsCurrent(s) && player.currentPosition > 5_000)) player.seekTo(0) else playAt(s.queue, s.index - 1)
+        if (s.index <= 0 || (holdsCurrent(s) && player.currentPosition > 5_000)) player.seekTo(0) else playAt(s.queue, s.index - 1, movedOn = movedOn)
     }
 
     /**

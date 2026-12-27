@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -70,17 +71,15 @@ import kotlinx.coroutines.delay
  * until signed in; managed later in Settings), then the service's feeds and search.
  */
 @Composable
-fun MusicTab(graph: AppGraph) {
-    val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
-    val order by Settings.sourceOrder.collectAsStateWithLifecycle()
-    val sources = remember(hidden, order) { graph.shownMusicSources }
-    var selected by rememberSaveable { mutableStateOf(sources.first().id) }
+internal fun MusicTab(
+    graph: AppGraph, sources: List<app.pitstop.video.core.VideoSource>, selected: SourceId?, onSelect: (SourceId) -> Unit, onSwipe: OnSwipe,
+) {
     val source = sources.firstOrNull { it.id == selected } ?: sources.first()
     var pendingQuery by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         val search = rememberSearchState(source.id)
-        SourceChips(sources.map { S.sourceName(it.id) }, sources.indexOf(source), search.takeIf { source.supportsSearch }) { selected = sources[it].id }
+        SourceChips(sources.map { S.sourceName(it.id) }, sources.indexOf(source), search.takeIf { source.supportsSearch }) { onSelect(sources[it].id) }
         val (needsLogin, refreshKey) = when (source.id) {
             SourceId.YT_MUSIC -> {
                 val signedIn by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
@@ -110,7 +109,7 @@ fun MusicTab(graph: AppGraph) {
             graph, source, search,
             refreshKey = refreshKey,
             siblings = sources, pendingQuery = pendingQuery, onPendingConsumed = { pendingQuery = null },
-            onSearchIn = { s, q -> selected = s.id; pendingQuery = q },
+            onSearchIn = { s, q -> onSelect(s.id); pendingQuery = q }, onSwipe = onSwipe,
         )
     }
 }
@@ -218,7 +217,11 @@ internal fun SourceChips(labels: List<String>, selected: Int, search: SearchStat
         verticalAlignment = Alignment.CenterVertically,
     ) {
         labels.forEachIndexed { i, label ->
+            // Picked by a swipe it may be out of sight.
+            val inView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            LaunchedEffect(i == selected) { if (i == selected) inView.bringIntoView() }
             FilterChip(
+                modifier = Modifier.bringIntoViewRequester(inView),
                 selected = i == selected,
                 onClick = { onSelect(i) },
                 label = { Text(label) },

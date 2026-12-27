@@ -83,6 +83,7 @@ fun MiniPlayer(graph: AppGraph, onOpen: () -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
             .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .swipeMiniPlayer(onOpen, if (s.soloLive) null else graph.hub::skipInList)
             .clickable(onClick = onOpen),
     ) {
         if (s.loading || s.buffering) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -107,7 +108,7 @@ fun MiniPlayer(graph: AppGraph, onOpen: () -> Unit) {
                 Icon(painterResource(if (s.wantsToPlay) R.drawable.ic_pause else R.drawable.ic_play), S.playPause)
             }
             // A stream playing on its own has nothing next.
-            if (!s.soloLive) IconButton(onClick = graph.hub::next) { Icon(painterResource(R.drawable.ic_skip_next), S.next) }
+            if (!s.soloLive) IconButton(onClick = { graph.hub.skipInList(1) }) { Icon(painterResource(R.drawable.ic_skip_next), S.next) }
         }
     }
 }
