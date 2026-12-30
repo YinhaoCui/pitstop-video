@@ -1,11 +1,10 @@
-# Runs the unit tests and builds both flavors (debug) on every push and pull request, so a broken
-# change shows up before a release tag does. Release builds: release.yml.
+# Runs the unit tests, lint and both debug builds when a version tag is pushed (a new release), not on
+# ordinary commits or pull requests. Release builds: release.yml.
 name: CI
 
 on:
   push:
-    branches: ["**"]
-  pull_request:
+    tags: ["v*"]
 
 concurrency:
   group: ci-${{ github.ref }}
