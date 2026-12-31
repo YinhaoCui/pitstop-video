@@ -352,6 +352,7 @@ fun QueueDialog(graph: AppGraph, onDismiss: () -> Unit) {
                         }
                         if (s.endless) item(key = "more") { MoreFooter(s.loadingMore) }
                     }
+                    QueueUndoBar(graph)
                 }
             }
         },

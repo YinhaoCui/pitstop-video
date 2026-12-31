@@ -89,7 +89,8 @@ or NetEase instead.
 - A video that can't be played (deleted, paid, not out yet) is skipped. The queue and the position are
   still there after the app was closed: press play to go on.
 - Queue rows show thumbnails. Drag the ⋮⋮ grip on the left of a row to reorder; the list scrolls
-  when you hold a row near the edge. The × takes a row out; the ⋮ menu moves it to the top or removes it;
+  when you hold a row near the edge. Swipe a row to the side (or tap ×) to take it
+  out, with *Undo* at the bottom for a moment; the ⋮ menu moves it to the top or removes it;
   *Clear upcoming* empties what's left. Screen readers get *Move up* / *Move down* actions.
 - Playlists mix every platform, videos and songs alike (a song after a video shows its cover, even
   in full screen). Reorder them by dragging (in their own order), sort them and keep a sorted

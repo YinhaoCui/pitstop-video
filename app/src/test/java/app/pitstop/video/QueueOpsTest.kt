@@ -33,6 +33,19 @@ class QueueOpsTest {
         assertEquals("", ids(QueueOps.removeAll(queue, 2, (0..4).toSet())))
     }
 
+    @Test fun putBackUndoesARemoval() {
+        val queue = q("a", "b", "c", "d", "e") // playing c (index 2)
+        for (gone in listOf(setOf(0), setOf(3), setOf(4), setOf(0, 1, 4), setOf(1, 3))) {
+            val r = QueueOps.removeAll(queue, 2, gone)
+            QueueOps.putBack(r.queue, r.index, gone.map { IndexedValue(it, queue[it]) }).let { assertEquals("abcde", ids(it)); assertEquals(2, it.index) }
+        }
+        // The playing item was removed and d plays now: c comes back before it, d goes on.
+        val r = QueueOps.removeAll(queue, 2, setOf(2))
+        QueueOps.putBack(r.queue, r.index, listOf(IndexedValue(2, queue[2]))).let { assertEquals("abcde", ids(it)); assertEquals(3, it.index) }
+        // The queue got shorter meanwhile: at its end.
+        QueueOps.putBack(q("a"), 0, listOf(IndexedValue(4, queue[4]))).let { assertEquals("ae", ids(it)); assertEquals(0, it.index) }
+    }
+
     @Test fun moveFollowsThePlayingItem() {
         val queue = q("a", "b", "c", "d") // playing b (index 1)
         QueueOps.move(queue, 1, 3, 0).let { assertEquals("dabc", ids(it)); assertEquals(2, it.index) }

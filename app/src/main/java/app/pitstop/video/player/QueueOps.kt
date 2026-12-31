@@ -33,6 +33,18 @@ object QueueOps {
         else Result(q, before)
     }
 
+    /** Puts [entries] back at the places they had when [removeAll] took them; what plays goes on playing. */
+    fun putBack(queue: List<VideoItem>, index: Int, entries: List<IndexedValue<VideoItem>>): Result {
+        val q = queue.toMutableList()
+        var playing = index
+        for ((place, item) in entries.sortedBy { it.index }) {
+            val at = place.coerceIn(0, q.size)
+            q.add(at, item)
+            if (at <= playing) playing++
+        }
+        return Result(q, playing)
+    }
+
     fun move(queue: List<VideoItem>, index: Int, from: Int, to: Int): Result {
         if (from !in queue.indices || from == to) return Result(queue, index)
         val target = to.coerceIn(0, queue.lastIndex)

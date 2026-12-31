@@ -435,6 +435,7 @@ class PlaybackHub(
         endless.reset()
         picked = queue[index]
         skips.reset()
+        forgetRemoved()
         val start = order.start(queue, index, _state.value.shuffle)
         playAt(start.queue, start.index)
     }
@@ -579,13 +580,39 @@ class PlaybackHub(
     /** Removes queue entry [at]; removing the playing one plays the next (or stops at the end). */
     fun removeFromQueue(at: Int) = removeAllFromQueue(setOf(at))
 
+    /** What one removal took out of the queue: the entries with their places, and the given order before. */
+    private class Removal(val entries: List<IndexedValue<VideoItem>>, val orderBefore: List<VideoItem>)
+
+    private var removals = emptyList<Removal>()
+    private val _removed = MutableStateFlow<List<VideoItem>>(emptyList())
+    /** Taken out of the queue just now; [undoRemove] puts all of it back until [forgetRemoved]. */
+    val removed: StateFlow<List<VideoItem>> = _removed.asStateFlow()
+
+    fun undoRemove() {
+        val steps = removals.asReversed()
+        forgetRemoved()
+        if (steps.isEmpty() || _state.value.current == null) return
+        applyQueue(steps.fold(QueueOps.Result(_state.value.queue, _state.value.index)) { r, step ->
+            order.putBack(step.entries.map { it.value }, step.orderBefore)
+            QueueOps.putBack(r.queue, r.index, step.entries)
+        })
+    }
+
+    /** The removal stays: its undo is over, or the queue is another one or in another order. */
+    fun forgetRemoved() {
+        removals = emptyList()
+        _removed.value = emptyList()
+    }
+
     /** Removes several queue entries (a multi-selection); see [removeFromQueue]. */
     fun removeAllFromQueue(at: Set<Int>) {
         val s = _state.value
         val gone = at.mapNotNull { s.queue.getOrNull(it) }
         if (gone.isEmpty()) return
         val r = QueueOps.removeAll(s.queue, s.index, at)
-        order.removed(gone)
+        val before = order.removed(gone)
+        removals = removals + Removal(at.filter { it in s.queue.indices }.map { IndexedValue(it, s.queue[it]) }, before)
+        _removed.value = _removed.value + gone
         when {
             r.queue.isEmpty() -> stopAll()
             r.currentRemoved -> playAt(r.queue, r.index)
@@ -593,7 +620,10 @@ class PlaybackHub(
         }
     }
 
-    fun moveInQueue(from: Int, to: Int) = applyQueue(QueueOps.move(_state.value.queue, _state.value.index, from, to))
+    fun moveInQueue(from: Int, to: Int) {
+        forgetRemoved()
+        applyQueue(QueueOps.move(_state.value.queue, _state.value.index, from, to))
+    }
 
     /** Plays [items] right after the current one; starts them when nothing is playing. */
     fun playNext(items: List<VideoItem>) {
@@ -653,12 +683,13 @@ class PlaybackHub(
         val gone = s.queue.indices.filterTo(HashSet()) { i ->
             i >= s.index && sources[s.queue[i].source]?.isBlocked(s.queue[i]) == true
         }
-        if (gone.isNotEmpty()) removeAllFromQueue(gone)
+        if (gone.isNotEmpty()) { removeAllFromQueue(gone); forgetRemoved() }
     }
 
     /** Drops everything after the playing item. */
     fun clearUpcoming() {
         val s = _state.value
+        forgetRemoved()
         order.keepOnly(s.queue.take(s.index + 1))
         applyQueue(QueueOps.clearUpcoming(s.queue, s.index))
     }
@@ -679,6 +710,7 @@ class PlaybackHub(
         player.stop()
         player.clearMediaItems()
         order.reset(emptyList())
+        forgetRemoved()
         preload.forget()
         editQueue { it.copy(queue = emptyList(), index = -1, loading = false, error = null, restored = false, scrubMs = null) }
     }
@@ -696,6 +728,7 @@ class PlaybackHub(
         val on = !s.shuffle
         val cur = s.current
         if (cur == null) { _state.update { it.copy(shuffle = on) }; return }
+        forgetRemoved()
         if (on) {
             val shuffled = order.shuffleOn(s.queue, s.index)
             editQueue { it.copy(shuffle = true, queue = shuffled) }

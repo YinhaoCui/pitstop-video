@@ -711,6 +711,9 @@ class Strings(val language: AppLanguage) {
     fun addedToQueue(n: Int) = t(if (n == 1) "Added to queue" else "$n added to queue", "已加入队列（$n）")
     val moveUp get() = t("Move up", "上移")
     val moveDown get() = t("Move down", "下移")
+    val undo get() = t("Undo", "撤销")
+    fun removedFromQueue(titles: List<String>) =
+        if (titles.size == 1) t("Removed: ${titles[0]}", "已移除：${titles[0]}") else t("Removed ${titles.size} items", "已移除 ${titles.size} 项")
     val removeFromPlaylist get() = t("Remove from playlist", "从列表移除")
     val renamePlaylist get() = t("Rename playlist", "重命名播放列表")
     val deletePlaylist get() = t("Delete playlist", "删除播放列表")
