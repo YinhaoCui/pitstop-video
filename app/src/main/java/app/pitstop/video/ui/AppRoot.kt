@@ -244,9 +244,7 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
             // A song after a video in a mixed playlist: its cover, not a black video surface.
             if (playingMusic) {
                 MusicStage(graph, Modifier.fillMaxSize())
-                IconButton(onClick = { onFullscreenChange(false) }, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)) {
-                    Icon(painterResource(R.drawable.ic_split), contentDescription = S.exitFullScreen, tint = Color.White)
-                }
+                Box(Modifier.align(Alignment.TopStart).padding(6.dp)) { ExitFullscreenButton { onFullscreenChange(false) } }
             } else PhonePlayer(
                 graph, Modifier.fillMaxSize(), showControls = true, queueButtons = true,
                 onFullscreen = { onFullscreenChange(false) }, isFullscreen = true, menuOnPicture = true,
@@ -429,7 +427,7 @@ private const val PAGE_SLIDE_MS = 300
 
 private enum class Page { VIDEO, MUSIC, LIVE, LATER, PLAYLISTS, SETTINGS }
 
-/** One row: avatar, the Video / Music / Live switch, then Watch later, Playlists and Settings. */
+/** One row: avatar, the Video / Music / Live switch, then History (with Watch later), Playlists and Settings. */
 @Composable
 private fun AppHeader(page: Page, onPage: (Page) -> Unit) = androidx.compose.foundation.layout.BoxWithConstraints {
     // Narrow screens (or a large display / font size): the avatar gives its room to the switch, whose labels would be cut.
@@ -456,7 +454,7 @@ private fun AppHeader(page: Page, onPage: (Page) -> Unit) = androidx.compose.fou
         val on = MaterialTheme.colorScheme.primary
         val off = MaterialTheme.colorScheme.onSurfaceVariant
         IconButton(onClick = { onPage(Page.LATER) }) {
-            Icon(painterResource(R.drawable.ic_schedule), S.watchLaterList, tint = if (page == Page.LATER) on else off)
+            Icon(painterResource(R.drawable.ic_history), S.libraryRecent, tint = if (page == Page.LATER) on else off)
         }
         IconButton(onClick = { onPage(Page.PLAYLISTS) }) {
             Icon(painterResource(R.drawable.ic_playlist_play), S.playlists, tint = if (page == Page.PLAYLISTS) on else off)
@@ -908,6 +906,14 @@ private fun QualityButton(graph: AppGraph, onVideo: Boolean = false) {
     }
 }
 
+/** Full screen, top left: back to the page. */
+@Composable
+private fun ExitFullscreenButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f))) {
+        Icon(painterResource(R.drawable.ic_back), S.exitFullScreen, tint = Color.White)
+    }
+}
+
 /** The phone's video view. It detaches while the car screen owns the video output. */
 @OptIn(UnstableApi::class)
 @Composable
@@ -1064,13 +1070,14 @@ fun PhonePlayer(
                 color = Color.White, style = MaterialTheme.typography.titleSmall,
             )
         }
-        // A live room with its own menu shows that instead (in the page header; on the picture in full screen).
         val liveOptions = s.liveOptions
-        if (liveOptions != null && menuOnPicture && showControls && controlsShown && !locked && !elsewhere) {
-            Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { LiveOptionChips(graph, liveOptions, onPicture = true) }
-        }
-        if (liveOptions == null && !compact && showControls && controlsShown && !locked && !elsewhere && hasQualityChoice(s.current)) {
-            Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { QualityButton(graph, onVideo = true) }
+        if (!compact && showControls && controlsShown && !locked && !elsewhere) Row(
+            Modifier.align(Alignment.TopStart).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (isFullscreen && onFullscreen != null) ExitFullscreenButton(onFullscreen)
+            // A live room with its own menu shows that instead (in the page header; on the picture in full screen).
+            if (liveOptions != null) { if (menuOnPicture) LiveOptionChips(graph, liveOptions, onPicture = true) }
+            else if (hasQualityChoice(s.current)) QualityButton(graph, onVideo = true)
         }
         // Full screen has no space outside the picture: the ⋮ menu sits on it, top right, with the controls.
         if (menuOnPicture && showControls && (controlsShown || menuBusy) && !locked && !elsewhere) {

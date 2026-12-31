@@ -813,7 +813,7 @@ class Strings(val language: AppLanguage) {
     fun errorLogCount(n: Int) = t(if (n == 1) "1 entry" else "$n entries", "$n 条记录")
     val errorLogView get() = t("View", "查看")
     // Media library (Android Auto's media app, Assistant, other media browsers)
-    val libraryRecent get() = t("Recently played", "最近播放")
+    val libraryRecent get() = t("History", "播放历史")
     val libraryMore get() = t("More", "更多")
     val libraryInYourLists get() = t("In your lists", "我的列表中")
     val errorLogShare get() = t("Share", "分享")
@@ -827,16 +827,25 @@ class Strings(val language: AppLanguage) {
     fun backupFollows(n: Int) = t("Follows: $n", "关注：$n")
     fun backupBlocklist(n: Int) = t("Blocked: $n", "拉黑：$n")
     fun backupLater(n: Int) = t("Watch later / Listen later: $n", "稍后观看 / 稍后收听：$n")
-    fun backupHistory(n: Int) = t("Recently played: $n", "最近播放：$n")
-    // Recently played (Watch later page, Settings → Playback)
+    fun backupHistory(n: Int) = t("History: $n", "播放历史：$n")
+    // History (header button, Settings → Playback)
+    fun clearHistoryConfirm(n: Int) = t("Clear all $n items from the history?", "清空全部 $n 条播放历史？")
+    fun historyDay(day: java.time.LocalDate, today: java.time.LocalDate): String {
+        val pattern = if (day.year == today.year) t("MMM d", "M月d日") else t("MMM d, yyyy", "yyyy年M月d日")
+        return when (day) {
+            today -> t("Today", "今天")
+            today.minusDays(1) -> t("Yesterday", "昨天")
+            else -> java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US).format(day)
+        }
+    }
     val historyEmpty get() = t("Nothing played yet.", "还没有播放记录。")
     val historyOffNote get() = t(
-        "Recently played is off: nothing new is added (Settings → Playback).",
-        "最近播放已关闭，不再记录新的内容（设置 → 播放）。",
+        "History is off: nothing new is added (Settings → Playback).",
+        "播放历史已关闭，不再记录新的内容（设置 → 播放）。",
     )
     val historySettingText get() = t(
         "Remembers what you played and where long videos were left, to continue there. Kept on this device only, up to 500 items.",
-        "记住播放过的内容，以及长视频和播客单集停在哪里，下次从那里继续。只保存在本机，最多 500 条。",
+        "记住播放过的内容，以及长视频停在哪里，下次从那里继续。只保存在本机，最多 500 条。",
     )
     val restoreTitle get() = t("Restore a backup", "恢复备份")
     val restoreMerge get() = t("Merge", "合并")

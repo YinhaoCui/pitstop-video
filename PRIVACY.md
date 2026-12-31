@@ -39,13 +39,13 @@ privacy policies apply.
 
 ## What the app remembers
 
-*Recently played* (what you played and where long videos were left) and the *Error log* (what
+*History* (what you played and where long videos were left) and the *Error log* (what
 failed and when, without titles, search words or link parameters) are kept in the app's private
 storage. Neither is sent anywhere; the error log leaves the phone only if you share it yourself.
-Both can be cleared in Settings, and Recently played can be turned off.
+Both can be cleared in Settings, and History can be turned off.
 
 If Android's own backup is on for your Google account, Android may copy the app's playlists and
-settings to it. Sign-in sessions, Recently played, the queue and the error log are excluded from that backup and from
+settings to it. Sign-in sessions, History, the queue and the error log are excluded from that backup and from
 phone-to-phone transfer.
 
 ## Location

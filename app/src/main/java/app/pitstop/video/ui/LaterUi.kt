@@ -35,24 +35,24 @@ import app.pitstop.video.core.LaterLists
 import app.pitstop.video.core.S
 
 /**
- * Watch later / Listen later: its own section (header button), not a playlist. Tap plays the list
- * from there; the bin takes one out; finished items leave by themselves when Settings says so.
- * Recently played ([HistoryList]) is the third list here.
+ * The header's History button: what was played ([HistoryList]), then Watch later / Listen later. Those are not
+ * playlists: tap plays the list from there; the bin takes one out; finished items leave by themselves when
+ * Settings says so.
  */
 @Composable
 fun LaterTab(graph: AppGraph) {
     val later by graph.later.items.collectAsStateWithLifecycle()
     val history by graph.history.entries.collectAsStateWithLifecycle()
-    var id by rememberSaveable { mutableStateOf(LaterLists.WATCH) }
+    var id by rememberSaveable { mutableStateOf(RECENT) }
     val list = later.of(id)
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            FilterChip(id == RECENT, onClick = { id = RECENT }, label = { Text("${S.libraryRecent} ${history.size}") })
             FilterChip(id == LaterLists.WATCH, onClick = { id = LaterLists.WATCH }, label = { Text("${S.watchLaterList} ${later.watch.size}") })
             FilterChip(id == LaterLists.LISTEN, onClick = { id = LaterLists.LISTEN }, label = { Text("${S.listenLaterList} ${later.listen.size}") })
-            FilterChip(id == RECENT, onClick = { id = RECENT }, label = { Text("${S.libraryRecent} ${history.size}") })
         }
         if (id == RECENT) {
             HistoryList(graph, history)
@@ -81,5 +81,5 @@ fun LaterTab(graph: AppGraph) {
     }
 }
 
-/** The key of the Recently played list among Watch later / Listen later. */
+/** The key of the history list among Watch later / Listen later. */
 private const val RECENT = "recent"

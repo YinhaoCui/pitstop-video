@@ -38,6 +38,17 @@ class HistoryTest {
         assertEquals(3, list.size)
     }
 
+    @Test fun groupsByTheDayItWasPlayedInThePhonesTimeZone() {
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        fun at(text: String) = java.time.LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
+        val list = listOf(
+            HistoryEntry(video("c"), at("2026-12-31T00:05")), HistoryEntry(video("b"), at("2026-12-30T23:55")), HistoryEntry(video("a"), at("2026-12-30T08:00")),
+        )
+        val days = HistoryRules.byDay(list, zone)
+        assertEquals(listOf("2026-12-31", "2026-12-30"), days.keys.map { "$it" })
+        assertEquals(listOf(listOf("c"), listOf("b", "a")), days.values.map { d -> d.map { it.item.id } })
+    }
+
     @Test fun whichItemsKeepAPosition() {
         assertTrue(HistoryRules.keepsPosition(video("long", 11), 0))
         assertFalse(HistoryRules.keepsPosition(video("short", 9), 0))

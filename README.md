@@ -89,7 +89,7 @@ or NetEase instead.
 - A video that can't be played (deleted, paid, not out yet) is skipped. The queue and the position are
   still there after the app was closed: press play to go on.
 - Queue rows show thumbnails. Drag the ⋮⋮ grip on the left of a row to reorder; the list scrolls
-  when you hold a row near the edge. The ⋮ menu moves a row to the top or removes it;
+  when you hold a row near the edge. The × takes a row out; the ⋮ menu moves it to the top or removes it;
   *Clear upcoming* empties what's left. Screen readers get *Move up* / *Move down* actions.
 - Playlists mix every platform, videos and songs alike (a song after a video shows its cover, even
   in full screen). Reorder them by dragging (in their own order), sort them and keep a sorted
@@ -101,11 +101,11 @@ or NetEase instead.
 - **Export**: a re-importable Pitstop file (one playlist or all), CSV or plain text through the
   share sheet.
 - **Backup**: one file with any of playlists, settings, followed creators, the block list, Watch /
-  Listen later and Recently played; on import each part is merged into what's there or replaces it.
+  Listen later and History; on import each part is merged into what's there or replaces it.
   Sign-ins are never in the file, and they are left out of Android's cloud backup and phone-to-phone
   transfer as well: you sign in again on a new phone.
-- **Recently played** (next to Watch later): the last 500 things you played, on this device only.
-  Remove single entries, clear the list, or turn it off in *Settings → Playback*.
+- **History** (the clock at the top, with Watch later): the last 500 things you played, by day, on this
+  device only. Remove single entries, clear the list, or turn it off in *Settings → Playback*.
 
 ### Playback
 
@@ -135,7 +135,7 @@ or NetEase instead.
   phone and the car in *Settings → Playback*; the car screen shows lyrics only while parked.
 - **Continue where you left off**: videos longer than 10 minutes start again
   where they were stopped (not in their last 5%, which counts as finished). Songs and live streams
-  always start at the beginning. Needs Recently played to be on.
+  always start at the beginning. Needs History to be on.
 - **Speed** 0.5× to 2× for videos, remembered for the next one. Songs and live streams
   play at 1×.
 - **Gestures**: double-tap the left / right of the picture for ∓10 s, the middle to pause, hold to play faster;
@@ -176,7 +176,7 @@ is what developer head units show.
   from the car, or GPS as a fallback. The lock can't be turned off.
 - The queue panel also has the speed, the sleep timer and, while parked, the video's chapters.
 - **Android Auto's media app** (the music player with the album art) lists your playlists, Watch /
-  Listen later, Recently played, followed music and the music platforms
+  Listen later, History, followed music and the music platforms
   included. Videos picked there play as sound only. Voice search ("play … on Pitstop") looks in
   your playlists first, then on your first music platform, and goes on with its recommendations.
 

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -123,8 +122,15 @@ internal fun BoxScope.CompactControls(
                     dragging = null
                 },
                 modifier = Modifier.weight(1f),
-                thumb = { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) },
-                track = { Box(Modifier.fillMaxWidth().height(3.dp).drawBehind { track(fraction, color, marks) }) },
+                // The ball is drawn with the line, on its middle: placed apart, each is rounded to whole pixels
+                // by itself and the ball sits off the line on some screens. The thumb only keeps its room.
+                thumb = { Spacer(Modifier.size(BALL)) },
+                track = {
+                    Box(Modifier.fillMaxWidth().height(3.dp).drawBehind {
+                        track(fraction, color, marks)
+                        drawCircle(Color.White, BALL.toPx() / 2, Offset(size.width * fraction, size.height / 2))
+                    })
+                },
             )
             Spacer(Modifier.size(8.dp))
             val at = dragging?.let { (it * duration).toLong() } ?: position
@@ -138,6 +144,8 @@ internal fun BoxScope.CompactControls(
         }
     }
 }
+
+private val BALL = 12.dp
 
 /** The progress line: played part, the rest, and a gap where each chapter starts. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.track(fraction: Float, color: Color, marks: FloatArray) {

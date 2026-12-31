@@ -59,7 +59,7 @@ fun QueueHeader(graph: AppGraph, current: Int, size: Int) {
 
 /**
  * One queue entry: ⋮⋮ drag handle, small cover, title, creator. Tap plays it; long-press selects it (see
- * [selection]); the ⋮ button opens Move to top / Add to playlist / Remove (the grip reorders).
+ * [selection]); × takes it out; the ⋮ button opens Move to top / Add to playlist / Remove (the grip reorders).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -113,6 +113,10 @@ fun QueueRow(
                     sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            // The playing one goes only through its menu: a slip here would stop the video.
+            if (!selecting && !playing) IconButton(onClick = { graph.hub.removeFromQueue(i) }, Modifier.size(40.dp)) {
+                Icon(painterResource(R.drawable.ic_close), S.removeFromQueue, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!selecting) IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), S.queueOptions) }
         }
