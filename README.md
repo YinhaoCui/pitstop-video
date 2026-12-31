@@ -86,6 +86,9 @@ or NetEase instead.
   + button opens its own menu: *Play next*, *Add to queue*, *Follow* (its creator), *Download*, add to a playlist.
 - Playing from a following feed, a creator's page or a collection (liked, watch later…) queues that list
   in its order and keeps loading its next pages; other lists continue with the platform's recommendations.
+  Picked in the middle of any list (your playlists too), the queue starts there: what came before isn't queued.
+- *Settings → Playback → Remove played items from the queue* (off by default) takes each item out once it has
+  played and the next one starts.
 - A video that can't be played (deleted, paid, not out yet) is skipped. The queue and the position are
   still there after the app was closed: press play to go on.
 - Queue rows show thumbnails. Drag the ⋮⋮ grip on the left of a row to reorder; the list scrolls

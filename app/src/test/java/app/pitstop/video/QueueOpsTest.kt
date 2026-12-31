@@ -33,6 +33,16 @@ class QueueOpsTest {
         assertEquals("", ids(QueueOps.removeAll(queue, 2, (0..4).toSet())))
     }
 
+    @Test fun aPlayedItemLeavesWhenAnotherStarts() {
+        val queue = q("a", "b", "c", "d") // b was played
+        QueueOps.leavePlayed(queue, 1, 2, true)!!.let { assertEquals("acd", ids(it)); assertEquals("c", it.queue[it.index].id) }
+        QueueOps.leavePlayed(queue, 1, 0, true)!!.let { assertEquals("acd", ids(it)); assertEquals("a", it.queue[it.index].id) }
+        assertEquals(null, QueueOps.leavePlayed(queue, 1, 2, false))
+        assertEquals(null, QueueOps.leavePlayed(queue, 1, 1, true))
+        val live = listOf(VideoItem(SourceId.TWITCH, "t", "t")) + queue
+        assertEquals(null, QueueOps.leavePlayed(live, 0, 1, true))
+    }
+
     @Test fun putBackUndoesARemoval() {
         val queue = q("a", "b", "c", "d", "e") // playing c (index 2)
         for (gone in listOf(setOf(0), setOf(3), setOf(4), setOf(0, 1, 4), setOf(1, 3))) {

@@ -429,8 +429,15 @@ class PlaybackHub(
         applyQueue = { applyQueue(it) },
     )
 
-    /** Plays [queue] starting at [index]; earlier items stay reachable with previous(). */
-    fun playQueue(queue: List<VideoItem>, index: Int = 0) {
+    /** Plays [list] from [index] on. What comes before was passed over: it isn't queued, from any list. */
+    fun playQueue(list: List<VideoItem>, index: Int = 0) {
+        if (index !in list.indices) return
+        startQueue(list.drop(index), 0)
+        endless.leaveOut(list.take(index))
+    }
+
+    /** All of [queue], starting at [index]. */
+    private fun startQueue(queue: List<VideoItem>, index: Int) {
         if (index !in queue.indices) return
         endless.reset()
         picked = queue[index]
@@ -452,7 +459,8 @@ class PlaybackHub(
             item.source.live -> playQueue(listOf(item))
             sources[item.source]?.supportsRelated == true -> {
                 playQueue(listOf(item))
-                endless.followRelated(list, index)
+                endless.followRelated(list.drop(index), 0)
+                endless.leaveOut(list.take(index))
             }
             else -> playQueue(list, index)
         }
@@ -594,6 +602,7 @@ class PlaybackHub(
         if (steps.isEmpty() || _state.value.current == null) return
         applyQueue(steps.fold(QueueOps.Result(_state.value.queue, _state.value.index)) { r, step ->
             order.putBack(step.entries.map { it.value }, step.orderBefore)
+            endless.allow(step.entries.map { it.value })
             QueueOps.putBack(r.queue, r.index, step.entries)
         })
     }
@@ -613,6 +622,7 @@ class PlaybackHub(
         val before = order.removed(gone)
         removals = removals + Removal(at.filter { it in s.queue.indices }.map { IndexedValue(it, s.queue[it]) }, before)
         _removed.value = _removed.value + gone
+        endless.leaveOut(gone)
         when {
             r.queue.isEmpty() -> stopAll()
             r.currentRemoved -> playAt(r.queue, r.index)
@@ -719,7 +729,7 @@ class PlaybackHub(
     fun playShuffled(queue: List<VideoItem>) {
         if (queue.isEmpty()) return
         _state.update { it.copy(shuffle = true) }
-        playQueue(queue, queue.indices.random())
+        startQueue(queue, queue.indices.random())
     }
 
     /** Shuffles or restores the tracks after the current one, without interrupting it. */
@@ -774,7 +784,9 @@ class PlaybackHub(
      * [auto]: the app reloads the playing item by itself (a new quality, a fresh link, a reconnect), so a
      * paused item stays paused. Anything the user picked plays.
      */
-    private fun playAt(queue: List<VideoItem>, index: Int, keepError: Boolean = false, auto: Boolean = false, movedOn: Boolean = false) {
+    private fun playAt(toPlay: List<VideoItem>, at: Int, keepError: Boolean = false, auto: Boolean = false, movedOn: Boolean = false) {
+        var queue = toPlay
+        var index = at
         // Anything but a reconnect is a new start: the sleep timer's pause is over.
         if (!keepError) sleep.clearPause()
         resolveJob?.cancel()
@@ -807,6 +819,10 @@ class PlaybackHub(
         if (!sameItem && holdsLeaving && player.playbackState != Player.STATE_ENDED && LaterLists.finished(player.currentPosition, player.duration)) {
             LaterLists.completes(leaving.queue, leaving.index)?.let(onFinished)
         }
+        // Moving on in the same queue: the item just played leaves it (Settings). A new queue is played as given.
+        if (!sameItem && holdsLeaving && queue === leaving.queue &&
+            (player.playbackState == Player.STATE_ENDED || LaterLists.finished(player.currentPosition, player.duration))
+        ) withoutPlayed(leaving, index)?.let { queue = it.queue; index = it.index }
         // Where the item being left was, for resuming it later.
         if (!sameItem) history?.save()
         resolvedQuality = null
@@ -1008,6 +1024,17 @@ class PlaybackHub(
         showBriefly(I18n.s.qualityLowered(lower))
     }
 
+    /** [s]'s queue going on at [to] without the item it just played, or null when that stays ([Settings.removePlayedFromQueue]). */
+    private fun withoutPlayed(s: HubState, to: Int): QueueOps.Result? {
+        val r = QueueOps.leavePlayed(s.queue, s.index, to, Settings.removePlayedFromQueue.value && s.repeat == RepeatMode.OFF) ?: return null
+        val item = listOf(s.queue[s.index])
+        order.removed(item)
+        endless.leaveOut(item)
+        // The places an undo would put things back at have moved.
+        forgetRemoved()
+        return r
+    }
+
     /** The appended song started (on its own at the end, or by a seek): it becomes the current item. */
     private fun advanceToQueued(ended: Boolean) {
         val s = _state.value
@@ -1019,16 +1046,17 @@ class PlaybackHub(
             return
         }
         if (ended) LaterLists.completes(s.queue, s.index)?.let(onFinished)
+        val now = (if (ended) withoutPlayed(s, i) else null) ?: QueueOps.Result(s.queue, i)
         reconnectJob?.cancel()
         reconnectAttempts = 0
         stalls.reset()
         resolvedQuality = null
         preload.forget()
         loadControl.fastStart = true
-        _state.update { it.copy(index = i, error = null, noPicture = stream.audioOnly, movedOn = true) }
+        editQueue { it.copy(queue = now.queue, index = now.index, error = null, noPicture = stream.audioOnly, movedOn = true) }
         history?.advanced(s.current, ended, s.queue[i])?.let { player.seekTo(it) }
         pokeInfo()
-        endless.topUp(i, s.queue.lastIndex)
+        endless.topUp(now.index, now.queue.lastIndex)
         preload.prefetchNext()
     }
 

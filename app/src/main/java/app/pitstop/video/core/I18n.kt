@@ -993,6 +993,11 @@ class Strings(val language: AppLanguage) {
         "还没有内容。在视频或歌曲的菜单中选择“稍后再看”或“稍后再听”即可加入。",
     )
     val laterClear get() = t("Clear list", "清空列表")
+    val queueAutoRemove get() = t("Remove played items from the queue", "播完后自动移出播放队列")
+    val queueAutoRemoveText get() = t(
+        "A video or song leaves the queue once it has played to the end (or past 90%) and the next one starts. Not while repeat is on. Your saved playlists don't change.",
+        "视频或歌曲播放到结尾（或超过 90%）、开始播下一个时，会从播放页的列表中移出。开启循环播放时不移出；你保存的播放列表不受影响。",
+    )
     val laterAutoRemove get() = t("Remove finished items from Watch later and Listen later", "看完、听完后移出稍后再看和稍后再听")
     val laterAutoRemoveText get() = t(
         "A video or song leaves its list once it has played to the end, or past 90% of it.",
