@@ -4,16 +4,25 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import app.pitstop.video.R
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.launch
@@ -76,6 +85,57 @@ internal fun Modifier.swipeMiniPlayer(onOpen: () -> Unit, onSkip: ((step: Int) -
         }
     }
 }
+
+/**
+ * A row swiped away to either side: it follows the finger over a red ground with a bin; far enough (or flung),
+ * it leaves and [onRemove] runs. Off while [enabled] is false. The grip and the vertical list keep their own drags.
+ */
+@Composable
+internal fun SwipeAway(enabled: Boolean, onRemove: () -> Unit, content: @Composable () -> Unit) {
+    val remove by rememberUpdatedState(onRemove)
+    val scope = rememberCoroutineScope()
+    val shift = remember { Animatable(0f) }
+    Box {
+        if (shift.value != 0f) Box(
+            Modifier.matchParentSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
+            contentAlignment = if (shift.value > 0) Alignment.CenterStart else Alignment.CenterEnd,
+        ) { Icon(painterResource(R.drawable.ic_delete), null, tint = MaterialTheme.colorScheme.onErrorContainer) }
+        // Opaque only while it moves: at rest the page's own background shows.
+        val ground = if (shift.value != 0f) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier
+        Box(
+            Modifier.graphicsLayer { translationX = shift.value }.then(ground).then(
+                if (!enabled) Modifier else Modifier.pointerInput(Unit) {
+                    var dragged = 0f
+                    val speed = VelocityTracker()
+                    fun back() = scope.launch { shift.animateTo(0f, tween(180)) }
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragged = 0f; speed.resetTracking() },
+                        onDragCancel = { back() },
+                        onDragEnd = {
+                            if (swipedAway(dragged, speed.calculateVelocity().x, size.width, FLING_DP.dp.toPx(), SWIPE_DP.dp.toPx())) scope.launch {
+                                shift.animateTo(dragged.sign * size.width, tween(150))
+                                remove()
+                                shift.snapTo(0f)
+                            } else back()
+                        },
+                    ) { change, x ->
+                        change.consume()
+                        speed.addPosition(change.uptimeMillis, Offset(dragged + x, 0f))
+                        dragged += x
+                        scope.launch { shift.snapTo(dragged) }
+                    }
+                },
+            ),
+        ) { content() }
+    }
+}
+
+/** Over 40% of the row, or a fling the same way that went at least [minPx]. */
+internal fun swipedAway(dragged: Float, velocity: Float, width: Int, flingPx: Float, minPx: Float): Boolean =
+    abs(dragged) > width * 0.4f || (abs(dragged) > minPx && abs(velocity) > flingPx && velocity.sign == dragged.sign)
+
+/** Per second. */
+private const val FLING_DP = 800
 
 /** A swipe this long counts. */
 private const val SWIPE_DP = 72

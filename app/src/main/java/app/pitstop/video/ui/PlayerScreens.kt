@@ -141,6 +141,7 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
     if (videoHere) LightStatusIcons()
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     val padding = if (videoHere) Modifier.windowInsetsPadding(sides) else Modifier.safeDrawingPadding()
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(padding)) {
         // A video starts at the very top of the screen, edge to edge below a black status bar, and stays there
         // while the rest scrolls.
@@ -205,6 +206,8 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
             }
             if (s.endless) item(key = "more") { MoreFooter(s.loadingMore) }
         }
+    }
+    QueueUndoBar(graph, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(sides))
     }
 }
 

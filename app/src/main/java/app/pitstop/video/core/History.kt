@@ -1,6 +1,9 @@
 package app.pitstop.video.core
 
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,6 +67,10 @@ object HistoryRules {
     fun resumePosition(list: List<HistoryEntry>, item: VideoItem): Long? = list.firstOrNull { same(it.item, item) }?.positionMs
 
     fun remove(list: List<HistoryEntry>, item: VideoItem) = list.filterNot { same(it.item, item) }
+
+    /** The list under the day each was played, in the order it has (newest first). */
+    fun byDay(list: List<HistoryEntry>, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, List<HistoryEntry>> =
+        list.groupBy { Instant.ofEpochMilli(it.playedAtMs).atZone(zone).toLocalDate() }
 
     /** Both lists together: the newest entry of each item wins, newest first, at most [MAX]. */
     fun merge(a: List<HistoryEntry>, b: List<HistoryEntry>): List<HistoryEntry> = tidy(a + b)

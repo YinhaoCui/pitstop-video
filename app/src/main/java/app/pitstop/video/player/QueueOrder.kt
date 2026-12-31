@@ -35,9 +35,18 @@ internal class QueueOrder(private val shuffle: (List<VideoItem>) -> List<VideoIt
         unshuffled = unshuffled + items
     }
 
-    /** [items] left the queue. */
-    fun removed(items: List<VideoItem>) {
+    /** [items] left the queue. Returns the order before, for [putBack]. */
+    fun removed(items: List<VideoItem>): List<VideoItem> {
+        val before = unshuffled
         unshuffled = items.fold(unshuffled) { acc, item -> acc - item }
+        return before
+    }
+
+    /** [items] are back in the queue, at their places in the order [before] they left (what was added since stays). */
+    fun putBack(items: List<VideoItem>, before: List<VideoItem>) {
+        val (known, new) = items.partition { it in before }
+        val entries = known.distinct().map { IndexedValue(before.indexOf(it), it) }
+        unshuffled = QueueOps.putBack(unshuffled, -1, entries).queue + new
     }
 
     /** Only the items in [kept] remain. */

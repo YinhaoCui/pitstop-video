@@ -41,6 +41,18 @@ class QueueOrderTest {
         assertNull(o.shuffleOff(queue, queue[0]))
     }
 
+    @Test fun putBackReturnsItemsToTheirPlaces() {
+        val o = order()
+        val queue = q("a", "b", "c", "d")
+        o.start(queue, 0, shuffled = true)
+        val before = o.removed(listOf(queue[1], queue[3]))
+        assertEquals("ac", ids(o.unshuffled))
+        // More was added meanwhile: it stays.
+        o.added(q("e"))
+        o.putBack(listOf(queue[3], queue[1]), before)
+        assertEquals("abcde", ids(o.unshuffled))
+    }
+
     @Test fun queueEditsKeepTheGivenOrderInStep() {
         val o = order()
         o.reset(q("a", "b", "c"))

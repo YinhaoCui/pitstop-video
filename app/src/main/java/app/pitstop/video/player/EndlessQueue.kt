@@ -50,8 +50,16 @@ internal class EndlessQueue(
     /** Queue items whose recommendations were already added ([keyOf]). */
     private val usedSeeds = HashSet<String>()
 
+    /** Not in the queue (any more) and not to be added to it by itself: taken out, played, or before the pick. */
+    private val left = HashSet<VideoItem>()
+
+    fun leaveOut(items: Collection<VideoItem>) { left += items }
+
+    fun allow(items: Collection<VideoItem>) { left -= items.toSet() }
+
     /** A new queue was picked or cleared: it doesn't go on. */
     fun reset() {
+        left.clear()
         relatedMode = false
         listPager = null
         browsedFrom = null
@@ -86,7 +94,7 @@ internal class EndlessQueue(
         relatedJob = scope.launch {
             update { it.copy(loadingMore = true) }
             try {
-                val queue = state().queue
+                val queue = state().queue + left
                 val found = withContext(Dispatchers.IO) {
                     pager.more(queue) { page ->
                         page.filterNot { item -> sources[item.source]?.let { it.isFolder(item) || (!keepBlocked && it.isBlocked(item)) } == true }
@@ -135,7 +143,7 @@ internal class EndlessQueue(
                     if (!relatedMode) return@launch
                     val from = browsedFrom
                     browsedFrom = null
-                    val picked = pickRelated(src.withoutBlocked(found), s.queue, RELATED_COUNT, src::isFolder)
+                    val picked = pickRelated(src.withoutBlocked(found), s.queue + left, RELATED_COUNT, src::isFolder)
                     if (picked.isNotEmpty()) {
                         order.added(picked)
                         applyQueue(QueueOps.Result(s.queue + picked, s.index))

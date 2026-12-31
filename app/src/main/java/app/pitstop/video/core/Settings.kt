@@ -63,6 +63,10 @@ object Settings {
     /** Watch later / Listen later: an item leaves its list once it has been played to the end (or past 90%). */
     val removeLaterWhenDone: StateFlow<Boolean> = _removeLaterWhenDone.asStateFlow()
 
+    private val _removePlayedFromQueue = MutableStateFlow(false)
+    /** The queue: an item played to the end (or past 90%) leaves it when the next one starts. Not while repeating. */
+    val removePlayedFromQueue: StateFlow<Boolean> = _removePlayedFromQueue.asStateFlow()
+
     private val _historyEnabled = MutableStateFlow(true)
     /** Recently played and resume positions are recorded (see HistoryStore); off keeps what is there. */
     val historyEnabled: StateFlow<Boolean> = _historyEnabled.asStateFlow()
@@ -75,6 +79,11 @@ object Settings {
     fun setRemoveLaterWhenDone(value: Boolean) {
         _removeLaterWhenDone.value = value
         prefs?.edit()?.putBoolean("later_auto_remove", value)?.apply()
+    }
+
+    fun setRemovePlayedFromQueue(value: Boolean) {
+        _removePlayedFromQueue.value = value
+        prefs?.edit()?.putBoolean("queue_remove_played", value)?.apply()
     }
 
     fun setBackgroundPlay(value: Boolean) {
@@ -215,6 +224,7 @@ object Settings {
         _audioOnlyWhileDriving.value = p.getBoolean("audio_only_driving", true)
         _backgroundPlay.value = p.getBoolean("background_play", true)
         _removeLaterWhenDone.value = p.getBoolean("later_auto_remove", true)
+        _removePlayedFromQueue.value = p.getBoolean("queue_remove_played", false)
         _historyEnabled.value = p.getBoolean("history_enabled", true)
         _carVideoOnly.value = p.getBoolean("car_video_only", true)
         _phoneLyrics.value = LyricsStyle.saved(p.getString("phone_lyrics_style", null), null, LyricsStyle.KTV)
@@ -355,6 +365,7 @@ object Settings {
             .put("audioOnlyWhileDriving", _audioOnlyWhileDriving.value)
             .put("backgroundPlay", _backgroundPlay.value)
             .put("removeLaterWhenDone", _removeLaterWhenDone.value)
+            .put("removePlayedFromQueue", _removePlayedFromQueue.value)
             .put("historyEnabled", _historyEnabled.value)
             .put("carVideoOnly", _carVideoOnly.value)
             .put("phoneLyricsStyle", _phoneLyrics.value.name)
@@ -399,6 +410,7 @@ object Settings {
         bool("audioOnlyWhileDriving", ::setAudioOnlyWhileDriving)
         bool("backgroundPlay", ::setBackgroundPlay)
         bool("removeLaterWhenDone", ::setRemoveLaterWhenDone)
+        bool("removePlayedFromQueue", ::setRemovePlayedFromQueue)
         bool("historyEnabled", ::setHistoryEnabled)
         bool("carVideoOnly", ::setCarVideoOnly)
         // Older files have only the car's on/off switch; a style, when there is one, wins.

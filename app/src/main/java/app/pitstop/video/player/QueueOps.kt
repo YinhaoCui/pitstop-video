@@ -33,6 +33,27 @@ object QueueOps {
         else Result(q, before)
     }
 
+    /**
+     * The item at [played] was played and [to] starts: the queue without it, or null when it stays (not [enabled],
+     * a live stream, or nothing else starts).
+     */
+    fun leavePlayed(queue: List<VideoItem>, played: Int, to: Int, enabled: Boolean): Result? {
+        val item = queue.getOrNull(played) ?: return null
+        return if (!enabled || played == to || item.source.live) null else remove(queue, to, played)
+    }
+
+    /** Puts [entries] back at the places they had when [removeAll] took them; what plays goes on playing. */
+    fun putBack(queue: List<VideoItem>, index: Int, entries: List<IndexedValue<VideoItem>>): Result {
+        val q = queue.toMutableList()
+        var playing = index
+        for ((place, item) in entries.sortedBy { it.index }) {
+            val at = place.coerceIn(0, q.size)
+            q.add(at, item)
+            if (at <= playing) playing++
+        }
+        return Result(q, playing)
+    }
+
     fun move(queue: List<VideoItem>, index: Int, from: Int, to: Int): Result {
         if (from !in queue.indices || from == to) return Result(queue, index)
         val target = to.coerceIn(0, queue.lastIndex)

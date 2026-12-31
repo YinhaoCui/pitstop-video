@@ -177,10 +177,12 @@ internal fun SwitchRow(
 @Composable
 fun PhonePlaybackSection() {
     val on by Settings.backgroundPlay.collectAsStateWithLifecycle()
+    val removePlayed by Settings.removePlayedFromQueue.collectAsStateWithLifecycle()
     val removeLater by Settings.removeLaterWhenDone.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(S.phonePlayback, style = MaterialTheme.typography.titleMedium)
         SwitchRow(S.backgroundPlay, S.backgroundPlayText, on, Settings::setBackgroundPlay)
+        SwitchRow(S.queueAutoRemove, S.queueAutoRemoveText, removePlayed, Settings::setRemovePlayedFromQueue)
         SwitchRow(S.laterAutoRemove, S.laterAutoRemoveText, removeLater, Settings::setRemoveLaterWhenDone)
     }
 }
