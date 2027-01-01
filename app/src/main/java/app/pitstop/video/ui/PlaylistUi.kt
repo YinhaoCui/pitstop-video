@@ -77,6 +77,8 @@ fun PlaylistsTab(graph: AppGraph) {
     var query by rememberSaveable { mutableStateOf("") }
     if (importing) ImportDialog(graph, onDismiss = { importing = false }, onSaved = { importing = false; openId = it })
 
+    // Out here, so closing a playlist returns to the same place in the list.
+    val listState = rememberLazyListState()
     val open = playlists.firstOrNull { it.id == openId }
     if (open != null) {
         BackHandler { openId = null }
@@ -132,7 +134,7 @@ fun PlaylistsTab(graph: AppGraph) {
                 Modifier.padding(24.dp),
             )
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             items(playlists, key = { it.id }) { p ->
                 val toggle = { sel?.let { selected = Selection.toggle(it, p.id).toList() }; Unit }
                 Row(
@@ -207,7 +209,7 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
-    var view by remember(p.id) { mutableStateOf(ListView()) }
+    var view by rememberSaveable(p.id, stateSaver = ListViewSaver) { mutableStateOf(ListView()) }
     // Multi-select by place in the playlist; any change to the playlist ends it, so a place never
     // points at a different item than the one that was ticked.
     val selection = rememberItemSelection(p.id, p.items)

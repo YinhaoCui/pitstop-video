@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -118,11 +119,11 @@ fun MiniPlayer(graph: AppGraph, onOpen: () -> Unit) {
  * queue (jump to any queued track) with the saved playlists above it; a song also gets its lyrics (Settings.phoneLyrics).
  */
 @Composable
-fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit) {
+fun PlayerScreen(graph: AppGraph, songTab: MutableIntState, liveTab: MutableIntState, onClose: () -> Unit, onFullscreen: () -> Unit) {
     BackHandler(onBack = onClose)
     val s by graph.hub.state.collectAsStateWithLifecycle()
     val playlists by graph.playlists.playlists.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by songTab
     // Keys are queue places: a queue change (parts expanding, a removal) ends the selection.
     val queueSelection = rememberItemSelection(tab, s.queue)
     // The selection bar is a list row that can scroll away; Back still ends the selection, not the player.
@@ -163,7 +164,7 @@ fun PlayerScreen(graph: AppGraph, onClose: () -> Unit, onFullscreen: () -> Unit)
         val live = s.current?.takeIf { s.soloLive }
         if (live != null) {
             val liveNow by rememberFollowedLive(graph, live)
-            LiveBelowPlayer(graph, live, liveNow, onFullscreen, videoHere) { creatorOpen = it }
+            LiveBelowPlayer(graph, live, liveNow, liveTab, onFullscreen, videoHere) { creatorOpen = it }
             return@Column
         }
         // Songs: a Lyrics | Queue switch. Videos: the queue alone. Either way the saved playlists sit
@@ -238,11 +239,11 @@ private fun LightStatusIcons() {
  */
 @Composable
 private fun ColumnScope.LiveBelowPlayer(
-    graph: AppGraph, live: VideoItem, liveNow: List<VideoItem>, onFullscreen: () -> Unit,
+    graph: AppGraph, live: VideoItem, liveNow: List<VideoItem>, liveTab: MutableIntState, onFullscreen: () -> Unit,
     /** The stream's picture is already above, at the top of the page. */
     videoAbove: Boolean, onCreator: (Creator) -> Unit,
 ) {
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by liveTab
     var settings by rememberSaveable { mutableStateOf(false) }
     if (settings) ChatSettingsDialog(onDismiss = { settings = false })
     // The page header already shows the room's quality / line menu and the ⋮ menu: not a second row here.

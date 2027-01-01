@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,8 +78,8 @@ fun CreatorPage(graph: AppGraph, source: VideoSource, id: String, name: String, 
     BackHandler(onBack = onBack)
     val saved by graph.creators.creators.collectAsStateWithLifecycle()
     val isSaved = saved.any { it.source == source.id && it.id == id }
-    var picked by remember(source.id, id) { mutableStateOf<Picked>(emptyMap()) }
-    var view by remember(source.id, id) { mutableStateOf(ListView()) }
+    var picked by rememberSaveable(source.id, id, stateSaver = PickedSaver) { mutableStateOf<Picked>(emptyMap()) }
+    var view by rememberSaveable(source.id, id, stateSaver = ListViewSaver) { mutableStateOf(ListView()) }
     var showSortFilter by remember { mutableStateOf(false) }
     if (showSortFilter) SortFilterDialog(
         S.sourceName(source.id), remember(source.id) { source.creatorOptions() }, picked, view,

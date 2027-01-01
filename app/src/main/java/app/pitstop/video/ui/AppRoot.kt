@@ -85,6 +85,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -267,6 +268,9 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
     // Outside the narrow layout below: turning sideways for full screen swaps that for the two-pane one.
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var autoOpenedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    // Lyrics or queue, chat or followed streamers: as last picked, also after full screen or closing the player.
+    val songTab = rememberSaveable { mutableIntStateOf(0) }
+    val liveTab = rememberSaveable { mutableIntStateOf(0) }
     // Full screen is left to the player it was opened from.
     LaunchedEffect(fullscreen) { if (fullscreen) playerOpen = true }
     // A brightness swiped on the video goes back to the phone's own when the player closes.
@@ -289,6 +293,9 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
             val musicSources = remember(hidden, order) { graph.shownMusicSources }
             var musicSourceId by rememberSaveable { mutableStateOf(musicSources.firstOrNull()?.id) }
             var pendingQuery by remember { mutableStateOf<String?>(null) }
+            val searches = rememberSearches()
+            // Each page keeps what was open on it while another one is shown.
+            val kept = rememberSaveableStateHolder()
             val ytSignedIn by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
             val biliLoggedIn by graph.biliCookies.loggedIn.collectAsStateWithLifecycle()
 
@@ -311,10 +318,10 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
 
             Column {
                 AppHeader(page, onPage = { page = it })
-                when (page) {
+                kept.SaveableStateProvider(page.name) { when (page) {
                     Page.VIDEO -> if (videoSources.isNotEmpty()) {
                         val index = videoSources.indexOfFirst { it.id == videoSourceId }.coerceAtLeast(0)
-                        val search = rememberSearchState(videoSources[index].id)
+                        val search = searches.of(videoSources[index].id)
                         SourceChips(videoSources.map { S.sourceName(it.id) }, index, search.takeIf { _ -> videoSources[index].supportsSearch }) { videoSourceId = videoSources[it].id }
                         SourceTab(
                             graph, videoSources[index], search, refreshKey = "$ytSignedIn/$biliLoggedIn",
@@ -324,7 +331,7 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                     }
                     Page.LIVE -> if (liveSources.isNotEmpty()) {
                         val index = liveSources.indexOfFirst { it.id == liveSourceId }.coerceAtLeast(0)
-                        val search = rememberSearchState(liveSources[index].id)
+                        val search = searches.of(liveSources[index].id)
                         SourceChips(liveSources.map { S.sourceName(it.id) }, index, search.takeIf { _ -> liveSources[index].supportsSearch }) { liveSourceId = liveSources[it].id }
                         SourceTab(
                             graph, liveSources[index], search, refreshKey = "$ytSignedIn/$biliLoggedIn",
@@ -332,11 +339,11 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                             onSearchIn = { s, q -> liveSourceId = s.id; pendingQuery = q }, onSwipe = ::swipe,
                         )
                     }
-                    Page.MUSIC -> MusicTab(graph, musicSources, musicSourceId, onSelect = { musicSourceId = it }, onSwipe = ::swipe)
+                    Page.MUSIC -> MusicTab(graph, musicSources, musicSourceId, searches, onSelect = { musicSourceId = it }, onSwipe = ::swipe)
                     Page.LATER -> LaterTab(graph)
                     Page.PLAYLISTS -> PlaylistsTab(graph)
                     Page.SETTINGS -> AccountScreen(graph)
-                }
+                } }
             }
         }
     }
@@ -413,7 +420,7 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                         exit = slideOutHorizontally(tween(PAGE_SLIDE_MS)) { it },
                     ) {
                         AppBackground(Modifier.fillMaxSize()) {
-                            PlayerScreen(graph, onClose = { playerOpen = false }, onFullscreen = { onFullscreenChange(true) })
+                            PlayerScreen(graph, songTab, liveTab, onClose = { playerOpen = false }, onFullscreen = { onFullscreenChange(true) })
                         }
                     }
                 }
@@ -1096,7 +1103,7 @@ fun PhonePlayer(
     }
 }
 
-
+/** A platform's page: its lists, or the creator's page / folder opened from them. Each platform keeps what was open on it. */
 @Composable
 internal fun SourceTab(
     graph: AppGraph,
@@ -1110,6 +1117,21 @@ internal fun SourceTab(
     onPendingConsumed: () -> Unit = {},
     onSearchIn: ((VideoSource, String) -> Unit)? = null,
     onSwipe: OnSwipe = { false },
+) = rememberSaveableStateHolder().SaveableStateProvider(source.id.name) {
+    SourcePages(graph, source, search, refreshKey, siblings, pendingQuery, onPendingConsumed, onSearchIn, onSwipe)
+}
+
+@Composable
+private fun SourcePages(
+    graph: AppGraph,
+    source: VideoSource,
+    search: SearchState,
+    refreshKey: String,
+    siblings: List<VideoSource>,
+    pendingQuery: String?,
+    onPendingConsumed: () -> Unit,
+    onSearchIn: ((VideoSource, String) -> Unit)?,
+    onSwipe: OnSwipe,
 ) {
     if (source is PermissionSource) {
         var granted by remember { mutableStateOf(source.hasPermission()) }
@@ -1131,8 +1153,11 @@ internal fun SourceTab(
     // A creator's page replaces the list until Back (or until the search field is opened).
     var creatorId by rememberSaveable(source.id) { mutableStateOf<String?>(null) }
     var creatorName by rememberSaveable(source.id) { mutableStateOf("") }
-    var openFolders by remember(source.id) { mutableStateOf(listOf<VideoItem>()) }
-    LaunchedEffect(search.opened) { if (search.opened > 0) { creatorId = null; openFolders = emptyList() } }
+    var openFolders by rememberSaveable(source.id, stateSaver = FoldersSaver) { mutableStateOf(listOf<VideoItem>()) }
+    // Opening the field, or a search handed over, goes to the lists; opening something from them hides the field.
+    LaunchedEffect(search.open, pendingQuery) { if (search.open || pendingQuery != null) { creatorId = null; openFolders = emptyList() } }
+    // What is in front replaces the lists; they (feed, category, options, place) are kept for when it closes.
+    val kept = rememberSaveableStateHolder()
     creatorId?.let { id ->
         Box(Modifier.fillMaxSize().swipePages { step -> (step < 0).also { if (it) creatorId = null } }) {
             CreatorPage(graph, source, id, creatorName, onBack = { creatorId = null })
@@ -1142,10 +1167,39 @@ internal fun SourceTab(
 
     // Opened folders (Google Drive): the innermost one replaces the list until Back.
     openFolders.lastOrNull()?.let { folder ->
-        FolderPage(graph, source, folder, onOpen = { openFolders = openFolders + it }, onBack = { openFolders = openFolders.dropLast(1) })
+        val key = "folder ${openFolders.size} ${folder.id}"
+        kept.SaveableStateProvider(key) {
+            FolderPage(
+                graph, source, folder, onOpen = { openFolders = openFolders + it },
+                onBack = { kept.removeState(key); openFolders = openFolders.dropLast(1) },
+            )
+        }
         return
     }
+    kept.SaveableStateProvider("lists") {
+        SourceLists(
+            graph, source, search, refreshKey, siblings, pendingQuery, onPendingConsumed, onSearchIn, onSwipe,
+            onCreator = { id, name -> creatorId = id; creatorName = name; search.close() },
+            onFolder = { openFolders = openFolders + it; search.close() },
+        )
+    }
+}
 
+/** A platform's feeds, categories and search results. */
+@Composable
+private fun SourceLists(
+    graph: AppGraph,
+    source: VideoSource,
+    search: SearchState,
+    refreshKey: String,
+    siblings: List<VideoSource>,
+    pendingQuery: String?,
+    onPendingConsumed: () -> Unit,
+    onSearchIn: ((VideoSource, String) -> Unit)?,
+    onSwipe: OnSwipe,
+    onCreator: (id: String?, name: String) -> Unit,
+    onFolder: (VideoItem) -> Unit,
+) {
     val savedCreators by graph.creators.creators.collectAsStateWithLifecycle()
     val feeds = remember(source, refreshKey, savedCreators) { source.feedsWith(graph.creators) }
     // A live platform opens on "Following" once someone is followed there; otherwise a platform opens on
@@ -1179,8 +1233,8 @@ internal fun SourceTab(
     }
     var showCategories by remember { mutableStateOf(false) }
     // Sort & filter: platform options (search only) reload the list; the in-app view sorts / filters what loaded.
-    var searchPicked by remember(source.id) { mutableStateOf<Picked>(emptyMap()) }
-    var view by remember(source.id) { mutableStateOf(ListView()) }
+    var searchPicked by rememberSaveable(source.id, stateSaver = PickedSaver) { mutableStateOf<Picked>(emptyMap()) }
+    var view by rememberSaveable(source.id, stateSaver = ListViewSaver) { mutableStateOf(ListView()) }
     var showSortFilter by remember { mutableStateOf(false) }
     val platformGroups = if (activeQuery != null) remember(source.id) { source.searchOptions() } else emptyList()
     if (showSortFilter) SortFilterDialog(
@@ -1247,7 +1301,7 @@ internal fun SourceTab(
             EverywhereResults(
                 graph, siblings, q,
                 onMore = { s -> if (s.id == source.id) everywhere = false else onSearchIn?.invoke(s, q) },
-                onFolder = { s, item -> if (s.id == source.id) openFolders = openFolders + item else onSearchIn?.invoke(s, q) },
+                onFolder = { s, item -> if (s.id == source.id) onFolder(item) else onSearchIn?.invoke(s, q) },
             )
             return@Column
         }
@@ -1260,7 +1314,7 @@ internal fun SourceTab(
             return@Column
         }
         if (q == null && cat == null && feed?.key == SAVED_CREATORS_FEED) {
-            SavedCreatorsList(graph, source) { c -> creatorId = c.id; creatorName = c.name }
+            SavedCreatorsList(graph, source) { c -> onCreator(c.id, c.name) }
             return@Column
         }
         PagedVideoList(
@@ -1281,8 +1335,8 @@ internal fun SourceTab(
                     else -> FeedPage(emptyList())
                 }
             },
-            onFolder = { openFolders = openFolders + it },
-            onCreator = { item -> creatorId = item.authorId; creatorName = item.author.orEmpty() },
+            onFolder = onFolder,
+            onCreator = { item -> onCreator(item.authorId, item.author.orEmpty()) },
             onAdd = { adding = it },
         )
     }
