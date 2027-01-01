@@ -287,11 +287,8 @@ internal class SearchState(open: Boolean = false, query: String = "", active: St
     var query by mutableStateOf(query)
     var active by mutableStateOf(active)
         private set
-    /** Counts the times the icon opened the field: a creator's page or folder in front of the list closes then. */
-    var opened by mutableIntStateOf(0)
-        private set
 
-    fun toggle() { if (open) close() else { open = true; opened++ } }
+    fun toggle() { if (open) close() else open = true }
 
     /** Hides the field; what was typed but not searched is dropped. */
     fun close() { open = false; query = active.orEmpty() }
@@ -301,18 +298,32 @@ internal class SearchState(open: Boolean = false, query: String = "", active: St
 
     /** Back to browsing. */
     fun clear() { active = null; close() }
+}
+
+/** Every platform's search: its results are still there after a look at another platform or page. */
+internal class Searches(val all: MutableMap<SourceId, SearchState> = mutableMapOf()) {
+    /** The search of platform [id], shown now. Leaving the platform hides its field, so no keyboard waits on coming back. */
+    @Composable
+    fun of(id: SourceId): SearchState {
+        val search = remember(this, id) { all.getOrPut(id) { SearchState() } }
+        DisposableEffect(search) { onDispose { search.close() } }
+        return search
+    }
 
     companion object {
-        val Saver = androidx.compose.runtime.saveable.listSaver<SearchState, Any?>(
-            save = { listOf(it.open, it.query, it.active) },
-            restore = { SearchState(it[0] as Boolean, it[1] as String, it[2] as String?) },
+        val Saver: androidx.compose.runtime.saveable.Saver<Searches, Any> = androidx.compose.runtime.saveable.listSaver<Searches, Any?>(
+            save = { s -> s.all.flatMap { (id, it) -> listOf(id.name, it.open, it.query, it.active) } },
+            restore = { saved ->
+                Searches(saved.chunked(4).associateTo(mutableMapOf()) {
+                    SourceId.valueOf(it[0] as String) to SearchState(it[1] as Boolean, it[2] as String, it[3] as String?)
+                })
+            },
         )
     }
 }
 
-/** The search of platform [id]; another platform starts with its own. */
 @Composable
-internal fun rememberSearchState(id: SourceId): SearchState = rememberSaveable(id, saver = SearchState.Saver) { SearchState() }
+internal fun rememberSearches(): Searches = rememberSaveable(saver = Searches.Saver) { Searches() }
 
 /**
  * Search field with suggestions while typing (from the platform) and recent searches when empty.

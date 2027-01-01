@@ -72,13 +72,13 @@ import kotlinx.coroutines.delay
  */
 @Composable
 internal fun MusicTab(
-    graph: AppGraph, sources: List<app.pitstop.video.core.VideoSource>, selected: SourceId?, onSelect: (SourceId) -> Unit, onSwipe: OnSwipe,
+    graph: AppGraph, sources: List<app.pitstop.video.core.VideoSource>, selected: SourceId?, searches: Searches, onSelect: (SourceId) -> Unit, onSwipe: OnSwipe,
 ) {
     val source = sources.firstOrNull { it.id == selected } ?: sources.first()
     var pendingQuery by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        val search = rememberSearchState(source.id)
+        val search = searches.of(source.id)
         SourceChips(sources.map { S.sourceName(it.id) }, sources.indexOf(source), search.takeIf { source.supportsSearch }) { onSelect(sources[it].id) }
         val (needsLogin, refreshKey) = when (source.id) {
             SourceId.YT_MUSIC -> {
