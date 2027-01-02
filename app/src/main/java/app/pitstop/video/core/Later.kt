@@ -45,6 +45,10 @@ object LaterLists {
         return list.filterNot { (it.source to it.id) in drop }
     }
 
+    /** [item] back at [index] after a removal (not twice when it was added again meanwhile). */
+    fun putBack(list: List<VideoItem>, index: Int, item: VideoItem): List<VideoItem> =
+        if (contains(list, item)) list else list.toMutableList().apply { add(index.coerceIn(0, size), item) }
+
     fun move(list: List<VideoItem>, from: Int, to: Int) = Reorder.move(list, from, to)
 }
 
@@ -103,6 +107,9 @@ class LaterStore(file: File) {
             next
         }
     }
+
+    /** Undoes the removal of [item] from place [index] of the list [id]. */
+    fun putBack(id: String, index: Int, item: VideoItem) { store.mutate { it.with(id, LaterLists.putBack(it.of(id), index, item)) } }
 
     fun clear(id: String) { store.mutate { it.with(id, emptyList()) } }
 

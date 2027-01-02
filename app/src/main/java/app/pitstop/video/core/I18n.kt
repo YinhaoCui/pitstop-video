@@ -505,6 +505,9 @@ class Strings(val language: AppLanguage) {
     // Gestures on the picture
     fun seekedBy(sec: Int) = if (sec < 0) t("$sec s", "快退 ${-sec} 秒") else t("+$sec s", "快进 $sec 秒")
     fun holdingSpeed(label: String) = t("$label while held", "长按 $label 播放")
+    fun seekingTo(at: String, length: String) = t("$at / $length\nTo cancel, move to the top and let go", "$at / $length\n移到画面顶部松开可取消")
+    val seekCancel get() = t("Let go to cancel", "松开取消")
+    val releaseForFullScreen get() = t("Let go for full screen", "松开进入全屏")
     fun brightness(percent: Int) = t("Brightness $percent%", "亮度 $percent%")
     fun volume(percent: Int) = t("Volume $percent%", "音量 $percent%")
 
@@ -705,12 +708,12 @@ class Strings(val language: AppLanguage) {
     val addToQueue get() = t("Add to queue", "加入队列")
     val moveToTop get() = t("Move to top", "移到最前")
     val removeFromQueue get() = t("Remove from queue", "从队列移除")
-    val clearUpcoming get() = t("Clear upcoming", "清空后续")
-    val queueEditHint get() = t("Drag ⋮⋮ to reorder. Long-press to select several; ⋮ for more.", "拖动 ⋮⋮ 调整顺序。长按可多选，点 ⋮ 查看更多操作。")
+    val queueEditHint get() = t("Drag ⋮⋮ to reorder. Swipe sideways to remove; long-press to select several.", "拖动 ⋮⋮ 调整顺序，左右滑动移除，长按可多选。")
     val dragToReorder get() = t("Drag to reorder", "拖动以调整顺序")
     fun addedToQueue(n: Int) = t(if (n == 1) "Added to queue" else "$n added to queue", "已加入队列（$n）")
     val moveUp get() = t("Move up", "上移")
     val moveDown get() = t("Move down", "下移")
+    val swipeToRemoveHint get() = t("Swipe an item sideways to remove it.", "左右滑动可移除。")
     val undo get() = t("Undo", "撤销")
     fun removedFromQueue(titles: List<String>) =
         if (titles.size == 1) t("Removed: ${titles[0]}", "已移除：${titles[0]}") else t("Removed ${titles.size} items", "已移除 ${titles.size} 项")
@@ -723,7 +726,6 @@ class Strings(val language: AppLanguage) {
     val added get() = t("added", "已添加")
     val name get() = t("Name", "名称")
     // Multi-select (long-press a row in any list)
-    val select get() = t("Select", "多选")
     fun selectedCount(n: Int) = t("$n selected", "已选 $n 项")
     val selectAll get() = t("Select all", "全选")
     val invertSelection get() = t("Invert selection", "反选")

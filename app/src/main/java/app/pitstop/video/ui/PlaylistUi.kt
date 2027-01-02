@@ -214,6 +214,7 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
     // points at a different item than the one that was ticked.
     val selection = rememberItemSelection(p.id, p.items)
     var confirmRemove by remember { mutableStateOf(false) }
+    val removed = remember(p.id) { RemovedRows() }
     var showSortFilter by remember { mutableStateOf(false) }
     if (showSortFilter) SortFilterDialog(
         null, emptyList(), emptyMap(), view, platforms = p.items.map { it.source }.distinct(),
@@ -231,6 +232,7 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
     val selecting = selection.active
     val pickedPlaces = selection.keys.orEmpty().mapNotNullTo(HashSet()) { it.toIntOrNull() }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         if (selecting) {
             // Play / Play next / Add to queue / Add to playlist (keeps the selection, so "copy, then
@@ -262,7 +264,6 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
         }
         if (!selecting) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SortFilterChip(active = !view.isDefault) { showSortFilter = true }
-            TextButton(onClick = { selection.set(emptySet()) }, enabled = shownItems.isNotEmpty()) { Text(S.select) }
             // Sorted but nothing filtered out: the new order can be kept.
             if (view.sort != ListSort.DEFAULT && shownItems.size == p.items.size) {
                 TextButton(onClick = { graph.playlists.reorder(p.id, shownItems); view = view.copy(sort = ListSort.DEFAULT) }) { Text(S.keepThisOrder) }
@@ -291,21 +292,21 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
                     }
                     return@itemsIndexed
                 }
-                VideoRow(
+                val remove = { graph.playlists.removeAt(p.id, i); removed.add(item.title) { graph.playlists.putBack(p.id, i, item) } }
+                Box(if (view.isDefault) Modifier.reorderable(reorder, i, MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier) { SwipeAway(enabled = true, onRemove = remove) { VideoRow(
                     // Long-press starts multi-select; its bar has the item menu (Add to playlist) too.
                     graph, item, onClick = { graph.hub.playQueue(shownItems, pos) }, onLongClick = { selection.start("$i") },
-                    modifier = if (view.isDefault) Modifier.reorderable(reorder, i, MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier,
+                    modifier = Modifier.removeAction(S.removeFromPlaylist, onRemove = remove),
                     // Moving only makes sense in the playlist's own order.
                     leading = if (view.isDefault) { { DragHandle(reorder, i, p.items.size) } } else null,
                 ) {
                     // Playlists mix platforms: show where each item comes from.
                     PlatformBadge(S.sourceName(item.source))
-                    IconButton(onClick = { graph.playlists.removeAt(p.id, i) }) {
-                        Icon(painterResource(R.drawable.ic_delete), S.removeFromPlaylist)
-                    }
-                }
+                } } }
             }
         }
+    }
+    UndoBar(removed.titles, removed::undo, removed::forget, Modifier.align(Alignment.BottomCenter))
     }
     if (confirmRemove) AlertDialog(
         onDismissRequest = { confirmRemove = false },
@@ -348,7 +349,7 @@ fun QueueDialog(graph: AppGraph, onDismiss: () -> Unit) {
                 Column {
                     QueueSelectionHeader(graph, selection, s.queue)
                     LazyColumn(Modifier.heightIn(max = 480.dp), state = listState) {
-                        item(key = "head") { if (!selection.active) QueueHeader(graph, s.index, s.queue.size) }
+                        item(key = "head") { if (!selection.active) QueueHeader() }
                         itemsIndexed(s.queue, key = { i, it -> "$i:${it.id}:${it.part}" }) { i, item ->
                             QueueRow(graph, item, i, s.index, s.queue.size, reorder, onPlay = { graph.hub.jumpTo(i); onDismiss() }, selection = selection)
                         }

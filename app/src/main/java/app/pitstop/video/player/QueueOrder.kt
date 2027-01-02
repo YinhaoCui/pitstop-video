@@ -49,11 +49,6 @@ internal class QueueOrder(private val shuffle: (List<VideoItem>) -> List<VideoIt
         unshuffled = QueueOps.putBack(unshuffled, -1, entries).queue + new
     }
 
-    /** Only the items in [kept] remain. */
-    fun keepOnly(kept: List<VideoItem>) {
-        unshuffled = unshuffled.filter { it in kept }
-    }
-
     /** More items arrived for the end of the queue: how they are appended (random order when [shuffled]). */
     fun more(found: List<VideoItem>, shuffled: Boolean): List<VideoItem> {
         unshuffled = unshuffled + found

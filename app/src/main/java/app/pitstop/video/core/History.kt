@@ -68,6 +68,9 @@ object HistoryRules {
 
     fun remove(list: List<HistoryEntry>, item: VideoItem) = list.filterNot { same(it.item, item) }
 
+    /** [entry] back after a removal, at its time; played again meanwhile, the newer one stays. */
+    fun putBack(list: List<HistoryEntry>, entry: HistoryEntry) = if (list.any { same(it.item, entry.item) }) list else tidy(list + entry)
+
     /** The list under the day each was played, in the order it has (newest first). */
     fun byDay(list: List<HistoryEntry>, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, List<HistoryEntry>> =
         list.groupBy { Instant.ofEpochMilli(it.playedAtMs).atZone(zone).toLocalDate() }
@@ -151,6 +154,9 @@ class HistoryStore(file: File) {
     fun resumePosition(item: VideoItem): Long? = HistoryRules.resumePosition(store.value, item)
 
     fun remove(item: VideoItem) { store.mutate { HistoryRules.remove(it, item) } }
+
+    /** Undoes [remove]. */
+    fun putBack(entry: HistoryEntry) { store.mutate { HistoryRules.putBack(it, entry) } }
 
     fun clear() { store.mutate { emptyList() } }
 

@@ -23,12 +23,17 @@ import kotlin.math.roundToInt
 /**
  * What the gestures on a video do, as the video apps have them: a double tap on the left / right goes back /
  * on by 10 s and in the middle pauses, holding plays faster, and in full screen swiping sideways seeks, up and
- * down sets the brightness (left half) or the volume (right half). [show] tells what happens (null: done), only for a moment when brief.
+ * down sets the brightness (left half) or the volume (right half). On the player page up and down move the page
+ * instead ([page]). A seek is given up by letting go at the top of the picture. [show] tells what happens (null: done), only for a moment when brief.
  */
 internal class VideoGestures(private val hub: PlaybackHub, private val activity: Activity?, context: Context, private val show: (text: String?, brief: Boolean) -> Unit) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private var level = 0f
     private var seekTo = 0L
+    private var giveUp = false
+
+    /** The player page under the finger; null in full screen. */
+    var page: PageDrag? = null
 
     private val seekable get() = !hub.player.isCurrentMediaItemLive && hub.player.duration > 0
 
@@ -49,19 +54,31 @@ internal class VideoGestures(private val hub: PlaybackHub, private val activity:
     fun release() { hub.holdSpeed(false); show(null, false) }
 
     fun startSwipe(sideways: Boolean, left: Boolean): Boolean {
+        giveUp = false
+        val page = page
         when {
             sideways -> { if (!seekable) return false; level = hub.player.currentPosition.toFloat() }
+            page != null -> page.start(up = true)
             left -> level = activity?.let(::brightness) ?: return false
             else -> level = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume()
         }
         return true
     }
 
-    /** [part]: how far the finger went, as a share of the picture's width / height; right and up are positive. */
-    fun swipe(sideways: Boolean, left: Boolean, part: Float) {
+    /**
+     * [part]: how far the finger went, as a share of the picture's width / height; right and up are positive.
+     * [cancel]: it is where letting go gives up a seek.
+     */
+    fun swipe(sideways: Boolean, left: Boolean, part: Float, cancel: Boolean) {
         if (sideways) {
+            giveUp = cancel
+            if (cancel) { show(I18n.s.seekCancel, false); return }
             seekTo = (level + part * SWIPE_MS).toLong().coerceIn(0, hub.player.duration.coerceAtLeast(0))
-            show("${formatDuration(seekTo / 1000).ifEmpty { "0:00" }} / ${formatDuration(hub.player.duration / 1000)}", false)
+            show(I18n.s.seekingTo(formatDuration(seekTo / 1000).ifEmpty { "0:00" }, formatDuration(hub.player.duration / 1000)), false)
+            return
+        }
+        page?.let {
+            show(if (it.move() == PageSwipe.FULL_SCREEN) I18n.s.releaseForFullScreen else null, false)
             return
         }
         val now = (level + part * 1.2f).coerceIn(0f, 1f)
@@ -78,8 +95,9 @@ internal class VideoGestures(private val hub: PlaybackHub, private val activity:
     }
 
     fun endSwipe(sideways: Boolean, cancelled: Boolean) {
-        if (sideways && !cancelled) hub.seekBy(seekTo - hub.player.currentPosition)
+        if (sideways && !cancelled && !giveUp) hub.seekBy(seekTo - hub.player.currentPosition)
         show(null, false)
+        if (!sideways) page?.end(cancelled)
     }
 
     private fun maxVolume() = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -104,7 +122,7 @@ internal class VideoGestures(private val hub: PlaybackHub, private val activity:
 /**
  * Watches the picture for [VideoGestures] before the player's own controls get the touch: single taps and
  * two-finger pinches go through to them untouched, a recognised gesture is taken away from them. Touches in the
- * [top] and [bottom] strips (buttons, progress bar) are left alone. [swipes]: also the swipes (full screen);
+ * [top] and [bottom] strips (buttons, progress bar) are left alone. [swipes]: also the swipes (full screen, player page);
  * [middle]: a double tap in the middle counts (not while the player's own buttons are there).
  */
 internal fun Modifier.videoGestures(
@@ -159,13 +177,16 @@ internal fun Modifier.videoGestures(
                 try {
                     ended = track(down) { c ->
                         val part = if (sideways) (c.position.x - start.x) / size.width else (start.y - c.position.y) / size.height
-                        gestures.swipe(sideways, left, part)
+                        gestures.swipe(sideways, left, part, cancel = givesUpSeek(start.y, c.position.y, size.height))
                     }
                 } finally { gestures.endSwipe(sideways, cancelled = ended == null) }
             }
         }
     }
 }
+
+/** In the top fifth of the picture, and clearly moved up to get there: a seek that starts high up isn't given up by itself. */
+internal fun givesUpSeek(startY: Float, y: Float, height: Int): Boolean = y < height * 0.2f && startY - y > height * 0.12f
 
 /** Follows the finger of [down], keeping its events from the views below, until it lifts (returned); null when another joins. */
 private suspend fun AwaitPointerEventScope.track(down: PointerInputChange, onMove: (PointerInputChange) -> Unit): PointerInputChange? {

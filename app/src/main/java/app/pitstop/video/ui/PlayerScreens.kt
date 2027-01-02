@@ -115,11 +115,11 @@ fun MiniPlayer(graph: AppGraph, onOpen: () -> Unit) {
 }
 
 /**
- * Narrow phones: the player on its own screen, closed with the arrow or Back. Below the controls the
+ * Narrow phones: the player on its own screen, closed with the arrow, Back or a pull down on the picture, cover or title bar ([drag]). Below the controls the
  * queue (jump to any queued track) with the saved playlists above it; a song also gets its lyrics (Settings.phoneLyrics).
  */
 @Composable
-fun PlayerScreen(graph: AppGraph, songTab: MutableIntState, liveTab: MutableIntState, onClose: () -> Unit, onFullscreen: () -> Unit) {
+internal fun PlayerScreen(graph: AppGraph, songTab: MutableIntState, liveTab: MutableIntState, onClose: () -> Unit, onFullscreen: () -> Unit, drag: PageDrag) {
     BackHandler(onBack = onClose)
     val s by graph.hub.state.collectAsStateWithLifecycle()
     val playlists by graph.playlists.playlists.collectAsStateWithLifecycle()
@@ -148,13 +148,13 @@ fun PlayerScreen(graph: AppGraph, songTab: MutableIntState, liveTab: MutableIntS
         // while the rest scrolls.
         if (videoHere) Box(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding()) { PhonePlayer(
             graph, Modifier.fillMaxWidth().aspectRatio(app.pitstop.video.player.VideoFit.inline(s.videoAspect)), showControls = true,
-            onFullscreen = onFullscreen, compact = !LocalCarInstance.current, queueButtons = true, onBack = onClose,
+            onFullscreen = onFullscreen, compact = !LocalCarInstance.current, queueButtons = true, onBack = onClose, page = drag,
             topEnd = { onBusy ->
                 s.liveOptions?.let { LiveOptionChips(graph, it, onPicture = true) }
                 PlayerMenuButton(graph, s, queue = false, onBusy = onBusy, light = true)
             },
         ) }
-        else Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        else Row(Modifier.fillMaxWidth().songGestures(null, drag).padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_arrow_down), S.back) }
             Text(S.nowPlaying, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             // The player's ⋮ menu, outside the picture (songs and the car keep theirs in the button row).
@@ -181,7 +181,10 @@ fun PlayerScreen(graph: AppGraph, songTab: MutableIntState, liveTab: MutableIntS
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item(key = "player") {
                 if (videoHere) VideoBelow(graph, s) { creatorOpen = it }
-                else NowPlayingCard(graph, onFullscreen = onFullscreen, queueBelow = true, onCreator = { creatorOpen = it }, menuInHeader = true)
+                else NowPlayingCard(
+                    graph, onFullscreen = onFullscreen, queueBelow = true, onCreator = { creatorOpen = it }, menuInHeader = true,
+                    onCover = Modifier.songGestures(graph.hub::skip, drag) { !listState.canScrollBackward },
+                )
             }
             if (music) item(key = "tabs") {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -372,7 +375,7 @@ private fun PhoneLyrics(graph: AppGraph, s: app.pitstop.video.player.HubState, s
     val sungColor = MaterialTheme.colorScheme.primary
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(if (scrolling) 340.dp else 260.dp)
-            .clip(MaterialTheme.shapes.large).then(if (scrolling) Modifier else Modifier.background(Color(0xFF141217))),
+            .clip(MaterialTheme.shapes.large).then(if (scrolling) Modifier else Modifier.background(Color(0xFF141217))).songGestures(graph.hub::skip),
         contentAlignment = Alignment.Center,
     ) {
         if (found == null) {

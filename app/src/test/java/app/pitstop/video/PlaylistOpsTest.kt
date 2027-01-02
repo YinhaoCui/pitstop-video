@@ -27,6 +27,13 @@ class PlaylistOpsTest {
         assertEquals(p, PlaylistOps.addAll(p, emptyList()))
     }
 
+    @Test fun putBackUndoesRemovalsInReverse() {
+        val two = PlaylistOps.removeAt(PlaylistOps.removeAt(p, 0), 0)
+        assertEquals(p, PlaylistOps.putBack(PlaylistOps.putBack(two, 0, b), 0, a))
+        assertEquals(listOf(c, a), PlaylistOps.putBack(two, 9, a).items)
+        assertEquals(p, PlaylistOps.putBack(p, 0, c))
+    }
+
     @Test fun removeAndMove() {
         assertEquals(listOf(a, c), PlaylistOps.removeAt(p, 1).items)
         assertEquals(p, PlaylistOps.removeAt(p, 9))

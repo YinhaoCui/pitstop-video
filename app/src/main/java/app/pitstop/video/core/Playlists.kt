@@ -31,6 +31,10 @@ object PlaylistOps {
     fun removeAt(p: Playlist, index: Int): Playlist =
         if (index !in p.items.indices) p else p.copy(items = p.items.filterIndexed { i, _ -> i != index })
 
+    /** [item] back at [index] after a removal (not twice when it was added again meanwhile). */
+    fun putBack(p: Playlist, index: Int, item: VideoItem): Playlist =
+        if (contains(p, item)) p else p.copy(items = p.items.toMutableList().apply { add(index.coerceIn(0, size), item) })
+
     /** Removes the items at [indices] (a multi-selection), keeping the order of the rest. */
     fun removeAll(p: Playlist, indices: Set<Int>): Playlist =
         if (indices.none { it in p.items.indices }) p else p.copy(items = Selection.removeSelected(p.items, indices))
@@ -133,6 +137,8 @@ class PlaylistStore(file: File) {
     fun add(id: String, item: VideoItem) = edit(id) { PlaylistOps.add(it, item) }
     fun addAll(id: String, items: List<VideoItem>) = edit(id) { PlaylistOps.addAll(it, items) }
     fun removeAt(id: String, index: Int) = edit(id) { PlaylistOps.removeAt(it, index) }
+    /** Undoes [removeAt]. */
+    fun putBack(id: String, index: Int, item: VideoItem) = edit(id) { PlaylistOps.putBack(it, index, item) }
     fun move(id: String, from: Int, to: Int) = edit(id) { PlaylistOps.move(it, from, to) }
     /**
      * Replaces items everywhere [f] returns a substitute (e.g. a song that moved), dropping duplicates it

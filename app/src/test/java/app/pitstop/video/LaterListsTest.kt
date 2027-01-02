@@ -53,6 +53,13 @@ class LaterListsTest {
         assertEquals(listOf(video), LaterLists.remove(list, listOf(whole.copy(part = 3))))
     }
 
+    @Test fun putBackReturnsToItsPlaceOnce() {
+        val (a, b, c) = listOf("a", "b", "c").map { VideoItem(SourceId.YOUTUBE, it, it) }
+        assertEquals(listOf(a, b, c), LaterLists.putBack(listOf(a, c), 1, b))
+        assertEquals(listOf(a, b), LaterLists.putBack(listOf(a), 5, b))
+        assertEquals(listOf(a, b), LaterLists.putBack(listOf(a, b), 0, b))
+    }
+
     @Test fun moveShiftsTheRestAndFollowsThePlayingItem() {
         val l = listOf("a", "b", "c", "d")
         assertEquals(listOf("b", "c", "a", "d"), Reorder.move(l, 0, 2))
