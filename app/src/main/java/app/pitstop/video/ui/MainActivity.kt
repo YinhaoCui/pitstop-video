@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.LocalStrings
-import app.pitstop.video.core.Strings
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat

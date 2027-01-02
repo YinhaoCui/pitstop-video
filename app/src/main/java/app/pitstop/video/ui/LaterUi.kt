@@ -13,12 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,25 +47,25 @@ fun LaterTab(graph: AppGraph) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(id == RECENT, onClick = { id = RECENT }, label = { Text("${S.libraryRecent} ${history.size}") })
-            FilterChip(id == LaterLists.WATCH, onClick = { id = LaterLists.WATCH }, label = { Text("${S.watchLaterList} ${later.watch.size}") })
-            FilterChip(id == LaterLists.LISTEN, onClick = { id = LaterLists.LISTEN }, label = { Text("${S.listenLaterList} ${later.listen.size}") })
+            Chip("${S.libraryRecent} ${history.size}", id == RECENT) { id = RECENT }
+            Chip("${S.watchLaterList} ${later.watch.size}", id == LaterLists.WATCH) { id = LaterLists.WATCH }
+            Chip("${S.listenLaterList} ${later.listen.size}", id == LaterLists.LISTEN) { id = LaterLists.LISTEN }
         }
         if (id == RECENT) {
             HistoryList(graph, history)
             return@Column
         }
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (list.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { graph.hub.playQueue(list) }, enabled = list.isNotEmpty()) {
-                Icon(painterResource(R.drawable.ic_play), null); Spacer(Modifier.size(6.dp)); Text(S.playAll)
+                Icon(painterResource(R.drawable.ic_play), null); Text(S.playAll)
             }
             OutlinedButton(onClick = { graph.hub.playShuffled(list) }, enabled = list.size > 1) {
-                Icon(painterResource(R.drawable.ic_shuffle), null); Spacer(Modifier.size(6.dp)); Text(S.shuffle)
+                Icon(painterResource(R.drawable.ic_shuffle), null); Text(S.shuffle)
             }
             TextButton(onClick = { graph.later.clear(id) }, enabled = list.isNotEmpty()) { Text(S.laterClear) }
         }
-        if (list.isEmpty()) Text(S.laterEmpty, Modifier.padding(24.dp)) else SwipeHint()
-        LazyColumn(Modifier.fillMaxSize()) {
+        if (list.isEmpty()) Empty(S.laterEmpty, R.drawable.ic_schedule) else SwipeHint()
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = bottomRoom()) {
             itemsIndexed(list, key = { _, it -> "${it.source}:${it.id}" }) { i, item ->
                 val remove = { graph.later.remove(listOf(item)); removed.add(item.title) { graph.later.putBack(id, i, item) } }
                 SwipeAway(enabled = true, onRemove = remove) {

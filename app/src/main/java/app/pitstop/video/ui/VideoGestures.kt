@@ -12,7 +12,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import app.pitstop.video.core.I18n
 import app.pitstop.video.core.formatDuration
 import app.pitstop.video.player.PlaybackHub

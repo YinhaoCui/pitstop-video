@@ -1,6 +1,12 @@
 package app.pitstop.video.ui
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -9,12 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +22,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pitstop.video.AppGraph
@@ -48,7 +47,7 @@ internal fun PlayerExtrasRow(graph: AppGraph, s: HubState) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (comments) AssistChip(onClick = { reading = true }, label = { Text(S.comments, maxLines = 1) })
+        if (comments) Chip(S.comments) { reading = true }
         if (s.chapters.isNotEmpty()) ChapterChip(graph, s)
     }
 }
@@ -89,32 +88,17 @@ private fun ChapterChip(graph: AppGraph, s: HubState) {
     }
     val current = chapterAt(chapters, position)
     var open by remember { mutableStateOf(false) }
-    Box {
-        AssistChip(
-            onClick = { open = true },
-            label = {
-                Text(
-                    chapters.getOrNull(current)?.title ?: S.chapters, Modifier.widthIn(max = 220.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_list), S.chapters, Modifier.size(18.dp)) },
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (current >= 0) Text(
-                S.chapterOf(current + 1, chapters.size), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelMedium,
-            )
-            chapters.forEachIndexed { i, c ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            "${formatDuration(c.startMs / 1000).ifEmpty { "0:00" }}  ${c.title}" + if (i == current) "  ✓" else "",
-                            Modifier.widthIn(max = 320.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    onClick = { open = false; graph.hub.seekToChapter(i) },
-                )
+    Chip(chapters.getOrNull(current)?.title ?: S.chapters, modifier = Modifier.widthIn(max = 240.dp), icon = R.drawable.ic_list, iconLabel = S.chapters) { open = true }
+    if (open) AppListSheet(if (current >= 0) S.chapterOf(current + 1, chapters.size) else S.chapters, { open = false }) {
+        itemsIndexed(chapters) { i, c ->
+            val playing = i == current
+            Row(
+                Modifier.fillMaxWidth().clip(MochiTheme.shapes.medium).background(if (playing) MochiTheme.colorScheme.primaryContainer else Color.Transparent)
+                    .clickable { open = false; graph.hub.seekToChapter(i) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(c.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = if (playing) MochiTheme.textStyles.titleMedium else MochiTheme.textStyles.bodyLarge)
+                Text(formatDuration(c.startMs / 1000).ifEmpty { "0:00" }, Modifier.padding(start = 12.dp), style = MochiTheme.textStyles.labelLarge, color = MochiTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

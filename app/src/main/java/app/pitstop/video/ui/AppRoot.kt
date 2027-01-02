@@ -1,12 +1,17 @@
 package app.pitstop.video.ui
 
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiCheckbox
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.media3.ui.AspectRatioFrameLayout
 import app.pitstop.video.player.VideoFit
 import app.pitstop.video.core.I18n
-import androidx.compose.material3.LocalContentColor
-import app.pitstop.video.core.followTarget
+import ui.feice.mochi.theme.LocalContentColor
 import app.pitstop.video.core.followedWorks
 import app.pitstop.video.core.isFollowFeed
 import app.pitstop.video.core.FOLLOWED_WORKS_FEED
@@ -18,9 +23,7 @@ import app.pitstop.video.core.Creator
 import app.pitstop.video.core.SourceLinks
 import app.pitstop.video.core.LiveOption
 import app.pitstop.video.core.LiveOptions
-import app.pitstop.video.core.blockTarget
 import app.pitstop.video.core.blockedVideo
-import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,11 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.verticalScroll
@@ -53,31 +52,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiTabBarDefaults
+import ui.feice.mochi.basic.MochiTabRow
+import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
 import app.pitstop.video.car.CarConnections
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,7 +90,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -109,7 +99,6 @@ import androidx.media3.ui.PlayerView
 import app.pitstop.video.AppGraph
 import app.pitstop.video.R
 import app.pitstop.video.core.VideoItem
-import app.pitstop.video.core.PlaylistOps
 import app.pitstop.video.core.SourceId
 import app.pitstop.video.core.VideoQuality
 import app.pitstop.video.core.VideoSource
@@ -118,10 +107,8 @@ import app.pitstop.video.local.PermissionSource
 import app.pitstop.video.core.LiveFollow
 import app.pitstop.video.core.SAVED_CREATORS_FEED
 import app.pitstop.video.core.feedsWith
-import app.pitstop.video.core.loadFeed
 import app.pitstop.video.core.loadFeedPage
 import app.pitstop.video.core.playsInOrder
-import androidx.compose.material3.InputChip
 import app.pitstop.video.core.asFeed
 import app.pitstop.video.core.FeedPage
 import app.pitstop.video.core.Category
@@ -132,7 +119,6 @@ import app.pitstop.video.player.HubState
 import app.pitstop.video.player.RepeatMode
 import app.pitstop.video.player.PlaybackSpeed
 import app.pitstop.video.player.SleepChoice
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Each time the car connects while this screen is open: a reminder not to look at the phone while driving. */
@@ -146,12 +132,7 @@ private fun DriveSafelyReminder() {
     var shownOnCar by rememberSaveable { mutableStateOf(false) }
     if (connections > seen || (carInstance && !shownOnCar)) {
         val dismiss = { seen = connections; shownOnCar = true }
-        AlertDialog(
-            onDismissRequest = dismiss,
-            title = { Text(S.driveSafelyTitle) },
-            text = { Text(S.driveSafely) },
-            confirmButton = { TextButton(onClick = dismiss) { Text(S.ok) } },
-        )
+        AskDialog(S.driveSafelyTitle, S.ok, dismiss, text = S.driveSafely, cancel = null)
     }
 }
 
@@ -185,7 +166,7 @@ private fun CarVideoOnly(graph: AppGraph) {
         when {
             s.current == null -> Text(
                 S.carPickOnPhone, Modifier.align(Alignment.Center),
-                color = Color.White, style = MaterialTheme.typography.titleLarge,
+                color = Color.White, style = MochiTheme.textStyles.titleLarge,
             )
             s.isMusic -> CarMusic(graph, s)
             else -> PhonePlayer(graph, Modifier.fillMaxSize(), showControls = true)
@@ -261,6 +242,7 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
  * picture-in-picture) they stay composed, so nothing the user had open is lost, but are not drawn or
  * touchable, and the player's own views are left out (the cover shows the video).
  */
+@kotlin.OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscreen: Boolean, onFullscreenChange: (Boolean) -> Unit) {
     if (!covered) {
@@ -284,7 +266,7 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
     // Kept inside movableContentOf so rotating between portrait and two-pane landscape preserves
     // tab selection, open folders, and scroll positions without tearing down the browser subtree.
     val browser = remember(graph) {
-        androidx.compose.runtime.movableContentOf {
+        androidx.compose.runtime.movableContentOf<Boolean> { narrow ->
             val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
             val order by Settings.sourceOrder.collectAsStateWithLifecycle()
             val videoSources = remember(hidden, order) { graph.shownVideoSources }
@@ -318,8 +300,29 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                 return true
             }
 
-            Column {
-                AppHeader(page, onPage = { page = it })
+            // Narrow phones: the pages are picked at the bottom, History / Playlists / Settings together as Library.
+            val hub by graph.hub.state.collectAsStateWithLifecycle()
+            val playerStyle by Settings.playerStyle.collectAsStateWithLifecycle()
+            val strip = hub.current != null && playerStyle != PlayerStyle.FLOATING
+            val typing = WindowInsets.isImeVisible
+            val scroll = rememberMochiTabBarScrollBehavior()
+            var libraryPage by rememberSaveable { mutableStateOf(Page.LATER) }
+            LaunchedEffect(page) { if (page in LIBRARY) libraryPage = page }
+            val shownSource = when (page) {
+                Page.VIDEO -> videoSources.firstOrNull { it.id == videoSourceId } ?: videoSources.firstOrNull()
+                Page.MUSIC -> musicSources.firstOrNull { it.id == musicSourceId } ?: musicSources.firstOrNull()
+                Page.LIVE -> liveSources.firstOrNull { it.id == liveSourceId } ?: liveSources.firstOrNull()
+                else -> null
+            }
+            // Another list starts at its top, which may be too short to scroll the bar back.
+            LaunchedEffect(page, shownSource?.id) { scroll.expand() }
+            val room = if (narrow && !typing) homeBarRoom(strip) else 0.dp
+
+            Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalBottomNav provides narrow, LocalBottomRoom provides room) {
+            Column(if (narrow) Modifier.nestedScroll(scroll.nestedScrollConnection) else Modifier) {
+                if (!narrow) AppHeader(page, onPage = { page = it })
+                else if (page in LIBRARY) LibrarySwitch(page, onPage = { page = it })
                 kept.SaveableStateProvider(page.name) { when (page) {
                     Page.VIDEO -> if (videoSources.isNotEmpty()) {
                         val index = videoSources.indexOfFirst { it.id == videoSourceId }.coerceAtLeast(0)
@@ -347,6 +350,14 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                     Page.SETTINGS -> AccountScreen(graph)
                 } }
             }
+            }
+            if (narrow && !typing) HomeBar(
+                graph, selected = MAIN.indexOf(page).takeIf { it >= 0 } ?: MAIN.size,
+                onSelect = { page = MAIN.getOrNull(it) ?: libraryPage }, scroll = scroll,
+                onSearch = shownSource?.takeIf { it.supportsSearch }?.let { src -> { searches.peek(src.id).toggle() } },
+                player = strip, onOpenPlayer = { playerOpen = true }, modifier = Modifier.align(Alignment.BottomCenter),
+            )
+            }
         }
     }
 
@@ -356,7 +367,7 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
         layout(p.width, p.height) {}
     }
     AppBackground(Modifier.fillMaxSize().then(shown)) {
-    Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
+    Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Tablets, foldables, landscape phones and in-car / head-unit screens: player and
             // library side by side. Narrow portrait phones: player stacked above the library.
@@ -384,11 +395,11 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                             EmptyStage()
                         }
                     }
-                    Box(Modifier.weight(0.45f).fillMaxHeight()) { browser() }
+                    Box(Modifier.weight(0.45f).fillMaxHeight()) { browser(false) }
                 }
             } else {
-                // Narrow phones: library and player are separate screens. A mini bar under the
-                // library opens the player; a new video opens it by itself (it needs to be seen).
+                // Narrow phones: library and player are separate screens. The strip of the bottom
+                // bar opens the player; a new video opens it by itself (it needs to be seen).
                 val current = state.current
                 val style by Settings.playerStyle.collectAsStateWithLifecycle()
                 val floating = style == PlayerStyle.FLOATING
@@ -403,16 +414,15 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                 }
                 // The library stays composed under the player, so open folders / scroll survive.
                 Box(Modifier.fillMaxSize()) {
-                    Column(Modifier.safeDrawingPadding()) {
+                    Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).imePadding()) {
                         // The library is directly in this layout, not inside the floating player's BoxWithConstraints:
                         // movable content moved into another subcomposition stops updating.
                         Box(Modifier.weight(1f)) {
-                            browser()
-                            if (current != null && floating && !playerOpen && !covered) BoxWithConstraints(Modifier.fillMaxSize()) {
+                            browser(true)
+                            if (current != null && floating && !playerOpen && !covered) BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = homeBarRoom(player = false))) {
                                 FloatingPlayer(graph, onOpen = { playerOpen = true })
                             }
                         }
-                        if (current != null && !floating) MiniPlayer(graph, onOpen = { playerOpen = true })
                     }
                     // The page slides in from the right and leaves the same way. Coming back from full screen it is
                     // just there: composed anew as already visible, it doesn't slide.
@@ -443,6 +453,20 @@ private const val PAGE_SLIDE_MS = 300
 
 private enum class Page { VIDEO, MUSIC, LIVE, LATER, PLAYLISTS, SETTINGS }
 
+/** The bottom bar's own pages; the others share its last tab. */
+private val MAIN = listOf(Page.VIDEO, Page.MUSIC, Page.LIVE)
+private val LIBRARY = listOf(Page.LATER, Page.PLAYLISTS, Page.SETTINGS)
+
+/** The pages of the bottom bar's Library tab. */
+@Composable
+private fun LibrarySwitch(page: Page, onPage: (Page) -> Unit) {
+    MochiTabRow(
+        tabs = persistentListOf(S.libraryRecent, S.playlists, S.account),
+        selectedIndex = LIBRARY.indexOf(page), onSelect = { onPage(LIBRARY[it]) },
+        colors = MochiTabBarDefaults.colors(selectedContent = MochiTheme.colorScheme.primary),
+    )
+}
+
 /** One row: avatar, the Video / Music / Live switch, then History (with Watch later), Playlists and Settings. */
 @Composable
 private fun AppHeader(page: Page, onPage: (Page) -> Unit) = androidx.compose.foundation.layout.BoxWithConstraints {
@@ -456,19 +480,14 @@ private fun AppHeader(page: Page, onPage: (Page) -> Unit) = androidx.compose.fou
             Avatar(36.dp)
             Spacer(Modifier.width(12.dp))
         }
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            listOf(Page.VIDEO to S.video, Page.MUSIC to S.music, Page.LIVE to S.live).forEachIndexed { i, (p, label) ->
-                SegmentedButton(
-                    selected = page == p,
-                    onClick = { onPage(p) },
-                    shape = SegmentedButtonDefaults.itemShape(i, 3),
-                    icon = {},
-                ) { Text(label, maxLines = 1) }
-            }
-        }
+        // None of them on History, Playlists and Settings.
+        MochiTabRow(
+            tabs = persistentListOf(S.video, S.music, S.live), selectedIndex = MAIN.indexOf(page), onSelect = { onPage(MAIN[it]) }, modifier = Modifier.weight(1f),
+            colors = MochiTabBarDefaults.colors(selectedContent = MochiTheme.colorScheme.primary),
+        )
         Spacer(Modifier.width(4.dp))
-        val on = MaterialTheme.colorScheme.primary
-        val off = MaterialTheme.colorScheme.onSurfaceVariant
+        val on = MochiTheme.colorScheme.primary
+        val off = MochiTheme.colorScheme.onSurfaceVariant
         IconButton(onClick = { onPage(Page.LATER) }) {
             Icon(painterResource(R.drawable.ic_history), S.libraryRecent, tint = if (page == Page.LATER) on else off)
         }
@@ -486,24 +505,24 @@ private fun AppHeader(page: Page, onPage: (Page) -> Unit) = androidx.compose.fou
 private fun EmptyStage() {
     Column(
         Modifier.padding(16.dp).fillMaxWidth().aspectRatio(16f / 9f)
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clip(MochiTheme.shapes.large)
+            .background(MochiTheme.colorScheme.surfaceContainer)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(painterResource(R.drawable.ic_play), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
+        Icon(painterResource(R.drawable.ic_play), null, tint = MochiTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
         Spacer(Modifier.height(12.dp))
-        Text(S.pickVideo, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Text(S.pickVideoHint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        Text(S.pickVideo, style = MochiTheme.textStyles.titleLarge, textAlign = TextAlign.Center)
+        Text(S.pickVideoHint, color = MochiTheme.colorScheme.onSurfaceVariant, style = MochiTheme.textStyles.bodyMedium, textAlign = TextAlign.Center)
     }
 }
 
 /** Play / pause: the one filled control on the screen. */
 @Composable
 private fun PlayButton(playing: Boolean, onClick: () -> Unit) {
-    FilledIconButton(onClick = onClick, modifier = Modifier.size(52.dp)) {
-        Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play), S.playPause)
+    MochiIconButton(onClick, style = MochiButtonStyle.Filled, size = 64.dp) {
+        Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play), S.playPause, Modifier.size(32.dp))
     }
 }
 
@@ -532,20 +551,20 @@ internal fun NowPlayingCard(
         }
         if (elsewhere) {
             Box(
-                Modifier.fillMaxWidth().height(96.dp).clip(MaterialTheme.shapes.large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                Modifier.fillMaxWidth().height(96.dp).clip(MochiTheme.shapes.large)
+                    .background(MochiTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     if (s.audioOnly) S.audioOnlyPhone else if (s.drivingLocked) S.pausedCarMoving else S.playingOnCar,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MochiTheme.textStyles.titleMedium,
                 )
             }
         } else {
-            if (s.isMusic) MusicStage(graph, Modifier.fillMaxWidth(), onCover)
+            if (s.isMusic) { if (menuInHeader) SongStage(graph, onCover) else MusicStage(graph, Modifier.fillMaxWidth(), onCover) }
             else PhonePlayer(
                 // The video's own shape (a tall clip gets a square box, not a strip with black sides).
-                graph, Modifier.fillMaxWidth().aspectRatio(VideoFit.inline(s.videoAspect)).clip(MaterialTheme.shapes.large), showControls = true,
+                graph, Modifier.fillMaxWidth().aspectRatio(VideoFit.inline(s.videoAspect)).clip(MochiTheme.shapes.large), showControls = true,
                 // On the car screen the buttons stay in reach on the picture.
                 onFullscreen = onFullscreen, queueButtons = true, compact = !LocalCarInstance.current,
             )
@@ -554,8 +573,8 @@ internal fun NowPlayingCard(
         // Songs show title + artist inside the music card; only loading / errors appear here.
         if (!s.isMusic) VideoInfo(graph, s, onCreator)
         else if (s.error != null || s.loading) Text(
-            s.error ?: S.loading, Modifier.padding(horizontal = 4.dp), maxLines = 2, style = MaterialTheme.typography.bodySmall,
-            color = if (s.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            s.error ?: S.loading, Modifier.padding(horizontal = 4.dp), maxLines = 2, style = MochiTheme.textStyles.bodySmall,
+            color = if (s.error != null) MochiTheme.colorScheme.error else MochiTheme.colorScheme.onSurfaceVariant,
         )
         // While a video plays as audio only there is no video view (and no button on it): offer the switch here.
         if (s.noPicture && hasQualityChoice(s.current)) {
@@ -576,19 +595,19 @@ internal fun VideoInfo(graph: AppGraph, s: HubState, onCreator: ((Creator) -> Un
         ?.let { Creator(it.source, it.authorId!!, it.author?.trim().orEmpty().ifEmpty { it.title }) }
         ?.takeIf { s.error == null && !s.loading }
     Column(Modifier.padding(horizontal = 4.dp)) {
-        Text(cur.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+        Text(cur.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
-        val small = MaterialTheme.typography.bodySmall
-        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        val small = MochiTheme.textStyles.bodySmall
+        val quiet = MochiTheme.colorScheme.onSurfaceVariant
         if (s.error != null || s.loading) {
-            Text(s.error ?: S.loading, maxLines = 2, style = small, color = if (s.error != null) MaterialTheme.colorScheme.error else quiet)
+            Text(s.error ?: S.loading, maxLines = 2, style = small, color = if (s.error != null) MochiTheme.colorScheme.error else quiet)
             return@Column
         }
         val author = cur.author?.trim().orEmpty()
         Row {
             if (author.isNotEmpty()) Text(
                 author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = small,
-                color = if (creator != null) MaterialTheme.colorScheme.primary else quiet,
+                color = if (creator != null) MochiTheme.colorScheme.onSurface else quiet, fontWeight = if (creator != null) FontWeight.SemiBold else null,
                 modifier = Modifier.weight(1f, fill = false).then(if (creator != null) Modifier.clickable { onCreator?.invoke(creator) } else Modifier),
             )
             s.published?.let { Text((if (author.isNotEmpty()) " · " else "") + S.published(it), maxLines = 1, style = small, color = quiet) }
@@ -664,32 +683,9 @@ internal fun LiveOptionChips(graph: AppGraph, options: LiveOptions, onPicture: B
 
 @Composable
 private fun LiveOptionChip(choices: List<LiveOption>, current: String?, fallback: String?, onPicture: Boolean, onPick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val label = choices.firstOrNull { it.key == current }?.label ?: fallback ?: choices.first().label
-    Box {
-        val shape = MaterialTheme.shapes.small
-        Row(
-            Modifier.clip(shape)
-                .then(
-                    if (onPicture) Modifier.background(Color.Black.copy(alpha = 0.55f))
-                    else Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
-                )
-                .clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "$label ▾", maxLines = 1, style = MaterialTheme.typography.labelLarge,
-                color = if (onPicture) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        }
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            choices.forEach { c ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(c.label + if (c.key == current) "  ✓" else "") },
-                    onClick = { open = false; if (c.key != current) onPick(c.key) },
-                )
-            }
-        }
+    val at = choices.indexOfFirst { it.key == current }
+    PickChip(choices.getOrNull(at)?.label ?: fallback ?: choices.first().label, choices.map { it.label }, at, onPicture) { i ->
+        if (i != at) onPick(choices[i].key)
     }
 }
 
@@ -727,62 +723,37 @@ internal fun PlayerMenuButton(
  * The ⋮ button and its panel, which comes up from the bottom of the screen: one row per action, with what
  * is set now at its end. A row with [PlayerAction.choices] lists them in the same panel.
  */
-@kotlin.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerOverflowMenu(actions: List<PlayerAction>, onPicture: Boolean = false, light: Boolean = false, onOpen: (Boolean) -> Unit = {}) {
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(menu) { onOpen(menu) }
-    val chip = if (onPicture) Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f)) else Modifier
+    val chip = if (onPicture) Modifier.size(40.dp).clip(MochiTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f)) else Modifier
     IconButton(onClick = { menu = true }, modifier = chip) {
         Icon(painterResource(R.drawable.ic_more), S.moreOptions, tint = if (onPicture || light) Color.White else LocalContentColor.current)
     }
     if (!menu) return
-    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun close(then: () -> Unit = {}) { scope.launch { sheet.hide() }.invokeOnCompletion { menu = false; then() } }
+    // Runs once the panel is gone.
+    var after by remember { mutableStateOf<(() -> Unit)?>(null) }
     // The action whose choices are listed, by its icon (labels change while the panel is open).
     var opened by remember { mutableStateOf<Int?>(null) }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = { menu = false }, sheetState = sheet) {
-        val picking = actions.firstOrNull { it.icon == opened && it.choices.isNotEmpty() }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-            if (picking == null) actions.forEach { a ->
-                SheetRow(
-                    a.icon, a.label, a.value, lit = a.lit == true, more = a.choices.isNotEmpty(),
-                    // Shuffle / repeat / follow keep the panel open, so the new state shows.
-                    onClick = { if (a.choices.isNotEmpty()) opened = a.icon else if (a.lit != null) a.onClick() else close(a.onClick) },
-                )
-            } else {
-                SheetRow(R.drawable.ic_back, picking.label, null, lit = false, more = false, onClick = { opened = null })
-                picking.choices.forEach { ch ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { ch.onPick(); close() }.padding(start = 64.dp, end = 24.dp).height(48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            ch.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                            color = if (ch.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
-                        if (ch.selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                    }
+    val picking = actions.firstOrNull { it.icon == opened && it.choices.isNotEmpty() }
+    AppSheet(picking?.label ?: S.moreOptions, { menu = false; after?.invoke() }, back = if (picking != null) ({ opened = null }) else null) { close ->
+        if (picking != null) SettingsSection {
+            picking.choices.forEach { ch -> MochiListRow(ch.label, onClick = { ch.onPick(); close() }, checked = ch.selected, colors = settingsColors()) }
+        }
+        // What is set for playing first, then what can be done with the item.
+        else actions.partition { it.choices.isNotEmpty() }.toList().filter { it.isNotEmpty() }.forEach { group ->
+            SettingsSection {
+                group.forEach { a ->
+                    MochiListRow(
+                        a.label, value = a.value, chevron = a.choices.isNotEmpty(), checked = a.lit == true, colors = settingsColors(),
+                        leading = { AppIcon(a.icon, null, tint = if (a.lit == true) MochiTheme.colorScheme.primary else MochiTheme.colorScheme.onSurfaceVariant) },
+                        // Shuffle / repeat / follow keep the panel open, so the new state shows.
+                        onClick = { if (a.choices.isNotEmpty()) opened = a.icon else if (a.lit != null) a.onClick() else { after = a.onClick; close() } },
+                    )
                 }
             }
         }
-    }
-}
-
-/** One row of the player's panel: icon, name, and at the end what is set now and an arrow when it opens a list. */
-@Composable
-private fun SheetRow(icon: Int, label: String, value: String?, lit: Boolean, more: Boolean, onClick: () -> Unit) {
-    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp).height(52.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = if (lit) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-        Spacer(Modifier.width(16.dp))
-        Text(label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-        if (value != null) Text(value, maxLines = 1, color = quiet, style = MaterialTheme.typography.bodyMedium)
-        if (more) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = quiet)
     }
 }
 
@@ -845,11 +816,11 @@ private fun playbackSettings(graph: AppGraph, s: HubState): List<PlayerAction> {
 @Composable
 private fun PlayerButtonRow(graph: AppGraph, s: HubState, actions: List<PlayerAction>) {
     val solo = s.soloLive
-    val on = MaterialTheme.colorScheme.primary
-    val off = MaterialTheme.colorScheme.onSurfaceVariant
+    val on = MochiTheme.colorScheme.primary
+    val off = MochiTheme.colorScheme.onSurfaceVariant
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val button = 48.dp
-        val fixed = 52.dp + if (solo) 0.dp else button * 2
+        val fixed = 64.dp + if (solo) 0.dp else button * 2
         val room = ((maxWidth - fixed) / button).toInt().coerceAtLeast(0)
         val bar = actions.filter { !it.menuOnly }
         val menuOnly = actions.filter { it.menuOnly }
@@ -895,39 +866,14 @@ private fun QualityButton(graph: AppGraph, onVideo: Boolean = false) {
     val wifi by Settings.qualityWifi.collectAsStateWithLifecycle()
     val mobile by Settings.qualityMobile.collectAsStateWithLifecycle()
     val current = if (metered) mobile else wifi
-    var open by remember { mutableStateOf(false) }
-    Box {
-        if (onVideo) {
-            // On the picture, next to the player's own controls: gear + current choice, YouTube style.
-            Row(
-                Modifier.clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(painterResource(R.drawable.ic_settings), S.quality, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text(currentQualityLabel(graph), color = Color.White, style = MaterialTheme.typography.labelLarge)
-            }
-        } else androidx.compose.material3.AssistChip(
-            onClick = { open = true },
-            label = { Text("${S.quality}: ${qualityLabel(current)}") },
-        )
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(S.qualityFor(metered), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
-            VideoQuality.entries.forEach { q ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(qualityLabel(q) + if (q == current) "  ✓" else "") },
-                    onClick = { graph.hub.pickQuality(q); open = false },
-                )
-            }
-        }
-    }
+    val label = if (onVideo) currentQualityLabel(graph) else "${S.quality}: ${qualityLabel(current)}"
+    PickChip(label, VideoQuality.entries.map { qualityLabel(it) }, VideoQuality.entries.indexOf(current), onPicture = onVideo) { graph.hub.pickQuality(VideoQuality.entries[it]) }
 }
 
 /** Full screen, top left: back to the page. */
 @Composable
 private fun ExitFullscreenButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f))) {
+    IconButton(onClick = onClick, Modifier.size(40.dp).clip(MochiTheme.shapes.small).background(Color.Black.copy(alpha = 0.55f))) {
         Icon(painterResource(R.drawable.ic_back), S.exitFullScreen, tint = Color.White)
     }
 }
@@ -967,7 +913,7 @@ internal fun PhonePlayer(
     // The ⋮ menu stays while it or one of its windows is open, also when the controls hide.
     var menuBusy by remember { mutableStateOf(false) }
     val elsewhere = s.shownElsewhere()
-    val lit = MaterialTheme.colorScheme.primary.toArgb()
+    val lit = MochiTheme.colorScheme.primary.toArgb()
     val screenPlayer = remember { graph.hub.screenPlayer() }
     val shuffleLabel = S.shuffle
     val repeatLabel = when (s.repeat) { RepeatMode.OFF -> S.repeatOff; RepeatMode.ALL -> S.repeatAll; RepeatMode.ONE -> S.repeatOne }
@@ -1080,15 +1026,15 @@ internal fun PhonePlayer(
                 }
                 // The queue of last time: the player is still empty, so its own play button can't work.
                 if (s.restored) PlayButton(false, graph.hub::togglePause)
-                else CircularProgressIndicator(color = Color.White)
+                else Spinner(color = Color.White)
             }
         }
         if (compact && showControls && !locked && !elsewhere) CompactControls(graph, s, onFullscreen, onBack, topEnd)
         (gestureHint ?: zoomHint)?.let { hint ->
             Text(
-                hint, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.medium)
+                hint, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), MochiTheme.shapes.medium)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
-                color = Color.White, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                color = Color.White, style = MochiTheme.textStyles.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
         val liveOptions = s.liveOptions
@@ -1110,7 +1056,7 @@ internal fun PhonePlayer(
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Text(
                     if (s.audioOnly) "${S.audioOnlyDriving}\n${S.audioOnlyPark}" else S.pausedMoving,
-                    color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    color = Color.White, style = MochiTheme.textStyles.titleMedium,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
@@ -1265,50 +1211,39 @@ private fun SourceLists(
             SearchField(source, search.query, onQuery = { search.query = it }, onSearch = search::run)
         }
         // The search field takes this row's place while it is open.
-        else Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        else Row(verticalAlignment = Alignment.CenterVertically) {
             val browsingFeed = activeQuery == null && categoryKey == null
-            if (!(activeQuery != null && everywhere)) {
-                SortFilterChip(active = !view.isDefault || (activeQuery != null && searchPicked.isNotEmpty())) { showSortFilter = true }
+            // The platform's own lists, its categories, then what the user follows.
+            val (follows, own) = feeds.partition { isFollowFeed(it.key) }
+            @Composable
+            fun FeedChip(f: app.pitstop.video.core.Feed) {
+                val picked = browsingFeed && f.key == feed?.key
+                val inView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                LaunchedEffect(picked) { if (picked) inView.bringIntoView() }
+                Chip(f.title, picked, Modifier.bringIntoViewRequester(inView)) {
+                    search.clear(); categoryKey = null
+                    if (f.key == feed?.key && browsingFeed) reload++ else feedKey = f.key
+                }
             }
-            // Active search first, with an x to go back to browsing.
-            activeQuery?.let { q ->
-                InputChip(
-                    selected = true, onClick = search::clear,
-                    label = { Text("${S.searchResults}: $q", maxLines = 1) },
-                    trailingIcon = { Icon(painterResource(R.drawable.ic_close), S.clearHistory, Modifier.size(16.dp)) },
-                )
-                // Same search on every platform of this tab.
-                if (siblings.count { it.supportsSearch } > 1) FilterChip(
-                    selected = everywhere, onClick = { everywhere = !everywhere },
-                    label = { Text(S.searchEverywhere) },
-                )
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Active search first; a tap goes back to browsing.
+                activeQuery?.let { q ->
+                    Chip("${S.searchResults}: $q", selected = true, icon = R.drawable.ic_close, iconLabel = S.clearHistory, onClick = search::clear)
+                    // Same search on every platform of this tab.
+                    if (siblings.count { it.supportsSearch } > 1) Chip(S.searchEverywhere, everywhere) { everywhere = !everywhere }
+                }
+                own.forEach { FeedChip(it) }
+                // Categories: opens the panel with every category; the picked one shows here and a tap on it clears it.
+                if (categories.isNotEmpty()) {
+                    if (categoryKey != null) Chip(categoryTitle, selected = activeQuery == null, icon = R.drawable.ic_close, iconLabel = S.clearCategory) { categoryKey = null }
+                    Chip(S.categories, icon = R.drawable.ic_category) { showCategories = true }
+                }
+                follows.forEach { FeedChip(it) }
             }
-            // Categories: opens the window with every category; shows the picked one (x clears it).
-            if (categories.isNotEmpty()) {
-                FilterChip(
-                    selected = categoryKey != null && activeQuery == null,
-                    onClick = { showCategories = true },
-                    label = { Text(if (categoryKey != null) categoryTitle else S.categories, maxLines = 1) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_category), null, Modifier.size(16.dp)) },
-                    trailingIcon = if (categoryKey != null) {
-                        { Icon(painterResource(R.drawable.ic_close), S.clearCategory, Modifier.size(16.dp).clickable { categoryKey = null }) }
-                    } else null,
-                )
-            }
-            feeds.forEach { f ->
-                FilterChip(
-                    selected = browsingFeed && f.key == feed?.key,
-                    onClick = {
-                        search.clear(); categoryKey = null
-                        if (f.key == feed?.key && browsingFeed) reload++ else feedKey = f.key
-                    },
-                    label = { Text(f.title) },
-                )
-            }
+            if (!(activeQuery != null && everywhere)) SortFilterButton(active = !view.isDefault || (activeQuery != null && searchPicked.isNotEmpty())) { showSortFilter = true }
         }
         val q = activeQuery
         val cat = categoryKey?.let { Category(it, categoryTitle).asFeed() }
@@ -1353,6 +1288,8 @@ private fun SourceLists(
             onFolder = onFolder,
             onCreator = { item -> onCreator(item.authorId, item.author.orEmpty()) },
             onAdd = { adding = it },
+            // Browsing opens on one large item; results and the user's own lists are read row by row.
+            lead = q == null,
         )
     }
 }
@@ -1383,31 +1320,30 @@ fun VideoRow(
             .padding(start = if (leading != null || selected != null) 0.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected != null) androidx.compose.material3.Checkbox(checked = selected, onCheckedChange = null, Modifier.padding(horizontal = 12.dp))
+        if (selected != null) MochiCheckbox(checked = selected, onCheckedChange = null, Modifier.padding(horizontal = 12.dp))
         else leading?.invoke()
         Box(
             // Songs and playlists get square covers; videos 16:9.
             Modifier.width(if (item.source.music) 76.dp else 140.dp).aspectRatio(if (item.source.music) 1f else 16f / 9f)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                .clip(MochiTheme.shapes.medium)
+                .background(MochiTheme.colorScheme.surfaceContainerHighest),
         ) {
             thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             val d = formatDuration(item.durationSec)
             if (d.isNotEmpty()) Text(
-                d, color = Color.White, style = MaterialTheme.typography.labelSmall,
+                d, color = Color.White, style = MochiTheme.textStyles.labelSmall,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
-                    .clip(MaterialTheme.shapes.extraSmall).background(Color(0xCC000000)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    .clip(MochiTheme.shapes.extraSmall).background(Color(0xCC000000)).padding(horizontal = 5.dp, vertical = 1.dp),
             )
         }
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.bodyLarge, fontWeight = FontWeight.Medium)
             item.author?.let {
                 Spacer(Modifier.height(2.dp))
-                // Tappable creator name (in the accent colour) opens their videos.
+                // A tap on the creator's name opens their videos.
                 Text(
-                    it, maxLines = 1, style = MaterialTheme.typography.bodySmall,
-                    color = if (onAuthor != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    it, maxLines = 1, style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant,
                     modifier = if (onAuthor != null) Modifier.clickable(onClick = onAuthor).padding(vertical = 4.dp) else Modifier,
                 )
             }

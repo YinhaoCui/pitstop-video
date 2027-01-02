@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import ui.feice.mochi.theme.MochiTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,13 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -72,7 +66,7 @@ fun QueueSelectionHeader(graph: AppGraph, selection: ItemSelection, queue: List<
             graph.hub.removeAllFromQueue(selection.keys.orEmpty().mapNotNullTo(HashSet()) { it.toIntOrNull() })
             selection.clear()
         }, enabled = picked.isNotEmpty()) {
-            Icon(painterResource(R.drawable.ic_delete), null); Spacer(Modifier.size(6.dp)); Text(S.removeFromQueue)
+            Icon(painterResource(R.drawable.ic_delete), null); Text(S.removeFromQueue)
         }
     }
 }
@@ -93,7 +87,7 @@ internal fun SelectionBar(
 ) {
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onCancel) { Icon(painterResource(R.drawable.ic_close), S.cancelSelection) }
-        Text(S.selectedCount(count), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(S.selectedCount(count), Modifier.weight(1f), style = MochiTheme.textStyles.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         TextButton(onClick = onSelectAll, enabled = !allSelected) { Text(S.selectAll, maxLines = 1) }
         TextButton(onClick = onInvert) { Text(S.invertSelection, maxLines = 1) }
         actions()
@@ -135,7 +129,7 @@ fun ItemSelectionHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(onClick = { graph.hub.playQueue(picked); selection.clear() }, enabled = any) {
-                Icon(painterResource(R.drawable.ic_play), null); Spacer(Modifier.size(6.dp)); Text(S.playSelected)
+                Icon(painterResource(R.drawable.ic_play), null); Text(S.playSelected)
             }
             if (queueActions) listOf(
                 Triple(R.drawable.ic_skip_next, S.playNext) { graph.hub.playNext(picked) },
@@ -145,10 +139,10 @@ fun ItemSelectionHeader(
                     action()
                     android.widget.Toast.makeText(context, I18n.s.addedToQueue(picked.size), android.widget.Toast.LENGTH_SHORT).show()
                     selection.clear()
-                }, enabled = any) { Icon(painterResource(icon), null); Spacer(Modifier.size(6.dp)); Text(label) }
+                }, enabled = any) { Icon(painterResource(icon), null); Text(label) }
             }
             OutlinedButton(onClick = { adding = picked }, enabled = any) {
-                Icon(painterResource(R.drawable.ic_playlist_add), null); Spacer(Modifier.size(6.dp)); Text(S.addToPlaylist)
+                Icon(painterResource(R.drawable.ic_playlist_add), null); Text(S.addToPlaylist)
             }
             extra(picked)
         }

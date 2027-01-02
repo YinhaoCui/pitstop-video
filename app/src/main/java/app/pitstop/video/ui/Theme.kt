@@ -1,5 +1,10 @@
 package app.pitstop.video.ui
 
+import ui.feice.mochi.theme.MochiTextStyles
+import ui.feice.mochi.theme.darkColorScheme
+import ui.feice.mochi.theme.defaultTextStyles
+import ui.feice.mochi.theme.lightColorScheme
+import ui.feice.mochi.theme.MochiTheme
 import android.annotation.SuppressLint
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -9,15 +14,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
-import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -37,7 +35,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import app.pitstop.video.R
@@ -54,9 +51,11 @@ object Sakura {
     val Pink = Color(0xFFD6336C)
     val PinkLight = Color(0xFFFF8FB5)
     val Night = Color(0xFF141217)
+    /** The dark card on the light theme ([SettingsHero]). */
+    val Plum = Color(0xFF3A1626)
 }
 
-private val NightScheme = darkColorScheme(
+private val NightScheme = darkColorScheme(Sakura.Pink).copy(
     primary = Sakura.PinkLight,
     onPrimary = Color(0xFF3B0A1E),
     primaryContainer = Color(0xFF5A1A33),
@@ -78,11 +77,14 @@ private val NightScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF342F35),
     outline = Color(0xFF877D83),
     outlineVariant = Color(0xFF3D373C),
+    inverseSurface = Color(0xFFECE6EA),
+    inverseOnSurface = Color(0xFF1F1A1D),
+    inversePrimary = Sakura.Pink,
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
 )
 
-private val DayScheme = lightColorScheme(
+private val DayScheme = lightColorScheme(Sakura.Pink).copy(
     primary = Sakura.Pink,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFFFD9E3),
@@ -97,6 +99,9 @@ private val DayScheme = lightColorScheme(
     onSurface = Color(0xFF1F1A1D),
     surfaceVariant = Color(0xFFF2E6EA),
     onSurfaceVariant = Color(0xFF5E5359),
+    inverseSurface = Color(0xFF2A2529),
+    inverseOnSurface = Color.White,
+    inversePrimary = Sakura.PinkLight,
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color(0xFFFCF3F6),
     surfaceContainer = Color(0xFFF8EDF1),
@@ -106,23 +111,18 @@ private val DayScheme = lightColorScheme(
     outlineVariant = Color(0xFFE3D5DB),
 )
 
-private val PitstopShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp),
-)
-
-private fun pitstopType(): Typography {
-    val base = Typography()
+private fun pitstopType(): MochiTextStyles {
+    val base = defaultTextStyles()
     fun TextStyle.w(weight: FontWeight, tracking: Float = letterSpacing.value) = copy(fontWeight = weight, letterSpacing = tracking.sp)
     return base.copy(
         headlineSmall = base.headlineSmall.w(FontWeight.Bold, -0.2f),
         titleLarge = base.titleLarge.w(FontWeight.SemiBold, -0.1f),
         titleMedium = base.titleMedium.w(FontWeight.SemiBold),
         titleSmall = base.titleSmall.w(FontWeight.Medium),
-        labelLarge = base.labelLarge.w(FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.w(FontWeight.Normal, 0f),
+        bodyMedium = base.bodyMedium.w(FontWeight.Normal, 0f),
+        bodySmall = base.bodySmall.w(FontWeight.Normal, 0f),
+        labelLarge = base.labelLarge.w(FontWeight.SemiBold, 0f),
     )
 }
 
@@ -146,7 +146,8 @@ fun PitstopTheme(content: @Composable () -> Unit) {
             }
         }
     }
-    MaterialTheme(colorScheme = if (dark) NightScheme else DayScheme, shapes = PitstopShapes, typography = PitstopTypography, content = content)
+    // The bars are set above: the player page changes them while its picture is under the status bar.
+    MochiTheme(colors = if (dark) NightScheme else DayScheme, textStyles = PitstopTypography, systemBarAppearance = false, content = content)
 }
 
 /** The user's background picture, decoded once at screen size (downsampled to save memory). */
@@ -178,7 +179,7 @@ private fun rememberBackgroundPicture(): ImageBitmap? {
 @Composable
 fun AppBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val picture = rememberBackgroundPicture()
-    val bg = MaterialTheme.colorScheme.background
+    val bg = MochiTheme.colorScheme.background
     Box(modifier.background(bg)) {
         if (picture != null) {
             Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -204,7 +205,7 @@ fun personalPictureId(): Int {
 @Composable
 fun Avatar(size: Dp, modifier: Modifier = Modifier) {
     val personal = personalPictureId()
-    Box(modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)) {
+    Box(modifier.size(size).clip(CircleShape).background(MochiTheme.colorScheme.primaryContainer)) {
         Image(
             painterResource(if (personal != 0) personal else R.drawable.default_avatar), null,
             Modifier.fillMaxSize(), contentScale = ContentScale.Crop,

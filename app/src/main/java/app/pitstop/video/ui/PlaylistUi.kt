@@ -1,10 +1,18 @@
 package app.pitstop.video.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import ui.feice.mochi.basic.MochiCheckbox
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.theme.MochiTheme
 import app.pitstop.video.core.LaterLists
 import app.pitstop.video.core.LibrarySearch
 import androidx.compose.foundation.layout.widthIn
 import app.pitstop.video.core.followTarget
-import app.pitstop.video.core.SourceId
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.pitstop.video.core.S
 import app.pitstop.video.core.I18n
@@ -12,10 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import app.pitstop.video.core.Selection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,23 +29,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +63,6 @@ fun PlaylistsTab(graph: AppGraph) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    var exportAll by remember { mutableStateOf(false) }
     // Multi-select of playlists (long-press one) for bulk delete.
     var selected by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -101,27 +93,19 @@ fun PlaylistsTab(graph: AppGraph) {
                 Icon(painterResource(R.drawable.ic_delete), S.delete)
             }
         } else Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(S.playlistCount(playlists.size), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            // Import from other platforms / files; export playlists or a full backup as a Pitstop file.
-            OutlinedButton(onClick = { importing = true }) { Text(S.importPlaylist) }
-            Spacer(Modifier.size(8.dp))
-            Button(onClick = { creating = true }) { Text(S.newPlaylist) }
-            Box {
-                // Enabled without playlists too: the full backup holds more than playlists.
-                IconButton(onClick = { exportAll = true }) {
-                    Icon(painterResource(R.drawable.ic_share), S.exportAll)
-                }
-                ExportMenu(graph, null, exportAll) { exportAll = false }
+            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                Text(S.playlists, style = MochiTheme.textStyles.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(S.playlistCount(playlists.size), style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant)
             }
+            Button(onClick = { creating = true }) { Text(S.newPlaylist) }
+            // Import from other platforms / files.
+            IconButton(onClick = { importing = true }) { AppIcon(R.drawable.ic_download, S.importPlaylist, tint = MochiTheme.colorScheme.onSurfaceVariant) }
+            // Export playlists or a full backup as a Pitstop file (without playlists too: the backup holds more).
+            ExportMenu(graph, null, S.exportAll)
         }
         // Search every playlist and Watch later / Listen later; results replace the list of playlists.
-        if (sel == null) OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-            placeholder = { Text(S.searchMyLists, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-            trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { query = "" }) { Icon(painterResource(R.drawable.ic_close), S.cancel) } } } else null,
-            singleLine = true,
+        if (sel == null) Field(
+            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), placeholder = S.searchMyLists, icon = R.drawable.ic_search,
         )
         if (sel == null && query.isNotBlank()) {
             BackHandler { query = "" }
@@ -129,47 +113,36 @@ fun PlaylistsTab(graph: AppGraph) {
             return@Column
         }
         if (playlists.isEmpty()) {
-            Text(
-                S.noPlaylists,
-                Modifier.padding(24.dp),
-            )
+            Empty(S.noPlaylists, R.drawable.ic_playlist_play)
         }
-        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = bottomRoom()) {
             items(playlists, key = { it.id }) { p ->
                 val toggle = { sel?.let { selected = Selection.toggle(it, p.id).toList() }; Unit }
                 Row(
                     Modifier.fillMaxWidth().combinedClickable(
                         onClick = { if (sel != null) toggle() else { openId = p.id } },
                         onLongClick = { if (sel != null) toggle() else selected = listOf(p.id) },
-                    ).padding(horizontal = 16.dp, vertical = 14.dp),
+                    ).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (sel != null) Checkbox(checked = p.id in sel, onCheckedChange = { toggle() }, Modifier.size(24.dp))
-                    else Icon(painterResource(R.drawable.ic_playlist_play), null)
+                    if (sel != null) MochiCheckbox(checked = p.id in sel, onCheckedChange = { toggle() })
+                    else PlaylistCover(graph, p, 60.dp)
                     Spacer(Modifier.size(16.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(p.name, style = MaterialTheme.typography.titleMedium)
-                        Text(S.itemCount(p.items), style = MaterialTheme.typography.bodySmall)
+                        Text(p.name, style = MochiTheme.textStyles.titleMedium)
+                        Text(S.itemCount(p.items), style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant)
                     }
                     if (sel == null) IconButton(onClick = { graph.hub.playQueue(p.items) }, enabled = p.items.isNotEmpty()) {
-                        Icon(painterResource(R.drawable.ic_play), S.playAll)
+                        Icon(painterResource(R.drawable.ic_play), S.playAll, tint = MochiTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                HorizontalDivider()
             }
         }
     }
-    if (confirmDelete && sel != null) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text(S.deletePlaylistsConfirm(sel.size)) },
-        text = { Text(S.deleteExplain) },
-        confirmButton = { TextButton(onClick = { graph.playlists.deleteAll(sel); selected = null; confirmDelete = false }) { Text(S.delete) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(S.cancel) } },
-    )
-    if (creating) NameDialog(S.newPlaylist, "", onDismiss = { creating = false }) {
-        openId = graph.playlists.create(it).id
-        creating = false
+    if (confirmDelete && sel != null) AskDialog(S.deletePlaylistsConfirm(sel.size), S.delete, { confirmDelete = false }, text = S.deleteExplain, destructive = true) {
+        graph.playlists.deleteAll(sel); selected = null
     }
+    if (creating) InputDialog(S.newPlaylist, "", S.ok, { creating = false }) { openId = graph.playlists.create(it).id }
 }
 
 /** Songs, videos and live rooms in any playlist or Watch later / Listen later that match [query]. */
@@ -186,16 +159,16 @@ private fun LibraryResults(graph: AppGraph, playlists: List<Playlist>, query: St
     Text(
         if (hits.isEmpty()) S.libraryNoHits else S.libraryHitCount(hits.size),
         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant,
     )
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = bottomRoom()) {
         itemsIndexed(hits, key = { _, h -> "${h.item.source}:${h.item.id}" }) { pos, hit ->
             VideoRow(graph, hit.item, onClick = { graph.hub.playQueue(items, pos) }) {
                 Column(horizontalAlignment = Alignment.End) {
                     PlatformBadge(S.sourceName(hit.item.source))
                     Text(
                         hit.lists.joinToString(" · "), Modifier.padding(top = 2.dp).widthIn(max = 120.dp),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MochiTheme.textStyles.labelSmall, color = MochiTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -208,7 +181,6 @@ private fun LibraryResults(graph: AppGraph, playlists: List<Playlist>, query: St
 private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
     var view by rememberSaveable(p.id, stateSaver = ListViewSaver) { mutableStateOf(ListView()) }
     // Multi-select by place in the playlist; any change to the playlist ends it, so a place never
     // points at a different item than the one that was ticked.
@@ -239,47 +211,49 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
             // remove" moves items), plus Remove from this playlist.
             ItemSelectionHeader(graph, selection, shown.map { "${it.index}" to it.value }) { picked ->
                 OutlinedButton(onClick = { confirmRemove = true }, enabled = picked.isNotEmpty()) {
-                    Icon(painterResource(R.drawable.ic_delete), null); Spacer(Modifier.size(6.dp)); Text(S.remove)
+                    Icon(painterResource(R.drawable.ic_delete), null); Text(S.remove)
                 }
             }
-        } else Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), S.back) }
-            Text(
-                p.name, Modifier.weight(1f).clickable { renaming = true },
-                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Box {
-                IconButton(onClick = { exporting = true }) { Icon(painterResource(R.drawable.ic_share), S.exportPlaylist) }
-                ExportMenu(graph, p, exporting) { exporting = false }
+        } else {
+            PageTitle("", onBack) {
+                SortFilterButton(active = !view.isDefault) { showSortFilter = true }
+                ExportMenu(graph, p, S.exportPlaylist)
+                IconButton(onClick = { confirmDelete = true }) { AppIcon(R.drawable.ic_delete, S.deletePlaylist, tint = MochiTheme.colorScheme.onSurfaceVariant) }
             }
-            IconButton(onClick = { confirmDelete = true }) { Icon(painterResource(R.drawable.ic_delete), S.deletePlaylist) }
-        }
-        if (!selecting) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { graph.hub.playQueue(shownItems) }, enabled = shownItems.isNotEmpty()) {
-                Icon(painterResource(R.drawable.ic_play), null); Spacer(Modifier.size(6.dp)); Text(S.playAll)
+            // The playlist itself: its cover and name, and the button that plays it.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlaylistCover(graph, p, 112.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        p.name, Modifier.clickable { renaming = true }, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MochiTheme.textStyles.headlineSmall, fontWeight = FontWeight.Bold,
+                    )
+                    Text(S.itemCount(p.items), style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { graph.hub.playQueue(shownItems) }, enabled = shownItems.isNotEmpty()) {
+                            Icon(painterResource(R.drawable.ic_play), null); Text(S.playAll, maxLines = 1)
+                        }
+                        OutlinedButton(onClick = { graph.hub.playShuffled(shownItems) }, enabled = shownItems.size > 1) { Icon(painterResource(R.drawable.ic_shuffle), S.shuffle) }
+                    }
+                }
             }
-            OutlinedButton(onClick = { graph.hub.playShuffled(shownItems) }, enabled = shownItems.size > 1) {
-                Icon(painterResource(R.drawable.ic_shuffle), null); Spacer(Modifier.size(6.dp)); Text(S.shuffle)
-            }
-        }
-        if (!selecting) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SortFilterChip(active = !view.isDefault) { showSortFilter = true }
             // Sorted but nothing filtered out: the new order can be kept.
-            if (view.sort != ListSort.DEFAULT && shownItems.size == p.items.size) {
-                TextButton(onClick = { graph.playlists.reorder(p.id, shownItems); view = view.copy(sort = ListSort.DEFAULT) }) { Text(S.keepThisOrder) }
-            }
+            if (view.sort != ListSort.DEFAULT && shownItems.size == p.items.size) TextButton(
+                onClick = { graph.playlists.reorder(p.id, shownItems); view = view.copy(sort = ListSort.DEFAULT) }, Modifier.padding(horizontal = 12.dp),
+            ) { Text(S.keepThisOrder) }
         }
         Spacer(Modifier.height(8.dp))
-        if (p.items.isEmpty()) Text(S.playlistEmpty, Modifier.padding(24.dp))
+        if (p.items.isEmpty()) Empty(S.playlistEmpty, R.drawable.ic_playlist_play)
         val listState = rememberLazyListState()
         val reorder = rememberReorderState(listState)
         // Dragging works in the playlist's own order only (no sort / filter), so rows map 1:1 to places.
         reorder.bind(first = 0, count = p.items.size) { from, to -> graph.playlists.move(p.id, from, to) }
-        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = bottomRoom()) {
             if (shownItems.size < p.items.size) item(key = "hidden") {
                 Text(
                     S.hiddenByFilters(p.items.size - shownItems.size), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant,
                 )
             }
             itemsIndexed(shown, key = { _, it -> "${it.index}:${it.value.source}:${it.value.id}" }) { pos, entry ->
@@ -293,7 +267,7 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
                     return@itemsIndexed
                 }
                 val remove = { graph.playlists.removeAt(p.id, i); removed.add(item.title) { graph.playlists.putBack(p.id, i, item) } }
-                Box(if (view.isDefault) Modifier.reorderable(reorder, i, MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier) { SwipeAway(enabled = true, onRemove = remove) { VideoRow(
+                Box(if (view.isDefault) Modifier.reorderable(reorder, i, MochiTheme.colorScheme.surfaceContainerHigh) else Modifier) { SwipeAway(enabled = true, onRemove = remove) { VideoRow(
                     // Long-press starts multi-select; its bar has the item menu (Add to playlist) too.
                     graph, item, onClick = { graph.hub.playQueue(shownItems, pos) }, onLongClick = { selection.start("$i") },
                     modifier = Modifier.removeAction(S.removeFromPlaylist, onRemove = remove),
@@ -308,59 +282,53 @@ private fun PlaylistDetail(graph: AppGraph, p: Playlist, onBack: () -> Unit) {
     }
     UndoBar(removed.titles, removed::undo, removed::forget, Modifier.align(Alignment.BottomCenter))
     }
-    if (confirmRemove) AlertDialog(
-        onDismissRequest = { confirmRemove = false },
-        title = { Text(S.removeSelectedConfirm(pickedPlaces.size)) },
-        confirmButton = {
-            TextButton(onClick = { graph.playlists.removeAll(p.id, pickedPlaces); selection.clear(); confirmRemove = false }) { Text(S.remove) }
-        },
-        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(S.cancel) } },
-    )
-    if (renaming) NameDialog(S.renamePlaylist, p.name, onDismiss = { renaming = false }) {
-        graph.playlists.rename(p.id, it)
-        renaming = false
+    if (confirmRemove) AskDialog(S.removeSelectedConfirm(pickedPlaces.size), S.remove, { confirmRemove = false }, destructive = true) {
+        graph.playlists.removeAll(p.id, pickedPlaces); selection.clear()
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text(S.deleteConfirm(p.name)) },
-        text = { Text(S.deleteExplain) },
-        confirmButton = { TextButton(onClick = { graph.playlists.delete(p.id); confirmDelete = false; onBack() }) { Text(S.delete) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(S.cancel) } },
-    )
+    if (renaming) InputDialog(S.renamePlaylist, p.name, S.ok, { renaming = false }) { graph.playlists.rename(p.id, it) }
+    // Left once the window is gone, so it closes before its page does.
+    var deleted by remember { mutableStateOf(false) }
+    if (confirmDelete) AskDialog(S.deleteConfirm(p.name), S.delete, { confirmDelete = false; if (deleted) { graph.playlists.delete(p.id); onBack() } }, text = S.deleteExplain, destructive = true) { deleted = true }
+}
+
+/** The covers of a playlist's first items, or a note for an empty one. */
+@Composable
+private fun PlaylistCover(graph: AppGraph, p: Playlist, size: androidx.compose.ui.unit.Dp) {
+    val first = p.items.firstOrNull()
+    val art by produceState(first?.let(graph.thumbnails::cached), first) { value = first?.let { graph.thumbnails.load(it, 400) } }
+    Box(Modifier.size(size).clip(if (size > 80.dp) MochiTheme.shapes.large else MochiTheme.shapes.medium).background(MochiTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+        art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            ?: AppIcon(R.drawable.ic_playlist_play, null, tint = MochiTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** What's queued (including the parts of a multi-part Bilibili video); tap one to jump to it. */
 @Composable
 fun QueueDialog(graph: AppGraph, onDismiss: () -> Unit) {
     val s by graph.hub.state.collectAsStateWithLifecycle()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (s.queue.isEmpty()) S.queue else S.queueCount(s.index + 1, s.queue.size)) },
-        text = {
-            if (s.queue.isEmpty()) {
-                Text(S.nothingQueuedPhone)
-            } else {
-                val listState = rememberLazyListState()
-                val reorder = rememberReorderState(listState)
-                reorder.bind(first = 1, count = s.queue.size, onMove = graph.hub::moveInQueue)
-                // Keys are queue places: a queue change (parts expanding, a removal) ends the selection.
-                val selection = rememberItemSelection(s.queue)
-                ExploreAtEnd(graph, listState, s.endless)
-                Column {
-                    QueueSelectionHeader(graph, selection, s.queue)
-                    LazyColumn(Modifier.heightIn(max = 480.dp), state = listState) {
-                        item(key = "head") { if (!selection.active) QueueHeader() }
-                        itemsIndexed(s.queue, key = { i, it -> "$i:${it.id}:${it.part}" }) { i, item ->
-                            QueueRow(graph, item, i, s.index, s.queue.size, reorder, onPlay = { graph.hub.jumpTo(i); onDismiss() }, selection = selection)
-                        }
-                        if (s.endless) item(key = "more") { MoreFooter(s.loadingMore) }
-                    }
-                    QueueUndoBar(graph)
+    AppFixedSheet(if (s.queue.isEmpty()) S.queue else S.queueCount(s.index + 1, s.queue.size), onDismiss) { close ->
+        if (s.queue.isEmpty()) {
+            Text(S.nothingQueuedPhone, Modifier.padding(24.dp))
+            return@AppFixedSheet
+        }
+        val listState = rememberLazyListState()
+        val reorder = rememberReorderState(listState)
+        reorder.bind(first = 1, count = s.queue.size, onMove = graph.hub::moveInQueue)
+        // Keys are queue places: a queue change (parts expanding, a removal) ends the selection.
+        val selection = rememberItemSelection(s.queue)
+        ExploreAtEnd(graph, listState, s.endless)
+        QueueSelectionHeader(graph, selection, s.queue)
+        Box(Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                item(key = "head") { if (!selection.active) QueueHeader() }
+                itemsIndexed(s.queue, key = { i, it -> "$i:${it.id}:${it.part}" }) { i, item ->
+                    QueueRow(graph, item, i, s.index, s.queue.size, reorder, onPlay = { graph.hub.jumpTo(i); close() }, selection = selection)
                 }
+                if (s.endless) item(key = "more") { MoreFooter(s.loadingMore) }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(S.close) } },
-    )
+            QueueUndoBar(graph, Modifier.align(Alignment.BottomCenter))
+        }
+    }
 }
 
 /**
@@ -426,121 +394,66 @@ private fun ItemMenuDialog(
     var creating by remember { mutableStateOf(false) }
     val ready = songs.isNotEmpty()
     if (creating) {
-        NameDialog(S.newPlaylist, newName, onDismiss = onDismiss) {
-            graph.playlists.create(it, songs)
-            onDismiss()
-        }
+        InputDialog(S.newPlaylist, newName, S.ok, onDismiss) { graph.playlists.create(it, songs) }
         return
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        // The item's menu: queue, download, then the playlists to add it to.
-        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                author?.let { Text(it, maxLines = 1, style = MaterialTheme.typography.bodySmall) }
-                status?.let { (text, isError) ->
-                    Text(
-                        text, style = MaterialTheme.typography.bodySmall,
-                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    )
+    val context = LocalContext.current
+    fun toast(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    AppSheet(S.moreOptions, onDismiss) { close ->
+        @Composable
+        fun Act(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) = MochiListRow(
+            label, onClick = onClick, enabled = enabled, colors = settingsColors(), leading = { AppIcon(icon, null, tint = MochiTheme.colorScheme.onSurfaceVariant) },
+        )
+        // What this is about, large; then what can be done with it, then the playlists.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            songs.firstOrNull()?.let { first ->
+                val art by produceState(graph.thumbnails.cached(first), first) { value = graph.thumbnails.load(first) }
+                Box(Modifier.size(72.dp).clip(MochiTheme.shapes.large).background(MochiTheme.colorScheme.surfaceContainerHighest)) {
+                    art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 }
-                // Queue: a folder queues the songs inside it.
-                val context = LocalContext.current
-                listOf(
-                    Triple(R.drawable.ic_skip_next, S.playNext) { graph.hub.playNext(songs) },
-                    Triple(R.drawable.ic_playlist_play, S.addToQueue) { graph.hub.addToQueue(songs) },
-                ).forEach { (icon, label, action) ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = ready) {
-                            action()
-                            android.widget.Toast.makeText(context, I18n.s.addedToQueue(songs.size), android.widget.Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        }.padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(12.dp))
-                        Text(label, color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                // Follow the creator / streamer (this used to be Star).
-                star?.let { item -> graph.source(item.source).followTarget(item) }?.let { target ->
-                    val creators by graph.creators.creators.collectAsStateWithLifecycle()
-                    val isFollowed = creators.any { it.source == target.source && it.id == target.id }
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            graph.creators.toggle(target)
-                            val msg = if (isFollowed) I18n.s.unfollowedName(target.name) else I18n.s.followedName(target.name)
-                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        }.padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(R.drawable.ic_person), null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            "${if (isFollowed) S.unfollow else S.follow} · ${target.name}",
-                            color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (ready) {
-                    val later by graph.later.items.collectAsStateWithLifecycle()
-                    val inLater = songs.all { LaterLists.contains(later.of(LaterLists.idFor(it)), it) }
-                    val name = S.laterAction(songs, inList = false)
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            if (inLater) graph.later.remove(songs) else graph.later.add(songs)
-                            val msg = if (inLater) I18n.s.removedFromLater(name) else I18n.s.addedToLater(name)
-                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        }.padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(R.drawable.ic_schedule), null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(12.dp))
-                        Text(S.laterAction(songs, inLater), color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                if (onDownload != null) {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(onClick = onDownload).padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(painterResource(R.drawable.ic_download), null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(12.dp))
-                        Text(S.download, color = MaterialTheme.colorScheme.primary)
-                    }
-                    HorizontalDivider()
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(S.addToPlaylist, style = MaterialTheme.typography.titleSmall)
-                playlists.forEach { p ->
-                    val already = ready && songs.all { PlaylistOps.contains(p, it) }
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = ready && !already) { graph.playlists.addAll(p.id, songs); onDismiss() }
-                            .padding(vertical = 12.dp),
-                    ) {
-                        Text(p.name, Modifier.weight(1f))
-                        Text(if (already) S.added else "${p.items.size}", style = MaterialTheme.typography.bodySmall)
-                    }
+                Spacer(Modifier.width(14.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.titleLarge, fontWeight = FontWeight.Bold)
+                author?.let { Hint(it) }
+                status?.let { (text, isError) -> Hint(text, color = if (isError) MochiTheme.colorScheme.error else MochiTheme.colorScheme.primary) }
+            }
+        }
+        SettingsSection {
+            // Queue: a folder queues the songs inside it.
+            Act(R.drawable.ic_skip_next, S.playNext, ready) { graph.hub.playNext(songs); toast(I18n.s.addedToQueue(songs.size)); close() }
+            Act(R.drawable.ic_playlist_play, S.addToQueue, ready) { graph.hub.addToQueue(songs); toast(I18n.s.addedToQueue(songs.size)); close() }
+            if (ready) {
+                val later by graph.later.items.collectAsStateWithLifecycle()
+                val inLater = songs.all { LaterLists.contains(later.of(LaterLists.idFor(it)), it) }
+                val name = S.laterAction(songs, inList = false)
+                Act(R.drawable.ic_schedule, S.laterAction(songs, inLater)) {
+                    if (inLater) graph.later.remove(songs) else graph.later.add(songs)
+                    toast(if (inLater) I18n.s.removedFromLater(name) else I18n.s.addedToLater(name))
+                    close()
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { creating = true }, enabled = ready) { Text(S.newPlaylist) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
-    )
-}
-
-@Composable
-private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text(S.name) }) },
-        confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text(S.ok) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
-    )
+            // Follow the creator / streamer (this used to be Star).
+            star?.let { item -> graph.source(item.source).followTarget(item) }?.let { target ->
+                val creators by graph.creators.creators.collectAsStateWithLifecycle()
+                val isFollowed = creators.any { it.source == target.source && it.id == target.id }
+                Act(R.drawable.ic_person, "${if (isFollowed) S.unfollow else S.follow} · ${target.name}") {
+                    graph.creators.toggle(target)
+                    toast(if (isFollowed) I18n.s.unfollowedName(target.name) else I18n.s.followedName(target.name))
+                    close()
+                }
+            }
+            if (onDownload != null) Act(R.drawable.ic_download, S.download, onClick = onDownload)
+        }
+        SettingsSection(header = S.addToPlaylist) {
+            Act(R.drawable.ic_playlist_add, S.newPlaylist, ready) { creating = true }
+            playlists.forEach { p ->
+                val already = ready && songs.all { PlaylistOps.contains(p, it) }
+                MochiListRow(
+                    p.name, onClick = { graph.playlists.addAll(p.id, songs); close() }, enabled = ready && !already,
+                    value = if (already) S.added else "${p.items.size}", colors = settingsColors(),
+                )
+            }
+        }
+    }
 }

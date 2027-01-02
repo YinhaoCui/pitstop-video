@@ -1,5 +1,7 @@
 package app.pitstop.video.ui
 
+import kotlinx.coroutines.flow.first
+import ui.feice.mochi.theme.MochiTheme
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -8,17 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -53,7 +45,6 @@ import kotlinx.coroutines.coroutineScope
  * ones that are off air (greyed). The platform is asked when the list opens and on pull-to-refresh;
  * nothing is checked in the background.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FollowingList(graph: AppGraph, source: VideoSource, reloadKey: Any?) {
     val context = LocalContext.current
@@ -72,29 +63,33 @@ fun FollowingList(graph: AppGraph, source: VideoSource, reloadKey: Any?) {
         }
         refreshing = false
     }
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true; reload++ }, modifier = Modifier.fillMaxSize()) {
-        val r = rooms
+    val r = rooms
+    if (r == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+        return
+    }
+    RefreshList(androidx.compose.foundation.lazy.rememberLazyListState(), onRefresh = { refreshing = true; reload++; androidx.compose.runtime.snapshotFlow { refreshing }.first { !it } }) {
         when {
-            r == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            r.isFailure -> LazyColumn(Modifier.fillMaxSize()) {
+            r.isFailure -> {
                 item {
                     Column(Modifier.padding(24.dp)) {
-                        Text(r.exceptionOrNull()?.message ?: S.nothingHere, color = MaterialTheme.colorScheme.error)
+                        Text(r.exceptionOrNull()?.message ?: S.nothingHere, color = MochiTheme.colorScheme.error)
                         TextButton(onClick = { reload++ }) { Text(S.retry) }
                     }
                 }
             }
-            r.getOrNull().isNullOrEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+            r.getOrNull().isNullOrEmpty() -> {
                 item { Text(S.noFollowing, Modifier.padding(24.dp)) }
             }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> {
                 items(r.getOrDefault(emptyList()), key = { it.creator.id }) { room ->
                     val item = room.item
                     val unfollow: @Composable () -> Unit = {
                         // Account follows are changed on the platform, not here.
-                        if (!room.fromAccount) FilledTonalButton(onClick = { graph.creators.toggle(room.creator) }) { Text(S.followed) }
+                        if (!room.fromAccount) OutlinedButton(onClick = { graph.creators.toggle(room.creator) }) { Text(S.followed) }
                     }
-                    if (room.live && item != null) {
+                    if (room === r.getOrNull()?.firstOrNull() && room.live && item != null) LeadCard(graph, item, { graph.hub.playQueue(listOf(item)) }, label = S.live)
+                    else if (room.live && item != null) {
                         VideoRow(graph, item, onClick = { graph.hub.playQueue(listOf(item)) }, trailing = unfollow)
                     } else {
                         Row(
@@ -103,16 +98,16 @@ fun FollowingList(graph: AppGraph, source: VideoSource, reloadKey: Any?) {
                                 .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val grey = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            val grey = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                             Icon(painterResource(R.drawable.ic_person), null, tint = grey)
                             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                                 Text(
                                     room.creator.name.ifBlank { room.creator.id }, color = grey, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+                                    overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.titleSmall,
                                 )
                                 Text(
                                     if (room.fromAccount) "${S.notLive} · ${S.followedInAccount}" else S.notLive,
-                                    color = grey, style = MaterialTheme.typography.bodySmall,
+                                    color = grey, style = MochiTheme.textStyles.bodySmall,
                                 )
                             }
                             unfollow()
@@ -134,16 +129,9 @@ fun FollowDialog(graph: AppGraph, item: VideoItem, onDismiss: () -> Unit) {
     }
     val saved by graph.creators.creators.collectAsStateWithLifecycle()
     val isFollowed = saved.any { it.source == creator.source && it.id == creator.id }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(creator.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        text = { Text("${S.sourceName(item.source)} · ${if (isFollowed) S.followed else S.followStreamer}") },
-        confirmButton = {
-            TextButton(onClick = { graph.creators.toggle(creator); onDismiss() }) {
-                Text(if (isFollowed) S.unfollowStreamer else S.followStreamer)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
+    AskDialog(
+        creator.name, if (isFollowed) S.unfollowStreamer else S.followStreamer, onDismiss, destructive = isFollowed,
+        text = S.sourceName(item.source) + if (isFollowed) " · ${S.followed}" else "", onConfirm = { graph.creators.toggle(creator) },
     )
 }
 

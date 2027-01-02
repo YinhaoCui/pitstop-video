@@ -1,19 +1,15 @@
 package app.pitstop.video.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.theme.MochiTheme
 import android.content.Intent
 import android.os.Build
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,32 +37,22 @@ fun ErrorLogSection() {
         runCatching { context.startActivity(Intent.createChooser(send, null)) }
         Unit
     }
-    HorizontalDivider()
-    ExpandRow(S.errorLog, if (entries.isEmpty()) S.errorLogEmpty else S.errorLogCount(entries.size)) {
-        Text(S.errorLogText, style = MaterialTheme.typography.bodySmall)
-        if (entries.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { open = true }) { Text(S.errorLogView) }
-            OutlinedButton(onClick = share) { Text(S.errorLogShare) }
-            TextButton(onClick = ErrorLog::clear) { Text(S.clearHistory) }
-        }
+    SettingsSection(footer = S.errorLogText) {
+        MochiListRow(
+            S.errorLog, subtitle = if (entries.isEmpty()) S.errorLogEmpty else S.errorLogCount(entries.size), chevron = entries.isNotEmpty(),
+            onClick = if (entries.isEmpty()) null else ({ open = true }), colors = settingsColors(),
+        )
     }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text(S.errorLog) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(entries) { ErrorRow(it) }
-            }
-        },
-        confirmButton = { TextButton(onClick = { open = false }) { Text(S.close) } },
-        dismissButton = { TextButton(onClick = share) { Text(S.errorLogShare) } },
-    )
+    if (open) AppListSheet(S.errorLog, { open = false }, action = { MochiButton(share, style = MochiButtonStyle.Tonal, minHeight = 40.dp) { Text(S.errorLogShare) } }) {
+        items(entries) { ErrorRow(it) }
+        item { MochiButton(ErrorLog::clear, Modifier.fillMaxWidth().padding(top = 12.dp), style = MochiButtonStyle.Outlined) { Text(S.clearHistory) } }
+    }
 }
 
 @Composable
 private fun ErrorRow(e: ErrorEntry) {
-    Column {
-        Text("${ErrorLog.formatTime(e.atMs)} · ${e.where} · ${e.action}", style = MaterialTheme.typography.labelMedium)
-        Text(e.message, style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Text(e.message, style = MochiTheme.textStyles.subhead)
+        Hint("${ErrorLog.formatTime(e.atMs)} · ${e.where} · ${e.action}")
     }
 }

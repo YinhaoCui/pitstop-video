@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -9,8 +10,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -223,11 +222,11 @@ internal fun SwipeAway(enabled: Boolean, onRemove: () -> Unit, content: @Composa
     val shift = remember { Animatable(0f) }
     Box {
         if (shift.value != 0f) Box(
-            Modifier.matchParentSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
+            Modifier.matchParentSize().background(MochiTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
             contentAlignment = if (shift.value > 0) Alignment.CenterStart else Alignment.CenterEnd,
-        ) { Icon(painterResource(R.drawable.ic_delete), null, tint = MaterialTheme.colorScheme.onErrorContainer) }
+        ) { Icon(painterResource(R.drawable.ic_delete), null, tint = MochiTheme.colorScheme.onErrorContainer) }
         // Opaque only while it moves: at rest the page's own background shows.
-        val ground = if (shift.value != 0f) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier
+        val ground = if (shift.value != 0f) Modifier.background(MochiTheme.colorScheme.surface) else Modifier
         Box(
             Modifier.graphicsLayer { translationX = shift.value }.then(ground).then(
                 if (!enabled) Modifier else Modifier.pointerInput(Unit) {

@@ -1,5 +1,12 @@
 package app.pitstop.video.ui
 
+import kotlinx.coroutines.flow.first
+import ui.feice.mochi.basic.MochiRefreshIndicator
+import ui.feice.mochi.basic.MochiSurface
+import ui.feice.mochi.basic.mochiRefreshHold
+import ui.feice.mochi.basic.rememberMochiRefreshState
+import ui.feice.mochi.effect.overscroll.rememberMochiOverscrollEffect
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,19 +27,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,8 +52,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pitstop.video.AppGraph
 import app.pitstop.video.R
@@ -110,7 +101,6 @@ private object ListMemory {
  * next page whenever the end scrolls into view. Pages that add nothing new are skipped; three in a row
  * end the list. [loadKey] restarts it (another feed, category, search ...).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PagedVideoList(
     graph: AppGraph,
@@ -127,6 +117,8 @@ internal fun PagedVideoList(
     playlist: Boolean = false,
     /** A following feed or a creator's videos ([playsInOrder]): the queue is this list, page after page. */
     inOrder: Boolean = false,
+    /** The first item large ([LeadCard]), so the page has a place to start. */
+    lead: Boolean = false,
 ) {
     var reload by remember(loadKey) { mutableIntStateOf(0) }
     // Pull-to-refresh: the list stays on screen while its first page loads again.
@@ -190,9 +182,9 @@ internal fun PagedVideoList(
     var following by remember { mutableStateOf<VideoItem?>(null) }
     following?.let { FollowDialog(graph, it) { following = null } }
     when (val l = load) {
-        LoadState.Loading -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        LoadState.Loading -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
         is LoadState.Failed -> Column(modifier.fillMaxWidth().padding(24.dp)) {
-            Text(l.message, color = MaterialTheme.colorScheme.error)
+            Text(l.message, color = MochiTheme.colorScheme.error)
             Spacer(Modifier.height(8.dp))
             Button(onClick = { reload++ }) { Text(S.retry) }
         }
@@ -207,22 +199,17 @@ internal fun PagedVideoList(
           if (shown.isEmpty() && l.next == null) {
             Column(modifier.padding(24.dp)) {
                 Text(S.nothingHere)
-                if (visible.isNotEmpty()) Text(S.hiddenByFilters(visible.size), style = MaterialTheme.typography.bodySmall)
+                if (visible.isNotEmpty()) Text(S.hiddenByFilters(visible.size), style = MochiTheme.textStyles.bodySmall)
             }
           } else Column(modifier.fillMaxSize()) {
            ItemSelectionHeader(graph, selection, shown.mapIndexedNotNull { i, it -> if (source.isFolder(it)) null else "$i:${it.id}" to it })
            // Swipe down at the top to load the list again (new recommendations on a recommended feed).
-           PullToRefreshBox(
-               isRefreshing = refreshing,
-               onRefresh = { if (!refreshing) { refreshing = true; reload++ } },
-               modifier = Modifier.fillMaxSize(),
-           ) {
-           LazyColumn(Modifier.fillMaxSize(), state = listState) {
+           RefreshList(listState, onRefresh = { refreshing = true; reload++; androidx.compose.runtime.snapshotFlow { refreshing }.first { !it } }) {
             val hidden = visible.size - shown.size
             if (hidden > 0) item(key = "hidden") {
                 Text(
                     S.hiddenByFilters(hidden), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant,
                 )
             }
             itemsIndexed(shown, key = { i, it -> "$i:${it.id}" }) { i, item ->
@@ -247,13 +234,19 @@ internal fun PagedVideoList(
                     source.supportsFollowing -> ({ following = item })
                     else -> onCreator?.takeIf { item.authorId != null && source.supportsCreators }?.let { { it(item) } }
                 }
+                if (lead && i == 0 && !isFolder && !selection.active) {
+                    LeadCard(graph, item, onClick, onLongClick = { selection.longPress(key) }) {
+                        if (onAdd != null) IconButton(onClick = { onAdd(item) }) { AppIcon(R.drawable.ic_more, S.addToPlaylist) }
+                    }
+                    return@itemsIndexed
+                }
                 VideoRow(
                     graph, item, onClick = onClick, onAuthor = openCreator,
                     onLongClick = if (isFolder) onAdd?.let { a -> { if (!selection.active) a(item) } } else ({ selection.longPress(key) }),
                     selected = if (selection.active && !isFolder) selection.isSelected(key) else null,
                 ) {
                     if (onAdd != null && !selection.active) IconButton(onClick = { onAdd(item) }) {
-                        Icon(painterResource(R.drawable.ic_playlist_add), S.addToPlaylist)
+                        AppIcon(R.drawable.ic_more, S.addToPlaylist, tint = MochiTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -261,19 +254,29 @@ internal fun PagedVideoList(
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     if (l.moreFailed != null) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(l.moreFailed, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            Text(l.moreFailed, color = MochiTheme.colorScheme.error, style = MochiTheme.textStyles.bodySmall)
                             Button(onClick = { load = l.copy(moreFailed = null); moreTry++ }) { Text(S.retry) }
                         }
                     } else {
-                        CircularProgressIndicator(Modifier.size(28.dp))
+                        Spinner(size = 28.dp)
                         LaunchedEffect(l, moreTry) { loadMore(l) }
                     }
                 }
             }
            }
-           }
           }
         }
+    }
+}
+
+/** A list that loads again when it is pulled down at its top; [onRefresh] returns when that is done. */
+@Composable
+internal fun RefreshList(state: LazyListState, onRefresh: suspend () -> Unit, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    val overscroll = rememberMochiOverscrollEffect()
+    val refresh = rememberMochiRefreshState(overscroll, state, onRefresh)
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().mochiRefreshHold(refresh), state = state, contentPadding = bottomRoom(), overscrollEffect = overscroll, content = content)
+        MochiRefreshIndicator(refresh, Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -303,6 +306,8 @@ internal class SearchState(open: Boolean = false, query: String = "", active: St
 /** Every platform's search: its results are still there after a look at another platform or page. */
 internal class Searches(val all: MutableMap<SourceId, SearchState> = mutableMapOf()) {
     /** The search of platform [id], shown now. Leaving the platform hides its field, so no keyboard waits on coming back. */
+    fun peek(id: SourceId): SearchState = all.getOrPut(id) { SearchState() }
+
     @Composable
     fun of(id: SourceId): SearchState {
         val search = remember(this, id) { all.getOrPut(id) { SearchState() } }
@@ -356,21 +361,21 @@ internal fun SearchField(source: VideoSource, query: String, onQuery: (String) -
     }
     Column {
         // About as tall as the chips it covers (a Material text field is at least 56 dp).
-        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-        val style = MaterialTheme.typography.bodyMedium
+        val quiet = MochiTheme.colorScheme.onSurfaceVariant
+        val style = MochiTheme.textStyles.bodyMedium
         androidx.compose.foundation.text.BasicTextField(
             value = query,
             onValueChange = onQuery,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                 .focusRequester(focus).onFocusChanged { focused = it.isFocused },
             singleLine = true,
-            textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+            textStyle = style.copy(color = MochiTheme.colorScheme.onSurface),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MochiTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit(query) }),
         ) { field ->
             Row(
-                Modifier.heightIn(min = 40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp),
+                Modifier.heightIn(min = 40.dp).clip(CircleShape).background(MochiTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(painterResource(R.drawable.ic_search), null, Modifier.size(18.dp), tint = quiet)
@@ -390,25 +395,20 @@ internal fun SearchField(source: VideoSource, query: String, onQuery: (String) -
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(S.recentSearches, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                history.forEach { h -> AssistChip(onClick = { submit(h) }, label = { Text(h, maxLines = 1) }) }
+                Text(S.recentSearches, style = MochiTheme.textStyles.labelMedium, color = MochiTheme.colorScheme.onSurfaceVariant)
+                history.forEach { h -> Chip(h) { submit(h) } }
                 TextButton(onClick = Settings::clearSearchHistory) { Text(S.clearHistory) }
             }
         }
         if (suggestions.isNotEmpty()) {
-            Surface(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 2.dp,
-            ) {
+            MochiSurface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = MochiTheme.shapes.large, color = MochiTheme.colorScheme.surfaceContainerHigh) {
                 Column {
                     suggestions.forEach { s ->
                         Row(
                             Modifier.fillMaxWidth().clickable { submit(s) }.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(painterResource(R.drawable.ic_search), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(painterResource(R.drawable.ic_search), null, Modifier.size(16.dp), tint = MochiTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.size(10.dp))
                             Text(s, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -430,47 +430,27 @@ internal fun CategoryDialog(
     onDismiss: () -> Unit,
 ) {
     var filter by remember { mutableStateOf("") }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.85f),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Column(Modifier.padding(top = 20.dp, bottom = 8.dp)) {
-                Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${S.sourceName(source.id)} · ${S.allCategories}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), S.done) }
-                }
-                if (categories.size > 12) OutlinedTextField(
-                    value = filter, onValueChange = { filter = it }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    placeholder = { Text(S.filterCategories) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-                )
-                val shown = categories.filter { filter.isBlank() || it.title.contains(filter.trim(), ignoreCase = true) || it.group?.contains(filter.trim(), ignoreCase = true) == true }
-                if (shown.isEmpty()) Text(S.noCategories, Modifier.padding(24.dp))
-                // Keep the platform's order; a heading whenever the group changes.
-                val rows = remember(shown) {
-                    buildList<Any> {
-                        var group: String? = null
-                        shown.forEach { c ->
-                            if (c.group != null && c.group != group) add(c.group)
-                            group = c.group
-                            add(c)
-                        }
-                    }
-                }
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows) { row ->
-                        when (row) {
-                            is String -> {
-                                HorizontalDivider(Modifier.padding(top = 6.dp))
-                                Text(row, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                            }
-                            is Category -> CategoryRow(graph, source, row, row.key == selected) { onPick(row) }
-                        }
-                    }
-                }
+    val shown = categories.filter { filter.isBlank() || it.title.contains(filter.trim(), ignoreCase = true) || it.group?.contains(filter.trim(), ignoreCase = true) == true }
+    // Keep the platform's order; a heading whenever the group changes.
+    val rows = remember(shown) {
+        buildList<Any> {
+            var group: String? = null
+            shown.forEach { c ->
+                if (c.group != null && c.group != group) add(c.group)
+                group = c.group
+                add(c)
+            }
+        }
+    }
+    AppListSheet("${S.sourceName(source.id)} · ${S.allCategories}", onDismiss) {
+        if (categories.size > 12) item(key = "filter") {
+            Field(filter, { filter = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), placeholder = S.filterCategories, icon = R.drawable.ic_search)
+        }
+        if (shown.isEmpty()) item(key = "none") { Text(S.noCategories, Modifier.padding(vertical = 24.dp)) }
+        items(rows) { row ->
+            when (row) {
+                is String -> Text(row, Modifier.padding(top = 20.dp, bottom = 6.dp), style = MochiTheme.textStyles.titleLarge)
+                is Category -> CategoryRow(graph, source, row, row.key == selected) { onPick(row) }
             }
         }
     }
@@ -479,21 +459,21 @@ internal fun CategoryDialog(
 @Composable
 private fun CategoryRow(graph: AppGraph, source: VideoSource, c: Category, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(MochiTheme.shapes.medium).clickable(onClick = onClick)
+            .background(if (selected) MochiTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         c.thumbnailUrl?.let { url ->
             val art by produceState<android.graphics.Bitmap?>(null, url) {
                 value = graph.thumbnails.load(VideoItem(source.id, "cat:$url", c.title, thumbnailUrl = url), 96)
             }
-            Box(Modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+            Box(Modifier.size(36.dp).clip(MochiTheme.shapes.small).background(MochiTheme.colorScheme.surfaceContainerHighest)) {
                 art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
             Spacer(Modifier.size(12.dp))
         }
-        Text(c.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        Text(c.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.bodyLarge)
     }
 }
 
@@ -533,24 +513,24 @@ internal fun EverywhereResults(
     }
     Column(Modifier.fillMaxSize()) {
     ItemSelectionHeader(graph, selection, selectable)
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = bottomRoom()) {
         sources.filter { it.supportsSearch }.forEach { s ->
             item(key = "h:${s.id}") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(S.sourceName(s.id), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(S.sourceName(s.id), Modifier.weight(1f), style = MochiTheme.textStyles.titleLarge)
                     TextButton(onClick = { onMore(s) }) { Text(S.moreResults) }
                 }
             }
             val r = results[s.id]
             when {
                 r == null -> item(key = "l:${s.id}") {
-                    Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+                    Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { Spinner(size = 24.dp) }
                 }
                 r.isFailure -> item(key = "e:${s.id}") {
-                    Text(r.exceptionOrNull()?.message ?: S.nothingHere, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text(r.exceptionOrNull()?.message ?: S.nothingHere, Modifier.padding(horizontal = 16.dp), color = MochiTheme.colorScheme.error, style = MochiTheme.textStyles.bodySmall)
                 }
                 r.getOrNull().isNullOrEmpty() -> item(key = "n:${s.id}") {
-                    Text(S.nothingHere, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+                    Text(S.nothingHere, Modifier.padding(horizontal = 16.dp), style = MochiTheme.textStyles.bodySmall)
                 }
                 else -> {
                     val items = r.getOrDefault(emptyList())

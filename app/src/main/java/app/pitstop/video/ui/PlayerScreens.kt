@@ -1,10 +1,12 @@
 package app.pitstop.video.ui
 
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiProgressBar
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -25,18 +27,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.ColumnScope
 import app.pitstop.video.core.VideoItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,49 +64,6 @@ import app.pitstop.video.AppGraph
 import app.pitstop.video.R
 import app.pitstop.video.core.S
 import app.pitstop.video.core.Creator
-
-/**
- * Narrow phones: a slim bar pinned under the library while something plays. Tapping it opens the
- * full player screen; the buttons control playback without leaving the library.
- */
-@Composable
-fun MiniPlayer(graph: AppGraph, onOpen: () -> Unit) {
-    val s by graph.hub.state.collectAsStateWithLifecycle()
-    val item = s.current ?: return
-    val art by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item) }
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .swipeMiniPlayer(onOpen, if (s.soloLive) null else graph.hub::skipInList)
-            .clickable(onClick = onOpen),
-    ) {
-        if (s.loading || s.buffering) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(44.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center,
-            ) {
-                art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    ?: Icon(painterResource(if (s.isMusic) R.drawable.ic_music else R.drawable.ic_video), null)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                val sub = s.error ?: item.author.orEmpty()
-                if (sub.isNotEmpty()) Text(
-                    sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                    color = if (s.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = graph.hub::togglePause) {
-                Icon(painterResource(if (s.wantsToPlay) R.drawable.ic_pause else R.drawable.ic_play), S.playPause)
-            }
-            // A stream playing on its own has nothing next.
-            if (!s.soloLive) IconButton(onClick = { graph.hub.skipInList(1) }) { Icon(painterResource(R.drawable.ic_skip_next), S.next) }
-        }
-    }
-}
 
 /**
  * Narrow phones: the player on its own screen, closed with the arrow, Back or a pull down on the picture, cover or title bar ([drag]). Below the controls the
@@ -156,7 +107,7 @@ internal fun PlayerScreen(graph: AppGraph, songTab: MutableIntState, liveTab: Mu
         ) }
         else Row(Modifier.fillMaxWidth().songGestures(null, drag).padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_arrow_down), S.back) }
-            Text(S.nowPlaying, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(S.nowPlaying, Modifier.weight(1f), style = MochiTheme.textStyles.titleMedium)
             // The player's ⋮ menu, outside the picture (songs and the car keep theirs in the button row).
             // A live room's own quality / line menu, beside the title (like the platform's app).
             s.liveOptions?.let { LiveOptionChips(graph, it) }
@@ -187,14 +138,7 @@ internal fun PlayerScreen(graph: AppGraph, songTab: MutableIntState, liveTab: Mu
                 )
             }
             if (music) item(key = "tabs") {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    listOf(S.lyrics, S.queueCount(s.index + 1, s.queue.size)).forEachIndexed { i, label ->
-                        SegmentedButton(
-                            selected = tab == i, onClick = { tab = i },
-                            shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {},
-                        ) { Text(label, maxLines = 1) }
-                    }
-                }
+                Segments(tab, { tab = it }, persistentListOf(S.lyrics, S.queueCount(s.index + 1, s.queue.size)), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
             }
             if (!showQueue) {
                 item(key = "lyrics") { PhoneLyrics(graph, s, lyricsStyle) }
@@ -253,20 +197,13 @@ private fun ColumnScope.LiveBelowPlayer(
     if (videoAbove) VideoBelow(graph, graph.hub.state.collectAsStateWithLifecycle().value, onCreator)
     else NowPlayingCard(graph, onFullscreen = onFullscreen, menuInHeader = true)
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            listOf(S.liveChat, S.liveFollowingTab).forEachIndexed { i, label ->
-                SegmentedButton(
-                    selected = tab == i, onClick = { tab = i },
-                    shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {},
-                ) { Text(label, maxLines = 1) }
-            }
-        }
+        Segments(tab, { tab = it }, persistentListOf(S.liveChat, S.liveFollowingTab), Modifier.weight(1f))
         // Chat settings: text size and blocked words.
         IconButton(onClick = { settings = true }) { Icon(painterResource(R.drawable.ic_settings), S.chatSettings) }
     }
     if (tab == 0) LiveChatPanel(graph, live, Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
     else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-        if (liveNow.isEmpty()) item { Text(S.noneLiveNow, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (liveNow.isEmpty()) item { Text(S.noneLiveNow, Modifier.padding(24.dp), color = MochiTheme.colorScheme.onSurfaceVariant) }
         items(liveNow, key = { "live:${it.source}:${it.id}" }) { item ->
             VideoRow(graph, item, onClick = { graph.hub.playQueue(listOf(item)) })
         }
@@ -293,7 +230,7 @@ internal fun ExploreAtEnd(graph: AppGraph, listState: androidx.compose.foundatio
 @Composable
 internal fun MoreFooter(loading: Boolean) {
     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-        if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp))
+        if (loading) Spinner(size = 28.dp)
         else Spacer(Modifier.size(28.dp))
     }
 }
@@ -329,11 +266,11 @@ fun BoxWithConstraintsScope.FloatingPlayer(graph: AppGraph, onOpen: () -> Unit) 
 
     Column(
         Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.padding(6.dp).width(width)
-            .shadow(8.dp, MaterialTheme.shapes.large)
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .shadow(8.dp, MochiTheme.shapes.large)
+            .clip(MochiTheme.shapes.large)
+            .background(MochiTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(if (s.isMusic) 1.6f else 16f / 9f).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(if (s.isMusic) 1.6f else 16f / 9f).background(MochiTheme.colorScheme.surfaceContainerHighest)) {
             if (!s.isMusic && !s.shownElsewhere() && !s.lockedHere()) {
                 PhonePlayer(graph, Modifier.fillMaxSize(), showControls = false)
             } else {
@@ -343,9 +280,9 @@ fun BoxWithConstraintsScope.FloatingPlayer(graph: AppGraph, onOpen: () -> Unit) 
             // Covers the video view so drags and taps reach the window instead of the player.
             Box(Modifier.matchParentSize().then(moveAndTap))
         }
-        if (s.loading || s.buffering) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (s.loading || s.buffering) MochiProgressBar(Modifier.fillMaxWidth(), height = 2.dp)
         Row(Modifier.fillMaxWidth().then(moveAndTap).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(item.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            Text(item.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.labelLarge)
             IconButton(onClick = graph.hub::togglePause) {
                 Icon(painterResource(if (s.wantsToPlay) R.drawable.ic_pause else R.drawable.ic_play), S.playPause)
             }
@@ -371,18 +308,18 @@ private fun PhoneLyrics(graph: AppGraph, s: app.pitstop.video.player.HubState, s
     val art by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item, 600) }
     val found = result?.second
     val scrolling = style == app.pitstop.video.core.LyricsStyle.SCROLLING
-    val textColor = if (scrolling) MaterialTheme.colorScheme.onSurface else Color.White
-    val sungColor = MaterialTheme.colorScheme.primary
+    val textColor = if (scrolling) MochiTheme.colorScheme.onSurface else Color.White
+    val sungColor = MochiTheme.colorScheme.primary
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(if (scrolling) 340.dp else 260.dp)
-            .clip(MaterialTheme.shapes.large).then(if (scrolling) Modifier else Modifier.background(Color(0xFF141217))).songGestures(graph.hub::skip),
+            .clip(MochiTheme.shapes.large).then(if (scrolling) Modifier else Modifier.background(if (found != null) Color(0xFF141217) else MochiTheme.colorScheme.surfaceContainer)).songGestures(graph.hub::skip),
         contentAlignment = Alignment.Center,
     ) {
         if (found == null) {
             Text(
                 if (result == null) S.lyricsLoading else S.noLyrics,
-                color = if (scrolling) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodyLarge,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                style = MochiTheme.textStyles.bodyLarge,
             )
         } else LyricsCanvas(
             graph = graph,
@@ -449,13 +386,7 @@ private fun PlaylistChips(playlists: List<app.pitstop.video.core.Playlist>, onPl
     if (shown.isEmpty()) return
     var asking by remember { mutableStateOf<app.pitstop.video.core.Playlist?>(null) }
     asking?.let { p ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { asking = null },
-            title = { Text(S.playPlaylistTitle(p.name)) },
-            text = { Text(S.playPlaylistText(p.items.size)) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { asking = null; onPlay(p) }) { Text(S.play) } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { asking = null }) { Text(S.cancel) } },
-        )
+        AskDialog(S.playPlaylistTitle(p.name), S.play, { asking = null }, text = S.playPlaylistText(p.items.size)) { onPlay(p) }
     }
     androidx.compose.foundation.lazy.LazyRow(
         Modifier.fillMaxWidth(),
@@ -463,11 +394,7 @@ private fun PlaylistChips(playlists: List<app.pitstop.video.core.Playlist>, onPl
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(shown, key = { it.id }) { p ->
-            androidx.compose.material3.AssistChip(
-                onClick = { asking = p },
-                label = { Text("${p.name} · ${p.items.size}", maxLines = 1) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp)) },
-            )
+            Chip("${p.name} · ${p.items.size}", icon = R.drawable.ic_play) { asking = p }
         }
     }
 }

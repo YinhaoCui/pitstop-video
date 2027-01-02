@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import ui.feice.mochi.theme.MochiTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -14,13 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pitstop.video.AppGraph
 import app.pitstop.video.R
@@ -76,16 +69,12 @@ fun FolderPage(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), S.back) }
-            Text(folder.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            SortFilterChip(active = !view.isDefault) { showSortFilter = true }
-        }
+        PageTitle(folder.title, onBack) { SortFilterButton(active = !view.isDefault) { showSortFilter = true } }
         val r = result
         when {
-            r == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            r == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
             r.isFailure -> Column(Modifier.padding(24.dp)) {
-                Text(r.exceptionOrNull()?.message ?: "", color = MaterialTheme.colorScheme.error)
+                Text(r.exceptionOrNull()?.message ?: "", color = MochiTheme.colorScheme.error)
                 Button(onClick = { reload++ }, Modifier.padding(top = 8.dp)) { Text(S.retry) }
             }
             else -> {
@@ -94,19 +83,19 @@ fun FolderPage(
                 if (items.isEmpty()) Text(S.nothingHere, Modifier.padding(24.dp))
                 else Column(Modifier.fillMaxSize()) {
                 ItemSelectionHeader(graph, selection, items.mapIndexedNotNull { i, it -> if (source.isFolder(it)) null else "$i:${it.id}" to it })
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = bottomRoom()) {
                     if (tracks.isNotEmpty() && !selection.active) item(key = "actions") {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { graph.hub.playQueue(tracks) }) {
-                                Icon(painterResource(R.drawable.ic_play), null); Spacer(Modifier.size(6.dp)); Text(S.playAll)
+                                Icon(painterResource(R.drawable.ic_play), null); Text(S.playAll)
                             }
                             OutlinedButton(onClick = { graph.hub.playShuffled(tracks) }, enabled = tracks.size > 1) {
-                                Icon(painterResource(R.drawable.ic_shuffle), null); Spacer(Modifier.size(6.dp)); Text(S.shuffle)
+                                Icon(painterResource(R.drawable.ic_shuffle), null); Text(S.shuffle)
                             }
                             // The whole folder (account playlist / favourites) into a playlist of this app.
                             OutlinedButton(onClick = { adding = folder }) {
                                 Icon(painterResource(R.drawable.ic_playlist_add), S.saveToPlaylistHint)
-                                Spacer(Modifier.size(6.dp)); Text(S.saveToPlaylist)
+                                Text(S.saveToPlaylist)
                             }
                         }
                     }
@@ -124,7 +113,7 @@ fun FolderPage(
                             selected = if (selection.active && !isFolder) selection.isSelected(key) else null,
                         ) {
                             if (!isFolder && !selection.active) IconButton(onClick = { adding = item }) {
-                                Icon(painterResource(R.drawable.ic_playlist_add), S.addToPlaylist)
+                                AppIcon(R.drawable.ic_more, S.addToPlaylist, tint = MochiTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
