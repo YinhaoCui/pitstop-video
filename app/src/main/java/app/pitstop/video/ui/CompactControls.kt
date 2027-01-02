@@ -1,5 +1,15 @@
 package app.pitstop.video.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -11,12 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +51,6 @@ import kotlinx.coroutines.delay
  * On the player page also the way back ([onBack]) and the ⋮ menu ([topEnd]) at the top. A tap shows or hides
  * them ([videoGestures] has the other gestures); hidden, a thin line keeps showing the progress.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BoxScope.CompactControls(
     graph: AppGraph,
@@ -79,7 +82,7 @@ internal fun BoxScope.CompactControls(
         if (shown && !busy && dragging == null && s.wantsToPlay && !s.loading) { delay(3_500); shown = false }
     }
     val fraction = (dragging ?: if (duration > 0) position.toFloat() / duration else 0f).coerceIn(0f, 1f)
-    val color = MaterialTheme.colorScheme.primary
+    val color = MochiTheme.colorScheme.primary
     val marks = remember(s.chapters, duration) { ChapterMarks.fractions(s.chapters, duration) }
 
     // The queue of last time has its own play button in the middle: not covered by this.
@@ -110,10 +113,9 @@ internal fun BoxScope.CompactControls(
             Icon(painterResource(if (s.wantsToPlay) R.drawable.ic_pause else R.drawable.ic_play), S.playPause, tint = Color.White)
         }
         if (duration > 0) {
-            Slider(
-                value = fraction,
-                onValueChange = { dragging = it },
-                onValueChangeFinished = {
+            SeekLine(
+                fraction, color, marks, Modifier.weight(1f), onDrag = { dragging = it },
+                onDrop = {
                     dragging?.let {
                         hub.seekToFraction(it)
                         // Show the new spot now instead of jumping back until the next update.
@@ -121,22 +123,12 @@ internal fun BoxScope.CompactControls(
                     }
                     dragging = null
                 },
-                modifier = Modifier.weight(1f),
-                // The ball is drawn with the line, on its middle: placed apart, each is rounded to whole pixels
-                // by itself and the ball sits off the line on some screens. The thumb only keeps its room.
-                thumb = { Spacer(Modifier.size(BALL)) },
-                track = {
-                    Box(Modifier.fillMaxWidth().height(3.dp).drawBehind {
-                        track(fraction, color, marks)
-                        drawCircle(Color.White, BALL.toPx() / 2, Offset(size.width * fraction, size.height / 2))
-                    })
-                },
             )
             Spacer(Modifier.size(8.dp))
             val at = dragging?.let { (it * duration).toLong() } ?: position
             Text(
                 "${formatDuration(at / 1000).ifEmpty { "0:00" }}/${formatDuration(duration / 1000)}",
-                color = Color.White, maxLines = 1, style = MaterialTheme.typography.labelMedium,
+                color = Color.White, maxLines = 1, style = MochiTheme.textStyles.labelMedium,
             )
         } else Spacer(Modifier.weight(1f))
         if (onFullscreen != null) IconButton(onClick = onFullscreen) {
@@ -146,6 +138,38 @@ internal fun BoxScope.CompactControls(
 }
 
 private val BALL = 12.dp
+
+/** The progress line with a ball to drag; a tap on the line jumps there. */
+@Composable
+private fun SeekLine(fraction: Float, color: Color, marks: FloatArray, modifier: Modifier, onDrag: (Float) -> Unit, onDrop: () -> Unit) {
+    val drag by rememberUpdatedState(onDrag)
+    val drop by rememberUpdatedState(onDrop)
+    Box(
+        modifier.height(44.dp)
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                setProgress { drag(it.coerceIn(0f, 1f)); drop(); true }
+            }
+            .pointerInput(Unit) {
+                val edge = BALL.toPx() / 2
+                fun at(x: Float) = ((x - edge) / (size.width - 2 * edge).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    drag(at(down.position.x))
+                    horizontalDrag(down.id) { it.consume(); drag(at(it.position.x)) }
+                    drop()
+                }
+            }
+            .padding(horizontal = BALL / 2).drawBehind {
+                // Line and ball are drawn together, on one middle: placed apart, each is rounded to whole pixels by
+                // itself and the ball sits off the line on some screens.
+                val thick = 3.dp.toPx()
+                inset(0f, (size.height - thick) / 2) { track(fraction, color, marks) }
+                drawCircle(Color.White, BALL.toPx() / 2, Offset(size.width * fraction, size.height / 2))
+            },
+    )
+}
 
 /** The progress line: played part, the rest, and a gap where each chapter starts. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.track(fraction: Float, color: Color, marks: FloatArray) {

@@ -1,15 +1,20 @@
 package app.pitstop.video.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.basic.MochiCheckbox
+import ui.feice.mochi.basic.MochiProgressBar
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.theme.MochiTheme
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.mutableStateMapOf
 import app.pitstop.video.core.Blocklist
 import app.pitstop.video.importer.Backup
@@ -18,38 +23,18 @@ import app.pitstop.video.importer.BackupMerge
 import app.pitstop.video.importer.BackupSection
 import app.pitstop.video.importer.RestoreMode
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,18 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.pitstop.video.AppGraph
 import app.pitstop.video.R
 import app.pitstop.video.core.Playlist
 import app.pitstop.video.core.S
 import app.pitstop.video.core.Settings
 import app.pitstop.video.core.SourceId
-import app.pitstop.video.core.VideoItem
 import app.pitstop.video.importer.ImportRead
 import app.pitstop.video.importer.MatchOutcome
 import app.pitstop.video.importer.PlaylistFiles
@@ -175,93 +156,81 @@ fun ImportDialog(graph: AppGraph, onDismiss: () -> Unit, onSaved: (String) -> Un
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(S.importTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), S.close) }
+    AppFixedSheet(S.importTitle, onDismiss) {
+        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            notice?.let { n ->
+                Text(
+                    n.text,
+                    color = if (n.isError) MochiTheme.colorScheme.error else MochiTheme.colorScheme.primary,
+                    style = MochiTheme.textStyles.bodyMedium,
+                )
+            }
+            when (val cur = phase) {
+                ImportPhase.Input -> {
+                    Text(S.importHint, style = MochiTheme.textStyles.bodySmall)
+                    Field(input, { input = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp), singleLine = false)
+                    Segments(if (music) 0 else 1, { music = it == 0 }, persistentListOf(S.importAsMusic, S.importAsVideo), Modifier.fillMaxWidth())
+                    Text(S.importMatchOn, style = MochiTheme.textStyles.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (if (music) MUSIC_MATCH else VIDEO_MATCH).forEach { id ->
+                            Chip(S.sourceName(id), id in matchOn) {
+                                matchOn = if (id in matchOn) matchOn - id else (matchOn + id).sortedBy { (if (music) MUSIC_MATCH else VIDEO_MATCH).indexOf(it) }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { start(input) }, enabled = input.isNotBlank() && matchOn.isNotEmpty()) { Text(S.importStart) }
+                        OutlinedButton(onClick = { openFile.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) { Text(S.importOpenFile) }
+                    }
                 }
-                notice?.let { n ->
-                    Text(
-                        n.text,
-                        color = if (n.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                ImportPhase.Reading -> {
+                    Text(S.importReading)
+                    MochiProgressBar(Modifier.fillMaxWidth())
                 }
-                when (val cur = phase) {
-                    ImportPhase.Input -> {
-                        Text(S.importHint, style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp))
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                            listOf(true to S.importAsMusic, false to S.importAsVideo).forEachIndexed { i, (m, label) ->
-                                SegmentedButton(selected = music == m, onClick = { music = m }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text(label) }
-                            }
-                        }
-                        Text(S.importMatchOn, style = MaterialTheme.typography.labelLarge)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            (if (music) MUSIC_MATCH else VIDEO_MATCH).forEach { id ->
-                                FilterChip(
-                                    selected = id in matchOn,
-                                    onClick = { matchOn = if (id in matchOn) matchOn - id else (matchOn + id).sortedBy { (if (music) MUSIC_MATCH else VIDEO_MATCH).indexOf(it) } },
-                                    label = { Text(S.sourceName(id)) },
-                                )
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { start(input) }, enabled = input.isNotBlank() && matchOn.isNotEmpty()) { Text(S.importStart) }
-                            OutlinedButton(onClick = { openFile.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) { Text(S.importOpenFile) }
+                is ImportPhase.Restore -> {
+                    val b = cur.backup
+                    RestoreChoices(b, Modifier.weight(1f)) { modes, applySettings ->
+                        scope.launch {
+                            withContext(Dispatchers.Default) { restoreBackup(graph, b, modes, applySettings) }
+                            notice = ImportNotice(app.pitstop.video.core.I18n.s.restoreDone, isError = false)
+                            phase = ImportPhase.Input
                         }
                     }
-                    ImportPhase.Reading -> {
-                        Text(S.importReading)
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                is ImportPhase.Matching -> {
+                    val r = cur.read
+                    val done = outcomes.count { it != null }
+                    val found = outcomes.count { it?.item != null }
+                    Text(S.importFrom(r.from), style = MochiTheme.textStyles.labelLarge)
+                    if (r.toMatch.isNotEmpty()) {
+                        Text(if (done < r.toMatch.size) S.importMatching(done, r.toMatch.size) else S.importSummary(found, r.toMatch.size))
+                        MochiProgressBar(done.toFloat() / r.toMatch.size, Modifier.fillMaxWidth())
                     }
-                    is ImportPhase.Restore -> {
-                        val b = cur.backup
-                        RestoreChoices(b, Modifier.weight(1f)) { modes, applySettings ->
-                            scope.launch {
-                                withContext(Dispatchers.Default) { restoreBackup(graph, b, modes, applySettings) }
-                                notice = ImportNotice(app.pitstop.video.core.I18n.s.restoreDone, isError = false)
-                                phase = ImportPhase.Input
-                            }
+                    Field(name, { name = it }, Modifier.fillMaxWidth(), placeholder = S.importName)
+                    LazyColumn(Modifier.weight(1f)) {
+                        itemsIndexed(r.ready) { _, v -> ImportRow(v.title, v.author, S.sourceName(v.source), ok = true) }
+                        itemsIndexed(r.toMatch) { i, t ->
+                            val o = outcomes.getOrNull(i)
+                            ImportRow(
+                                title = (t.artists.firstOrNull()?.let { "$it - " } ?: "") + t.title,
+                                sub = o?.item?.let { "→ ${it.title}" } ?: if (o != null) S.importNotMatched else "…",
+                                badge = o?.item?.source?.let(S::sourceName),
+                                ok = o?.item != null,
+                            )
                         }
                     }
-                    is ImportPhase.Matching -> {
-                        val r = cur.read
-                        val done = outcomes.count { it != null }
-                        val found = outcomes.count { it?.item != null }
-                        Text(S.importFrom(r.from), style = MaterialTheme.typography.labelLarge)
-                        if (r.toMatch.isNotEmpty()) {
-                            Text(if (done < r.toMatch.size) S.importMatching(done, r.toMatch.size) else S.importSummary(found, r.toMatch.size))
-                            LinearProgressIndicator(progress = { if (r.toMatch.isEmpty()) 1f else done.toFloat() / r.toMatch.size }, modifier = Modifier.fillMaxWidth())
-                        }
-                        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(S.importName) })
-                        LazyColumn(Modifier.weight(1f)) {
-                            itemsIndexed(r.ready) { _, v -> ImportRow(v.title, v.author, S.sourceName(v.source), ok = true) }
-                            itemsIndexed(r.toMatch) { i, t ->
-                                val o = outcomes.getOrNull(i)
-                                ImportRow(
-                                    title = (t.artists.firstOrNull()?.let { "$it - " } ?: "") + t.title,
-                                    sub = o?.item?.let { "→ ${it.title}" } ?: if (o != null) S.importNotMatched else "…",
-                                    badge = o?.item?.source?.let(S::sourceName),
-                                    ok = o?.item != null,
-                                )
-                            }
-                        }
-                        val items = r.ready + outcomes.mapNotNull { it?.item }
-                        Button(
-                            onClick = {
-                                val p = graph.playlists.create(name.ifBlank { r.from }, items)
-                                onSaved(p.id)
-                            },
-                            enabled = items.isNotEmpty() && done == r.toMatch.size,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(S.importSave) }
-                    }
+                    val items = r.ready + outcomes.mapNotNull { it?.item }
+                    Button(
+                        onClick = {
+                            val p = graph.playlists.create(name.ifBlank { r.from }, items)
+                            onSaved(p.id)
+                        },
+                        enabled = items.isNotEmpty() && done == r.toMatch.size,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(S.importSave) }
                 }
             }
-        }
+            }
     }
 }
 
@@ -295,7 +264,7 @@ private fun saveText(
 private fun RestoreChoices(b: Backup, modifier: Modifier, onRestore: (Map<BackupSection, RestoreMode>, Boolean) -> Unit) {
     val modes = remember { mutableStateMapOf<BackupSection, RestoreMode>() }
     var applySettings by remember { mutableStateOf(true) }
-    Text(S.restoreTitle, style = MaterialTheme.typography.labelLarge)
+    Text(S.restoreTitle, style = MochiTheme.textStyles.labelLarge)
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val row: @Composable (BackupSection, String) -> Unit = { section, label ->
             ModeRow(label, modes[section] ?: RestoreMode.MERGE) { modes[section] = it }
@@ -312,20 +281,18 @@ private fun RestoreChoices(b: Backup, modifier: Modifier, onRestore: (Map<Backup
 
 @Composable
 private fun ModeRow(label: String, mode: RestoreMode, onMode: (RestoreMode) -> Unit) {
-    Text(label, style = MaterialTheme.typography.bodyMedium)
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf(RestoreMode.MERGE to S.restoreMerge, RestoreMode.REPLACE to S.restoreReplace).forEachIndexed { i, (m, name) ->
-            SegmentedButton(selected = mode == m, onClick = { onMode(m) }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text(name) }
-        }
-    }
+    Text(label, style = MochiTheme.textStyles.bodyMedium)
+    Segments(
+        if (mode == RestoreMode.MERGE) 0 else 1, { onMode(if (it == 0) RestoreMode.MERGE else RestoreMode.REPLACE) }, persistentListOf(S.restoreMerge, S.restoreReplace), Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
 internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = checked, onCheckedChange = onChange)
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-    }
+    MochiListRow(
+        label, onClick = { onChange(!checked) }, role = Role.Checkbox, toggleableState = ToggleableState(checked), colors = settingsColors(),
+        trailing = { MochiCheckbox(checked, onCheckedChange = null) },
+    )
 }
 
 /** Puts a backup's sections in place, each merged or replaced as chosen. */
@@ -378,29 +345,19 @@ private fun BackupDialog(graph: AppGraph, onDismiss: () -> Unit) {
         BackupSection.LATER to S.backupLater(later.watch.size + later.listen.size),
         BackupSection.HISTORY to S.backupHistory(history.size),
     )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.backupTitle) },
-        text = {
-            Column {
-                Text(S.backupHint, style = MaterialTheme.typography.bodySmall)
-                labels.forEach { (s, label) -> CheckRow(label, on(s)) { chosen[s] = it } }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { save.launch("pitstop-backup.pitstop.json") }, enabled = BackupSection.entries.any(::on)) { Text(S.backupSave) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
-    )
+    AppSheet(S.backupTitle, onDismiss) {
+        SettingsSection(footer = S.backupHint) { labels.forEach { (s, label) -> CheckRow(label, on(s)) { chosen[s] = it } } }
+        Button(onClick = { save.launch("pitstop-backup.pitstop.json") }, enabled = BackupSection.entries.any(::on), modifier = Modifier.fillMaxWidth()) { Text(S.backupSave) }
+    }
 }
 
 @Composable
 private fun ImportRow(title: String, sub: String?, badge: String?, ok: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (ok) "✓" else "·", Modifier.size(20.dp), color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (ok) "✓" else "·", Modifier.size(20.dp), color = if (ok) MochiTheme.colorScheme.primary else MochiTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-            sub?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.bodyMedium)
+            sub?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant) }
         }
         badge?.let { PlatformBadge(it) }
     }
@@ -411,11 +368,11 @@ private fun ImportRow(title: String, sub: String?, badge: String?, ok: Boolean) 
 fun PlatformBadge(name: String) {
     Box(
         Modifier.padding(start = 6.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .clip(MochiTheme.shapes.small)
+            .background(MochiTheme.colorScheme.secondaryContainer)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
-        Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
+        Text(name, style = MochiTheme.textStyles.labelSmall, color = MochiTheme.colorScheme.onSecondaryContainer, maxLines = 1)
     }
 }
 
@@ -424,7 +381,7 @@ fun PlatformBadge(name: String) {
  * picker; CSV and text through the share sheet.
  */
 @Composable
-fun ExportMenu(graph: AppGraph, p: Playlist?, expanded: Boolean, onDismiss: () -> Unit) {
+fun ExportMenu(graph: AppGraph, p: Playlist?, label: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val all by graph.playlists.playlists.collectAsStateWithLifecycle()
@@ -442,12 +399,13 @@ fun ExportMenu(graph: AppGraph, p: Playlist?, expanded: Boolean, onDismiss: () -
     }
     var full by remember { mutableStateOf(false) }
     if (full) BackupDialog(graph) { full = false }
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(text = { Text(S.exportPitstop) }, onClick = { onDismiss(); save.launch("${p?.name ?: "pitstop-playlists"}.pitstop.json") })
-        if (p == null) DropdownMenuItem(text = { Text(S.backupEverything) }, onClick = { onDismiss(); full = true })
-        if (p != null) {
-            DropdownMenuItem(text = { Text(S.exportCsv) }, onClick = { onDismiss(); share(PlaylistFiles.toCsv(p, app.pitstop.video.core.SourceLinks::webUrl), "text/csv") })
-            DropdownMenuItem(text = { Text(S.exportText) }, onClick = { onDismiss(); share(PlaylistFiles.toText(p), "text/plain") })
+    val items = buildList {
+        add(menuItem(S.exportPitstop) { save.launch("${p?.name ?: "pitstop-playlists"}.pitstop.json") })
+        if (p == null) add(menuItem(S.backupEverything) { full = true })
+        else {
+            add(menuItem(S.exportCsv) { share(PlaylistFiles.toCsv(p, app.pitstop.video.core.SourceLinks::webUrl), "text/csv") })
+            add(menuItem(S.exportText) { share(PlaylistFiles.toText(p), "text/plain") })
         }
     }
+    MenuButton(R.drawable.ic_share, label, items.toImmutableList())
 }

@@ -83,7 +83,7 @@ or NetEase instead.
 
 - Long-press any item in any list (feeds, search, folders, playlists, the queue) to select several:
   *Select all*, *Invert*, then play, queue, add to a playlist or remove them together. Each item's
-  + button opens its own menu: *Play next*, *Add to queue*, *Follow* (its creator), *Download*, add to a playlist.
+  ⋮ button opens its own menu: *Play next*, *Add to queue*, *Follow* (its creator), *Download*, add to a playlist.
 - Playing from a following feed, a creator's page or a collection (liked, watch later…) queues that list
   in its order and keeps loading its next pages; other lists continue with the platform's recommendations.
   Picked in the middle of any list (your playlists too), the queue starts there: what came before isn't queued.
@@ -108,7 +108,7 @@ or NetEase instead.
   Listen later and History; on import each part is merged into what's there or replaces it.
   Sign-ins are never in the file, and they are left out of Android's cloud backup and phone-to-phone
   transfer as well: you sign in again on a new phone.
-- **History** (the clock at the top, with Watch later): the last 500 things you played, by day, on this
+- **History** (under *Library* on upright phones, the clock at the top on wide screens; with Watch later): the last 500 things you played, by day, on this
   device only. Remove single entries, clear the list, or turn it off in *Settings → Playback*.
 
 ### Playback
@@ -193,7 +193,7 @@ is what developer head units show.
   your own gallery, and a choice of player layout on narrow phones: a separate page with a mini bar,
   or a draggable floating window.
 - English and Simplified Chinese, switched live on phone and car.
-- Header avatar: the author's picture by default; a local `header_avatar` image replaces it in
+- Avatar (Settings, and the header on wide screens): the author's picture by default; a local `header_avatar` image replaces it in
   your own builds.
 
 ## How it works

@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import ui.feice.mochi.theme.MochiTheme
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,13 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,7 +80,6 @@ private class CommentList(private val first: String?, private val load: suspend 
 }
 
 /** [item]'s comments, read-only, over the lower part of the screen so the video stays in view above. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CommentsSheet(graph: AppGraph, item: VideoItem, onDismiss: () -> Unit) {
     val source = remember(item.source) { graph.sources.firstOrNull { it.id == item.source } } ?: return
@@ -97,27 +88,17 @@ internal fun CommentsSheet(graph: AppGraph, item: VideoItem, onDismiss: () -> Un
     val threads = remember(item.source, item.id) { mutableStateMapOf<String, CommentList>() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(list) { list.more() }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        scrimColor = Color.Transparent,
-    ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.6f)) {
-            Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Text(S.comments, style = MaterialTheme.typography.titleLarge)
-                list.total?.let {
-                    Text(S.shortCount(it), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+    AppFixedSheet(S.comments + (list.total?.let { " ${S.shortCount(it)}" } ?: ""), onDismiss, half = true) {
+        Column(Modifier.fillMaxSize()) {
             val page = list.last
             if (list.items.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 val error = list.error
                 when {
                     error != null -> LoadFailed(error) { scope.launch { list.more() } }
-                    page == null -> CircularProgressIndicator()
+                    page == null -> Spinner()
                     else -> Text(
                         if (page.closed) S.commentsClosed else if (page.signInForMore) S.commentsSignIn else S.commentsNone,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else LazyColumn(Modifier.fillMaxSize()) {
@@ -140,7 +121,7 @@ internal fun CommentsSheet(graph: AppGraph, item: VideoItem, onDismiss: () -> Un
                         val error = list.error
                         if (error != null) LoadFailed(error) { scope.launch { list.more() } }
                         else {
-                            CircularProgressIndicator(Modifier.size(28.dp))
+                            Spinner(size = 28.dp)
                             LaunchedEffect(list.items.size) { list.more() }
                         }
                     }
@@ -157,7 +138,7 @@ private fun LazyListScope.replies(graph: AppGraph, item: VideoItem, id: String, 
     val indent = Modifier.padding(start = 60.dp, end = 20.dp)
     when {
         error != null -> item(key = "$id/error") { Box(indent) { LoadFailed(error) { scope.launch { thread.more() } } } }
-        thread.last == null -> item(key = "$id/loading") { CircularProgressIndicator(indent.padding(vertical = 8.dp).size(24.dp)) }
+        thread.last == null -> item(key = "$id/loading") { Spinner(indent.padding(vertical = 8.dp), 24.dp) }
         thread.hasMore -> item(key = "$id/more") {
             TextButton(onClick = { scope.launch { thread.more() } }, modifier = Modifier.padding(start = 48.dp)) { Text(S.commentMoreReplies) }
         }
@@ -167,12 +148,12 @@ private fun LazyListScope.replies(graph: AppGraph, item: VideoItem, id: String, 
 
 @Composable
 private fun SignInNote(modifier: Modifier) =
-    Text(S.commentsSignIn, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(S.commentsSignIn, modifier, style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun LoadFailed(message: String, onRetry: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Text(message, color = MochiTheme.colorScheme.error, style = MochiTheme.textStyles.bodySmall)
         TextButton(onClick = onRetry) { Text(S.retry) }
     }
 }
@@ -180,13 +161,13 @@ private fun LoadFailed(message: String, onRetry: () -> Unit) {
 /** One comment, or a [reply] to one: smaller and indented. [onReplies] shows / hides its replies. */
 @Composable
 private fun CommentRow(graph: AppGraph, item: VideoItem, c: Comment, reply: Boolean = false, onReplies: (() -> Unit)? = null) {
-    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    val small = MaterialTheme.typography.bodySmall
+    val quiet = MochiTheme.colorScheme.onSurfaceVariant
+    val small = MochiTheme.textStyles.bodySmall
     Row(Modifier.fillMaxWidth().padding(start = if (reply) 60.dp else 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp)) {
         val picture by produceState<Bitmap?>(null, c.avatarUrl) {
             value = c.avatarUrl?.let { graph.thumbnails.load(VideoItem(item.source, "avatar:$it", c.author, thumbnailUrl = it), 96) }
         }
-        Box(Modifier.size(if (reply) 24.dp else 32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        Box(Modifier.size(if (reply) 24.dp else 32.dp).clip(CircleShape).background(MochiTheme.colorScheme.surfaceContainerHighest)) {
             picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
         Spacer(Modifier.width(12.dp))
@@ -194,26 +175,26 @@ private fun CommentRow(graph: AppGraph, item: VideoItem, c: Comment, reply: Bool
             Row {
                 Text(c.author, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = small, color = quiet)
                 (c.timeMs?.let { S.ago(it) } ?: c.timeText)?.let { Text(" · $it", maxLines = 1, style = small, color = quiet) }
-                if (c.pinned) Text(S.commentPinned, Modifier.padding(start = 8.dp), maxLines = 1, style = small, color = MaterialTheme.colorScheme.primary)
+                if (c.pinned) Text(S.commentPinned, Modifier.padding(start = 8.dp), maxLines = 1, style = small, color = MochiTheme.colorScheme.primary)
             }
             var open by rememberSaveable { mutableStateOf(false) }
             var long by rememberSaveable { mutableStateOf(false) }
             val toggle = Modifier.clickable { open = !open }
             Text(
                 c.text.ifEmpty { S.commentPicture }, (if (long) toggle else Modifier).padding(top = 2.dp),
-                style = MaterialTheme.typography.bodyMedium, maxLines = if (open) Int.MAX_VALUE else SHORT_LINES, overflow = TextOverflow.Ellipsis,
+                style = MochiTheme.textStyles.bodyMedium, maxLines = if (open) Int.MAX_VALUE else SHORT_LINES, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { if (it.hasVisualOverflow) long = true },
             )
             if (long) Text(
                 if (open) S.commentShowLess else S.commentShowMore, toggle.padding(vertical = 4.dp),
-                style = MaterialTheme.typography.labelMedium, color = quiet,
+                style = MochiTheme.textStyles.labelMedium, color = quiet,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 c.likes?.takeIf { it > 0 }?.let { Text(S.commentLikes(it), Modifier.padding(top = 4.dp, bottom = 4.dp, end = 12.dp), style = small, color = quiet) }
                 if (onReplies != null) Text(
                     S.commentReplies(c.replyCount),
-                    Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onReplies).padding(vertical = 10.dp, horizontal = 4.dp),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                    Modifier.clip(MochiTheme.shapes.small).clickable(onClick = onReplies).padding(vertical = 10.dp, horizontal = 4.dp),
+                    style = MochiTheme.textStyles.labelLarge, color = MochiTheme.colorScheme.primary,
                 )
             }
         }

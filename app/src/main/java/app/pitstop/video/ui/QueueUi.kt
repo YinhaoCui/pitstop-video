@@ -1,5 +1,9 @@
 package app.pitstop.video.ui
 
+import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.basic.MochiCheckbox
+import ui.feice.mochi.basic.MochiSurface
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,14 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -60,7 +56,7 @@ import kotlinx.coroutines.delay
 fun QueueHeader() {
     Text(
         S.queueEditHint, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -78,14 +74,13 @@ fun QueueRow(
 ) {
     val selecting = selection.active
     val key = "$i"
-    var menu by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     if (adding) AddToPlaylistDialog(graph, item) { adding = false }
     val haptics = LocalHapticFeedback.current
     val playing = i == current
     val removeLabel = S.removeFromQueue
     val thumb by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item) }
-    Box(Modifier.reorderable(reorder, i, MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    Box(Modifier.reorderable(reorder, i, MochiTheme.colorScheme.surfaceContainerHigh)) {
         SwipeAway(enabled = !selecting && !playing, onRemove = { graph.hub.removeFromQueue(i) }) { Row(
             Modifier.fillMaxWidth()
                 .removeAction(removeLabel, enabled = !selecting && !playing) { graph.hub.removeFromQueue(i) }
@@ -96,14 +91,16 @@ fun QueueRow(
                         selection.longPress(key)
                     },
                 )
+                // What plays stands on its own ground.
+                .then(if (playing) Modifier.padding(horizontal = 8.dp).clip(MochiTheme.shapes.large).background(MochiTheme.colorScheme.primaryContainer) else Modifier)
                 .padding(start = 0.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selecting) androidx.compose.material3.Checkbox(checked = selection.isSelected(key), onCheckedChange = null, Modifier.padding(horizontal = 12.dp))
+            if (selecting) MochiCheckbox(checked = selection.isSelected(key), onCheckedChange = null, Modifier.padding(horizontal = 12.dp))
             else DragHandle(reorder, i, size)
             Box(
                 Modifier.width(if (item.source.music) 44.dp else 72.dp).aspectRatio(if (item.source.music) 1f else 16f / 9f)
-                    .clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    .clip(MochiTheme.shapes.small).background(MochiTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
                 thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -115,27 +112,25 @@ fun QueueRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     item.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = if (playing) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
-                    color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    style = if (playing) MochiTheme.textStyles.titleMedium else MochiTheme.textStyles.bodyLarge,
+                    color = if (playing) MochiTheme.colorScheme.onPrimaryContainer else MochiTheme.colorScheme.onSurface,
                 )
                 val sub = listOfNotNull(item.author, formatDuration(item.durationSec).ifEmpty { null }).joinToString(" · ")
                 if (sub.isNotEmpty()) Text(
                     sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (!selecting) IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), S.queueOptions) }
+            if (!selecting) {
+                val hub = graph.hub
+                val items = buildList {
+                    if (i > 0) add(menuItem(S.moveToTop) { hub.moveInQueue(i, 0) })
+                    add(menuItem(S.addToPlaylist) { adding = true })
+                    if (playing) add(menuItem(S.removeFromQueue, destructive = true) { hub.removeFromQueue(i) })
+                }
+                MenuButton(R.drawable.ic_more, S.queueOptions, items.toImmutableList())
+            }
         } }
-        val hub = graph.hub
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.padding(end = 8.dp)) {
-            val close = { menu = false }
-            DropdownMenuItem(text = { Text(S.moveToTop) }, enabled = i > 0, onClick = { close(); hub.moveInQueue(i, 0) })
-            DropdownMenuItem(text = { Text(S.addToPlaylist) }, onClick = { close(); adding = true })
-            if (playing) DropdownMenuItem(
-                text = { Text(S.removeFromQueue, color = MaterialTheme.colorScheme.error) },
-                onClick = { close(); hub.removeFromQueue(i) },
-            )
-        }
     }
 }
 
@@ -175,10 +170,16 @@ internal fun UndoBar(titles: List<String>, onUndo: () -> Unit, onForget: () -> U
         delay(accessibility?.calculateRecommendedTimeoutMillis(UNDO_MS, containsText = true, containsControls = true) ?: UNDO_MS)
         onForget()
     }
-    Snackbar(
-        modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        action = { TextButton(onClick = onUndo) { Text(S.undo, color = MaterialTheme.colorScheme.inversePrimary) } },
-    ) { Text(S.removedFromQueue(titles), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val scheme = MochiTheme.colorScheme
+    MochiSurface(
+        modifier.padding(bottom = LocalBottomRoom.current).padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MochiTheme.shapes.full, color = scheme.inverseSurface, contentColor = scheme.inverseOnSurface,
+    ) {
+        Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(S.removedFromQueue(titles), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onUndo) { Text(S.undo, color = scheme.inversePrimary) }
+        }
+    }
 }
 
 private const val UNDO_MS = 5_000L

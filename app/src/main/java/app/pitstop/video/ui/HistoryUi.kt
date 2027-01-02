@@ -1,5 +1,7 @@
 package app.pitstop.video.ui
 
+import ui.feice.mochi.basic.MochiProgressBar
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,11 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pitstop.video.AppGraph
+import app.pitstop.video.R
 import app.pitstop.video.core.HistoryEntry
 import app.pitstop.video.core.HistoryRules
 import app.pitstop.video.core.S
@@ -37,28 +35,32 @@ import java.time.LocalDate
 fun HistoryList(graph: AppGraph, entries: List<HistoryEntry>) {
     val enabled by Settings.historyEnabled.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
-    if (confirmClear) AlertDialog(
-        onDismissRequest = { confirmClear = false },
-        title = { Text(S.clearHistoryConfirm(entries.size)) },
-        confirmButton = { TextButton(onClick = { graph.history.clear(); confirmClear = false }) { Text(S.clearHistory) } },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(S.cancel) } },
-    )
+    if (confirmClear) AskDialog(S.clearHistoryConfirm(entries.size), S.clearHistory, { confirmClear = false }, destructive = true) { graph.history.clear() }
     val removed = remember { RemovedRows() }
     val days = remember(entries) { HistoryRules.byDay(entries) }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (entries.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { confirmClear = true }, enabled = entries.isNotEmpty()) { Text(S.clearHistory) }
-            if (entries.isNotEmpty()) SwipeHint()
+            SwipeHint()
         }
-        if (!enabled) Text(S.historyOffNote, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
-        if (entries.isEmpty()) Text(S.historyEmpty, Modifier.padding(24.dp))
-        LazyColumn(Modifier.fillMaxSize()) {
+        if (!enabled) Text(S.historyOffNote, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MochiTheme.textStyles.bodySmall)
+        if (entries.isEmpty()) Empty(S.historyEmpty, R.drawable.ic_history)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = bottomRoom()) {
+            // The video left halfway last is what one comes back for.
+            entries.firstOrNull { (it.positionMs ?: 0) > 0 && (it.durationMs ?: 0) > 0 }?.let { e ->
+                item(key = "continue") {
+                    LeadCard(
+                        graph, e.item, { graph.hub.playQueue(listOf(e.item)) }, label = S.continuePlaying,
+                        progress = (e.positionMs ?: 0).toFloat() / (e.durationMs ?: 1),
+                    )
+                }
+            }
             days.forEach { (day, played) ->
                 item(key = "day:$day") {
                     Text(
                         S.historyDay(day, LocalDate.now()), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MochiTheme.textStyles.titleLarge,
                     )
                 }
                 items(played, key = { "${it.item.source}:${it.item.id}:${it.item.part}" }) { e ->
@@ -70,8 +72,8 @@ fun HistoryList(graph: AppGraph, entries: List<HistoryEntry>) {
                             PlatformBadge(S.sourceName(e.item.source))
                             val at = e.positionMs
                             val length = e.durationMs
-                            if (at != null && length != null && length > 0) LinearProgressIndicator(
-                                progress = { (at.toFloat() / length).coerceIn(0f, 1f) },
+                            if (at != null && length != null && length > 0) MochiProgressBar(
+                                progress = (at.toFloat() / length).coerceIn(0f, 1f),
                                 modifier = Modifier.padding(top = 6.dp).width(56.dp),
                             )
                         }
@@ -88,12 +90,5 @@ fun HistoryList(graph: AppGraph, entries: List<HistoryEntry>) {
 @Composable
 internal fun SwipeHint() = Text(
     S.swipeToRemoveHint, Modifier.padding(horizontal = 12.dp),
-    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant,
 )
-
-/** Settings → Playback: record Recently played (and resume places) or not. Off keeps what is there; the history page empties it. */
-@Composable
-fun HistorySettingsSection() {
-    val on by Settings.historyEnabled.collectAsStateWithLifecycle()
-    SwitchRow(S.libraryRecent, S.historySettingText, on, Settings::setHistoryEnabled)
-}

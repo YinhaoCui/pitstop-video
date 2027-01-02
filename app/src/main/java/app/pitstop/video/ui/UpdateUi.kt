@@ -1,29 +1,25 @@
 package app.pitstop.video.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.padding
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiProgressBar
+import ui.feice.mochi.theme.MochiTheme
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -50,22 +46,37 @@ fun UpdateSection(graph: AppGraph, inDialog: Boolean = false) {
     // Back from "Install unknown apps": carry on if it was allowed.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { updater.resumeAfterPermission(); canInstall = updater.canInstall }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!inDialog) Text(S.appUpdates, style = MaterialTheme.typography.titleMedium)
-        Text(S.installedVersion(updater.currentVersion), style = MaterialTheme.typography.bodyMedium)
+    @Composable
+    fun Status(onHero: Boolean) {
+        val quiet = if (onHero) Color.White.copy(alpha = 0.72f) else MochiTheme.colorScheme.onSurfaceVariant
         when (val s = state) {
             State.Idle -> Unit
-            State.Checking -> Text(S.checkingUpdates, style = MaterialTheme.typography.bodySmall)
-            State.UpToDate -> Text(S.upToDate, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            is State.Available -> ReleaseInfo(s.release)
+            State.Checking -> Hint(S.checkingUpdates, color = quiet)
+            State.UpToDate -> Hint(S.upToDate, color = quiet)
+            is State.Available -> ReleaseInfo(s.release, quiet)
             is State.Downloading -> {
-                Text(S.downloadingUpdate(s.progress?.let { (it * 100).toInt() }), style = MaterialTheme.typography.bodySmall)
-                if (s.progress != null) LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth())
-                else LinearProgressIndicator(Modifier.fillMaxWidth())
+                Hint(S.downloadingUpdate(s.progress?.let { (it * 100).toInt() }), color = quiet)
+                val bar = if (onHero) Color.White else MochiTheme.colorScheme.primary
+                if (s.progress != null) MochiProgressBar(s.progress, Modifier.fillMaxWidth(), color = bar) else MochiProgressBar(Modifier.fillMaxWidth(), color = bar)
             }
-            is State.Installing -> Text(S.installingUpdate, style = MaterialTheme.typography.bodySmall)
-            is State.NeedsPermission -> Text(S.updatePermission, style = MaterialTheme.typography.bodySmall)
-            is State.Failed -> Text(s.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            is State.Installing -> Hint(S.installingUpdate, color = quiet)
+            is State.NeedsPermission -> Hint(S.updatePermission, color = quiet)
+            is State.Failed -> Hint(s.message, color = if (onHero) Sakura.PinkLight else MochiTheme.colorScheme.error)
+        }
+    }
+    @Composable
+    fun Main(label: String, onClick: () -> Unit) = MochiButton(onClick) { Text(label, maxLines = 1) }
+    @Composable
+    fun Second(label: String, enabled: Boolean = true, onClick: () -> Unit) = MochiButton(onClick, enabled = enabled, style = MochiButtonStyle.Tonal) { Text(label, maxLines = 1) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(if (inDialog) 10.dp else 16.dp)) {
+        if (inDialog) {
+            Hint(S.installedVersion(updater.currentVersion))
+            Status(onHero = false)
+        } else SettingsHero(onClick = rememberVersionTaps()) {
+            Text(S.appName, style = MochiTheme.textStyles.footnote, color = Color.White.copy(alpha = 0.72f))
+            Text(updater.currentVersion, style = MochiTheme.textStyles.displaySmall.copy(fontWeight = FontWeight.Bold))
+            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { Status(onHero = true) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val busy = state is State.Checking || state is State.Downloading
@@ -77,27 +88,25 @@ fun UpdateSection(graph: AppGraph, inDialog: Boolean = false) {
             }
             when {
                 state is State.NeedsPermission -> {
-                    Button(onClick = { runCatching { context.startActivity(updater.permissionIntent()) } }) { Text(S.openSettings) }
-                    OutlinedButton(onClick = updater::resumeAfterPermission) { Text(S.continueLabel) }
+                    Main(S.openSettings) { runCatching { context.startActivity(updater.permissionIntent()) } }
+                    Second(S.continueLabel, onClick = updater::resumeAfterPermission)
                 }
-                release != null && !canInstall -> {
-                    // Mirror Video without Shizuku: installing here would hide it from Android Auto.
-                    Button(onClick = { openPage(context, release) }) { Text(S.releasePage) }
-                }
+                // Mirror Video without Shizuku: installing here would hide it from Android Auto.
+                release != null && !canInstall -> Main(S.releasePage) { openPage(context, release) }
                 release != null -> {
-                    Button(onClick = { updater.start(release) }) { Text(S.updateNow) }
-                    OutlinedButton(onClick = { openPage(context, release) }) { Text(S.releasePage) }
+                    Main(S.updateNow) { updater.start(release) }
+                    Second(S.releasePage) { openPage(context, release) }
                 }
-                else -> OutlinedButton(onClick = updater::startCheck, enabled = !busy) { Text(S.checkForUpdates) }
+                else -> Second(S.checkForUpdates, enabled = !busy, onClick = updater::startCheck)
             }
         }
-        if (!canInstall && state is State.Available) {
-            Text(S.mirrorUpdateHow, style = MaterialTheme.typography.bodySmall)
-        }
-        if (!inDialog && BuildConfig.NAV_ROUTE) CarSetup(canInstall, onFix = updater::startRepair)
-        if (!inDialog) ExpandRow(S.updateOptions, S.updateOptionsSummary(auto, beta)) {
-            SwitchRow(S.updateAuto, S.updateAutoText, auto, updater::setAutoCheck)
-            SwitchRow(S.updateBeta, S.updateBetaText, beta, updater::setBeta)
+        if (!canInstall && state is State.Available) Hint(S.mirrorUpdateHow)
+        if (!inDialog) {
+            if (BuildConfig.NAV_ROUTE) CarSetup(canInstall, onFix = updater::startRepair)
+            SettingsSection(header = S.appUpdates) {
+                SwitchRow(S.updateAuto, S.updateAutoText, auto, updater::setAutoCheck)
+                SwitchRow(S.updateBeta, S.updateBetaText, beta, updater::setBeta)
+            }
         }
     }
 }
@@ -108,21 +117,21 @@ private fun CarSetup(canInstall: Boolean, onFix: () -> Unit) {
     val context = LocalContext.current
     var ready by remember { mutableStateOf(PlayInstall.isRecordedAsPlay(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ready = PlayInstall.isRecordedAsPlay(context) }
-    Text(S.carSetup, style = MaterialTheme.typography.bodyLarge)
-    if (ready) {
-        Text(S.carSetupReady, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-    } else {
-        Text(S.carSetupNeeded, style = MaterialTheme.typography.bodySmall)
-        if (canInstall) OutlinedButton(onClick = onFix) { Text(S.carSetupFix) }
+    SettingsSection(header = S.carSetup) {
+        SettingsBlock {
+            if (ready) Text(S.carSetupReady, style = MochiTheme.textStyles.subhead, color = MochiTheme.colorScheme.primary)
+            else {
+                Text(S.carSetupNeeded, style = MochiTheme.textStyles.subhead)
+                if (canInstall) MochiButton(onFix, style = MochiButtonStyle.Tonal) { Text(S.carSetupFix) }
+            }
+        }
     }
 }
 
 @Composable
-private fun ReleaseInfo(release: AppRelease) {
-    Text(S.updateAvailable(release.version), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-    if (release.notes.isNotBlank()) {
-        Text(release.notes, style = MaterialTheme.typography.bodySmall, maxLines = 8)
-    }
+private fun ReleaseInfo(release: AppRelease, quiet: Color) {
+    Text(S.updateAvailable(release.version), style = MochiTheme.textStyles.titleMedium)
+    if (release.notes.isNotBlank()) Text(release.notes, style = MochiTheme.textStyles.footnote, color = quiet, maxLines = 8, overflow = TextOverflow.Ellipsis)
 }
 
 /**
@@ -139,20 +148,11 @@ fun UpdatePrompt(graph: AppGraph) {
     val release = offer ?: return
     val state by updater.state.collectAsStateWithLifecycle()
     val started = state !is State.Available
-    AlertDialog(
-        onDismissRequest = { offer = null },
-        title = { Text(S.updateTitle) },
-        // The same view as Settings → App updates: download progress and the permission step show here too.
-        text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                UpdateSection(graph, inDialog = true)
-            }
-        },
-        confirmButton = { TextButton(onClick = { offer = null }) { Text(S.ok) } },
-        dismissButton = {
-            if (!started) TextButton(onClick = { updater.skip(release); offer = null }) { Text(S.later) }
-        },
-    )
+    // The same view as Settings → App updates: download progress and the permission step show here too.
+    AppSheet(S.updateTitle, { offer = null }) { close ->
+        UpdateSection(graph, inDialog = true)
+        if (!started) MochiButton({ updater.skip(release); close() }, style = MochiButtonStyle.Text) { Text(S.later) }
+    }
 }
 
 private fun openPage(context: android.content.Context, release: AppRelease) {

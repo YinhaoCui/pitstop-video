@@ -1,27 +1,27 @@
 package app.pitstop.video.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
+import app.pitstop.video.R
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiCheckbox
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.mochiListSection
+import ui.feice.mochi.list.rows
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,54 +86,40 @@ internal fun BlockDialog(graph: AppGraph, item: VideoItem? = null, creator: Crea
         CategoryBlockDialog(graph, source) { pickingCategories = false; onDismiss() }
         return
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (item == null && who != null) S.blockTitle(who.name) else S.blockWhat) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (item != null) choices.forEach { c ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { picked = c }.padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = c == chosen, onClick = { picked = c })
-                        Text(
-                            when (c) {
-                                is BlockChoice.Of -> S.blockCreatorNamed(c.creator.name)
-                                is BlockChoice.Video -> S.blockThisVideo
-                                is BlockChoice.InCategory -> S.blockCategoryNamed(c.category.title)
-                            },
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                }
-                if (item != null) TextButton(onClick = { typingWord = true }) { Text(S.blockByKeyword) }
-                if (item != null && source.blocksCategories) {
-                    TextButton(onClick = { pickingCategories = true }) { Text(S.blockMoreCategories) }
-                }
-                Spacer(Modifier.padding(top = 4.dp))
-                Text(S.blockItemText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    AppSheet(if (item == null && who != null) S.blockTitle(who.name) else S.blockWhat, onDismiss) { close ->
+        if (item != null) SettingsSection {
+            choices.forEach { c ->
+                MochiListRow(
+                    when (c) {
+                        is BlockChoice.Of -> S.blockCreatorNamed(c.creator.name)
+                        is BlockChoice.Video -> S.blockThisVideo
+                        is BlockChoice.InCategory -> S.blockCategoryNamed(c.category.title)
+                    },
+                    onClick = { picked = c }, checked = c == chosen, selected = c == chosen, role = Role.RadioButton, colors = settingsColors(),
+                )
             }
-        },
-        confirmButton = {
-            TextButton(enabled = chosen != null, onClick = {
-                val c = chosen ?: return@TextButton
-                scope.launch {
-                    val name = when (c) {
-                        is BlockChoice.Of -> { graph.hub.blockCreator(c.creator); c.creator.name }
-                        is BlockChoice.Video -> { blockedVideo(c.item)?.let(graph.hub::blockVideo); c.item.title }
-                        is BlockChoice.InCategory -> {
-                            graph.hub.blockCategory(runCatching { source.categoryBlock(c.category) }.getOrElse { BlockedCategory.of(source.id, c.category) })
-                            c.category.title
-                        }
+        }
+        if (item != null) SettingsSection {
+            MochiListRow(S.blockByKeyword, onClick = { typingWord = true }, chevron = true, colors = settingsColors())
+            if (source.blocksCategories) MochiListRow(S.blockMoreCategories, onClick = { pickingCategories = true }, chevron = true, colors = settingsColors())
+        }
+        Hint(S.blockItemText)
+        Button(enabled = chosen != null, modifier = Modifier.fillMaxWidth(), onClick = {
+            val c = chosen ?: return@Button
+            scope.launch {
+                val name = when (c) {
+                    is BlockChoice.Of -> { graph.hub.blockCreator(c.creator); c.creator.name }
+                    is BlockChoice.Video -> { blockedVideo(c.item)?.let(graph.hub::blockVideo); c.item.title }
+                    is BlockChoice.InCategory -> {
+                        graph.hub.blockCategory(runCatching { source.categoryBlock(c.category) }.getOrElse { BlockedCategory.of(source.id, c.category) })
+                        c.category.title
                     }
-                    android.widget.Toast.makeText(context, I18n.s.blockedName(name), android.widget.Toast.LENGTH_SHORT).show()
-                    onDismiss()
                 }
-            }) { Text(S.blockAction) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
-    )
+                android.widget.Toast.makeText(context, I18n.s.blockedName(name), android.widget.Toast.LENGTH_SHORT).show()
+                close()
+            }
+        }) { Text(S.blockAction) }
+    }
 }
 
 /** Every category of [source], ticked when blocked: ticking blocks it (a parent with what's under it). */
@@ -142,44 +128,28 @@ internal fun CategoryBlockDialog(graph: AppGraph, source: VideoSource, onDismiss
     val scope = rememberCoroutineScope()
     val rules by Blocklist.rules.collectAsStateWithLifecycle()
     val all by produceState<List<Category>?>(null, source) { value = runCatching { source.categories() }.getOrDefault(emptyList()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.blockCategoriesOf(source.displayName)) },
-        text = {
-            Column {
-                Text(S.blockCategoriesHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val list = all
-                when {
-                    list == null -> Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
-                    list.isEmpty() -> Text(S.noCategories, Modifier.padding(top = 12.dp))
-                    else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        var lastGroup: String? = null
-                        list.forEach { c ->
-                            if (c.group != null && c.group != lastGroup) {
-                                lastGroup = c.group
-                                item(key = "g:${c.group}") {
-                                    Text(c.group, Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                            item(key = "c:${c.key}") {
-                                val blocked = rules.categories.any { it.key == c.key && BlockMatcher.platform(it.source) == BlockMatcher.platform(source.id) }
-                                Row(
-                                    Modifier.fillMaxWidth().clickable {
-                                        scope.launch { toggleCategory(graph, source, c, blocked) }
-                                    },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(checked = blocked, onCheckedChange = { scope.launch { toggleCategory(graph, source, c, blocked) } })
-                                    Text(c.title, style = MaterialTheme.typography.bodyLarge)
-                                }
-                            }
-                        }
-                    }
+    AppListSheet(S.blockCategoriesOf(source.displayName), onDismiss) {
+        item(key = "hint") { Hint(S.blockCategoriesHint, Modifier.padding(bottom = 12.dp)) }
+        val list = all
+        if (list == null) item(key = "loading") { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { MochiActivityIndicator(size = 28.dp) } }
+        else if (list.isEmpty()) item(key = "none") { Text(S.noCategories) }
+        else list.fold(mutableListOf<Pair<String?, MutableList<Category>>>()) { groups, c ->
+            // The platform's order; a new group whenever its name changes.
+            if (groups.isEmpty() || (c.group != null && c.group != groups.last().first)) groups += c.group to mutableListOf(c) else groups.last().second += c
+            groups
+        }.forEachIndexed { i, (group, items) ->
+            mochiListSection("g$i", header = group) {
+                rows(items, key = { "${it.key}" }) { c ->
+                    val blocked = rules.categories.any { it.key == c.key && BlockMatcher.platform(it.source) == BlockMatcher.platform(source.id) }
+                    MochiListRow(
+                        c.title, onClick = { scope.launch { toggleCategory(graph, source, c, blocked) } }, role = Role.Checkbox, toggleableState = ToggleableState(blocked),
+                        trailing = { MochiCheckbox(blocked, onCheckedChange = null) },
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(S.done) } },
-    )
+            item(key = "gap$i") { Spacer(Modifier.size(20.dp)) }
+        }
+    }
 }
 
 private suspend fun toggleCategory(graph: AppGraph, source: VideoSource, c: Category, blocked: Boolean) {
@@ -191,28 +161,13 @@ private suspend fun toggleCategory(graph: AppGraph, source: VideoSource, c: Cate
 @Composable
 private fun KeywordDialog(graph: AppGraph, title: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var word by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(title, androidx.compose.ui.text.TextRange(0, title.length))) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.keywordAdd) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.OutlinedTextField(word, { word = it }, Modifier.fillMaxWidth())
-                Text(S.keywordsHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = word.text.isNotBlank(), onClick = {
-                graph.hub.blockKeyword(word.text)
-                android.widget.Toast.makeText(context, I18n.s.blockedName(word.text.trim()), android.widget.Toast.LENGTH_SHORT).show()
-                onDismiss()
-            }) { Text(S.blockAction) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
-    )
+    InputDialog(S.keywordAdd, title, S.blockAction, onDismiss, hint = S.keywordsHint, selectAll = true) { word ->
+        graph.hub.blockKeyword(word)
+        android.widget.Toast.makeText(context, I18n.s.blockedName(word.trim()), android.widget.Toast.LENGTH_SHORT).show()
+    }
 }
 
-/** Settings → Blocked words: the words that hide a video by its title; tap one's x to take it out. */
+/** Settings → Blocked words: the words that hide a video by its title; tap one to take it out. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun KeywordSection(graph: AppGraph) {
@@ -223,33 +178,26 @@ internal fun KeywordSection(graph: AppGraph) {
         input.split(',', '，', '、', '\n').filter { it.isNotBlank() }.forEach(graph.hub::blockKeyword)
         input = ""
     }
-    Text(S.keywordsHint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.OutlinedTextField(
-            input, { input = it }, Modifier.weight(1f), singleLine = true,
-            placeholder = { Text(S.keywordAdd) },
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
-        )
-        TextButton(onClick = ::add, enabled = input.isNotBlank()) { Text(S.add) }
-    }
-    if (words.isEmpty()) Text(S.keywordNone, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        words.forEach { w ->
-            androidx.compose.material3.InputChip(
-                selected = false, onClick = { Blocklist.unblockKeyword(w) }, label = { Text(w) },
-                trailingIcon = {
-                    androidx.compose.material3.Icon(
-                        androidx.compose.ui.res.painterResource(app.pitstop.video.R.drawable.ic_close), S.remove, Modifier.size(16.dp),
-                    )
-                },
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field(
+                input, { input = it }, Modifier.weight(1f), placeholder = S.keywordAdd,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
             )
+            MochiButton(onClick = ::add, enabled = input.isNotBlank()) { Text(S.add) }
+        }
+        Hint(S.keywordsHint, Modifier.padding(horizontal = 16.dp))
+    }
+    if (words.isEmpty()) MochiEmptyState(S.keywordNone, Modifier.fillMaxWidth().padding(top = 32.dp), icon = { AppIcon(R.drawable.ic_block, null, Modifier.size(40.dp)) })
+    else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        words.forEach { w ->
+            MochiChip(w, selected = false, onClick = { Blocklist.unblockKeyword(w) }, leadingIcon = { AppIcon(R.drawable.ic_close, S.remove, Modifier.size(16.dp)) })
         }
     }
 }
 
 /** Settings → Platforms: everything blocked (creators, videos, categories) with Unblock, and the category lists. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun BlocklistSection(graph: AppGraph) {
     val rules by Blocklist.rules.collectAsStateWithLifecycle()
@@ -258,33 +206,25 @@ internal fun BlocklistSection(graph: AppGraph) {
     picking?.let { CategoryBlockDialog(graph, it) { picking = null } }
     fun toast(name: String) = android.widget.Toast.makeText(context, I18n.s.unblockedName(name), android.widget.Toast.LENGTH_SHORT).show()
 
-    Text(S.blockedCreators, style = MaterialTheme.typography.titleMedium)
-    if (rules.copy(keywords = emptyList()).isEmpty) Text(S.noBlockedCreators, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     @Composable
-    fun Entry(title: String, sub: String, onUnblock: () -> Unit) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onUnblock) { Text(S.unblock) }
-        }
-    }
-    if (rules.creators.isNotEmpty()) ExpandRow(S.blockedCreatorsHeading, S.blockedCount(rules.creators.size)) {
-        rules.creators.forEach { c -> Entry(c.name, S.sourceName(c.source)) { Blocklist.unblock(c); toast(c.name) } }
-    }
-    if (rules.videos.isNotEmpty()) ExpandRow(S.blockedVideosHeading, S.blockedCount(rules.videos.size)) {
-        rules.videos.forEach { v -> Entry(v.title, S.sourceName(v.source)) { Blocklist.unblock(v); toast(v.title) } }
-    }
-    if (rules.categories.isNotEmpty()) ExpandRow(S.blockedCategoriesHeading, S.blockedCount(rules.categories.size)) {
-        rules.categories.forEach { c -> Entry(c.title, S.sourceName(c.source)) { Blocklist.unblock(c); toast(c.title) } }
-    }
-    // Pick categories to block on each platform that has them.
+    fun Entry(title: String, sub: String, onUnblock: () -> Unit) = MochiListRow(
+        title, subtitle = sub, colors = settingsColors(),
+        trailing = { MochiButton(onUnblock, style = MochiButtonStyle.Tonal, minHeight = 36.dp) { Text(S.unblock, maxLines = 1) } },
+    )
     val withCategories = remember { graph.sources.filter { it.blocksCategories } }
-    if (withCategories.isNotEmpty()) ExpandRow(S.blockCategoriesButton, S.blockCategoriesSummary) {
-        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            withCategories.forEach { src -> OutlinedButton(onClick = { picking = src }) { Text(src.displayName) } }
+    SettingsSection(header = S.blockedCreators, footer = if (rules.copy(keywords = emptyList()).isEmpty) S.noBlockedCreators else null) {
+        if (rules.creators.isNotEmpty()) ExpandRow(S.blockedCreatorsHeading, S.blockedCount(rules.creators.size)) {
+            rules.creators.forEach { c -> Entry(c.name, S.sourceName(c.source)) { Blocklist.unblock(c); toast(c.name) } }
+        }
+        if (rules.videos.isNotEmpty()) ExpandRow(S.blockedVideosHeading, S.blockedCount(rules.videos.size)) {
+            rules.videos.forEach { v -> Entry(v.title, S.sourceName(v.source)) { Blocklist.unblock(v); toast(v.title) } }
+        }
+        if (rules.categories.isNotEmpty()) ExpandRow(S.blockedCategoriesHeading, S.blockedCount(rules.categories.size)) {
+            rules.categories.forEach { c -> Entry(c.title, S.sourceName(c.source)) { Blocklist.unblock(c); toast(c.title) } }
+        }
+        // Pick categories to block on each platform that has them.
+        if (withCategories.isNotEmpty()) ExpandRow(S.blockCategoriesButton, S.blockCategoriesSummary) {
+            withCategories.forEach { src -> MochiListRow(src.displayName, onClick = { picking = src }, chevron = true, colors = settingsColors()) }
         }
     }
 }

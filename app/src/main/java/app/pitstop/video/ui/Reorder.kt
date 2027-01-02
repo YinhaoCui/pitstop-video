@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -9,8 +10,6 @@ import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -202,6 +201,6 @@ fun DragHandle(state: ReorderState, index: Int, count: Int) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.ic_drag_handle), S.dragToReorder, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(painterResource(R.drawable.ic_drag_handle), S.dragToReorder, tint = MochiTheme.colorScheme.onSurfaceVariant)
     }
 }

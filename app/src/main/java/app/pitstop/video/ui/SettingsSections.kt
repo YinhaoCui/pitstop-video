@@ -1,7 +1,29 @@
 package app.pitstop.video.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.roundToInt
+import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListPickerRow
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSliderRow
+import ui.feice.mochi.list.mochiListDivider
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,21 +32,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.res.painterResource
 import app.pitstop.video.R
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,20 +58,23 @@ import app.pitstop.video.core.Settings
 import app.pitstop.video.core.ThemeMode
 import app.pitstop.video.core.PlayerStyle
 import app.pitstop.video.core.LyricsStyle
-import androidx.compose.foundation.clickable
 import app.pitstop.video.core.SubtitleStyle
 
-/** English / 简体中文. Applies immediately to the phone and the car screen. */
+/** One of a few choices, side by side; for more, [MochiListPickerRow]. */
 @Composable
-fun LanguageSection() {
-    val lang by I18n.language.collectAsStateWithLifecycle()
-    Text(S.appLanguage, style = MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AppLanguage.entries.forEach { l ->
-            FilterChip(selected = l == lang, onClick = { I18n.set(l) }, label = { Text(l.label) })
-        }
-    }
+internal fun <T> ChoiceBlock(title: String, options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) = SettingsBlock {
+    Text(title, style = MochiTheme.textStyles.body)
+    Segments(
+        selectedIndex = options.indexOfFirst { it.first == selected }, onSelect = { onPick(options[it].first) },
+        items = options.map { it.second }.toImmutableList(), modifier = Modifier.fillMaxWidth(),
+    )
 }
+
+/** A row that names what is set and opens the list of [options]. */
+@Composable
+private fun <T> PickRow(title: String, options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) = MochiListPickerRow(
+    title, options.map { it.second }.toImmutableList(), options.indexOfFirst { it.first == selected }, { onPick(options[it].first) }, colors = settingsColors(),
+)
 
 private val subtitleLanguages = listOf(
     "" to null, "en" to "English", "zh-Hans" to "简体中文", "zh-Hant" to "繁體中文", "ja" to "日本語",
@@ -71,33 +83,21 @@ private val subtitleLanguages = listOf(
 
 private val subtitleColors = listOf(0xFFFFFFFF.toInt(), 0xFFFFEB3B.toInt(), 0xFF4DD0E1.toInt(), 0xFF69F0AE.toInt())
 
-/** Subtitle language, size, colour, transparency and edge style, with a live preview. */
+@Composable
+internal fun subtitleLanguageName(tag: String): String = subtitleLanguages.firstOrNull { it.first == tag }?.second ?: S.subLanguageAuto
+
+/** Subtitles: how they look first, then whether and in which language, then the style. */
 @Composable
 fun SubtitleSettingsSection() {
     val st by Settings.subtitles.collectAsStateWithLifecycle()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(S.subShowByDefault, Modifier.weight(1f))
-        Switch(checked = st.showByDefault, onCheckedChange = { v -> Settings.updateSubtitles { it.copy(showByDefault = v) } })
-    }
-
-    // Preferred language
-    var menu by remember { mutableStateOf(false) }
-    Text(S.subLanguage, style = MaterialTheme.typography.bodyMedium)
-    Box {
-        OutlinedButton(onClick = { menu = true }) {
-            Text(subtitleLanguages.firstOrNull { it.first == st.language }?.second ?: S.subLanguageAuto)
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            subtitleLanguages.forEach { (tag, name) ->
-                DropdownMenuItem(
-                    text = { Text(name ?: S.subLanguageAuto) },
-                    onClick = { Settings.updateSubtitles { it.copy(language = tag) }; menu = false },
-                )
-            }
+    SubtitlePreview(st)
+    SettingsSection {
+        SwitchRow(S.subShowByDefault, null, st.showByDefault, { v -> Settings.updateSubtitles { it.copy(showByDefault = v) } })
+        PickRow(S.subLanguage, subtitleLanguages.map { (tag, name) -> tag to (name ?: S.subLanguageAuto) }, st.language) { tag ->
+            Settings.updateSubtitles { it.copy(language = tag) }
         }
     }
-
-    ExpandRow(S.subStyle, S.listed(listOf("${st.sizePercent}%", subtitleColorName(st.textColor), edgeName(st.edge)))) { SubtitleStyleControls(st) }
+    SettingsSection(header = S.subStyle) { SubtitleStyleControls(st) }
 }
 
 @Composable
@@ -116,95 +116,71 @@ private fun edgeName(e: SubtitleStyle.Edge) = when (e) {
     SubtitleStyle.Edge.SHADOW -> S.edgeShadow
 }
 
+/** A sample on a dusky picture, as large as it shows on a phone. */
 @Composable
-private fun SubtitleStyleControls(st: SubtitleStyle) {
-    // Live preview
-    val fg = Color(st.foregroundArgb)
+private fun SubtitlePreview(st: SubtitleStyle) {
     val shadow = when (st.edge) {
         SubtitleStyle.Edge.NONE -> null
         SubtitleStyle.Edge.OUTLINE -> Shadow(Color.Black, blurRadius = 3f)
         SubtitleStyle.Edge.SHADOW -> Shadow(Color.Black, offset = androidx.compose.ui.geometry.Offset(3f, 3f), blurRadius = 6f)
     }
     Box(
-        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF3B4A5A)),
+        Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MochiTheme.shapes.extraLarge)
+            .background(Brush.verticalGradient(listOf(Color(0xFF51657A), Color(0xFF8C6A74), Color(0xFF2A2029)))),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Text(
             S.subPreview,
-            Modifier.padding(bottom = 12.dp).background(Color(st.backgroundArgb)).padding(horizontal = 6.dp, vertical = 2.dp),
-            style = TextStyle(color = fg, fontSize = (16 * st.sizePercent / 100f).sp, fontWeight = FontWeight.Medium, shadow = shadow),
+            Modifier.padding(bottom = 20.dp).background(Color(st.backgroundArgb)).padding(horizontal = 6.dp, vertical = 2.dp),
+            style = TextStyle(color = Color(st.foregroundArgb), fontSize = (18 * st.sizePercent / 100f).sp, fontWeight = FontWeight.Medium, shadow = shadow),
         )
     }
-
-    Text(S.subSize(st.sizePercent), style = MaterialTheme.typography.bodyMedium)
-    Slider(
-        value = st.sizePercent.toFloat(), valueRange = 50f..200f, steps = 14,
-        onValueChange = { v -> Settings.updateSubtitles { it.copy(sizePercent = (v / 10).toInt() * 10) } },
-    )
-
-    Text(S.subColor, style = MaterialTheme.typography.bodyMedium)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        subtitleColorNames().zip(subtitleColors).forEach { (name, c) ->
-            FilterChip(
-                selected = (st.textColor and 0xFFFFFF) == (c and 0xFFFFFF),
-                onClick = { Settings.updateSubtitles { it.copy(textColor = c) } },
-                label = { Text(name) },
-                leadingIcon = { Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(Color(c))) },
-            )
-        }
-    }
-
-    Text(S.subTextOpacity(st.textOpacity), style = MaterialTheme.typography.bodyMedium)
-    Slider(
-        value = st.textOpacity.toFloat(), valueRange = 20f..100f, steps = 7,
-        onValueChange = { v -> Settings.updateSubtitles { it.copy(textOpacity = (v / 10).toInt() * 10) } },
-    )
-    Text(S.subBgOpacity(st.backgroundOpacity), style = MaterialTheme.typography.bodyMedium)
-    Slider(
-        value = st.backgroundOpacity.toFloat(), valueRange = 0f..100f, steps = 9,
-        onValueChange = { v -> Settings.updateSubtitles { it.copy(backgroundOpacity = (v / 10).toInt() * 10) } },
-    )
-
-    Text(S.subEdge, style = MaterialTheme.typography.bodyMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SubtitleStyle.Edge.entries.forEach { e ->
-            FilterChip(selected = st.edge == e, onClick = { Settings.updateSubtitles { it.copy(edge = e) } }, label = { Text(edgeName(e)) })
-        }
-    }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun SwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean = true,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+private fun SubtitleStyleControls(st: SubtitleStyle) {
+    val colors = settingsColors()
+    MochiListSliderRow(
+        value = st.sizePercent.toFloat(), valueRange = 50f..200f, steps = 14, title = S.subSizeLabel, valueText = "${st.sizePercent}%", colors = colors,
+        onValueChange = { v -> Settings.updateSubtitles { it.copy(sizePercent = (v / 10).roundToInt() * 10) } },
+    )
+    SettingsBlock {
+        Text(S.subColor, style = MochiTheme.textStyles.body)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            subtitleColorNames().zip(subtitleColors).forEach { (name, c) ->
+                MochiChip(
+                    name, selected = (st.textColor and 0xFFFFFF) == (c and 0xFFFFFF), onClick = { Settings.updateSubtitles { it.copy(textColor = c) } },
+                    leadingIcon = { Box(Modifier.size(14.dp).clip(CircleShape).background(Color(c)).border(1.dp, Color.Black.copy(alpha = 0.25f), CircleShape)) },
+                )
+            }
         }
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
+    ChoiceBlock(S.subEdge, SubtitleStyle.Edge.entries.map { it to edgeName(it) }, st.edge) { e -> Settings.updateSubtitles { it.copy(edge = e) } }
+    MochiListSliderRow(
+        value = st.textOpacity.toFloat(), valueRange = 20f..100f, steps = 7, title = S.subTextOpacityLabel, valueText = "${st.textOpacity}%", colors = colors,
+        onValueChange = { v -> Settings.updateSubtitles { it.copy(textOpacity = (v / 10).roundToInt() * 10) } },
+    )
+    MochiListSliderRow(
+        value = st.backgroundOpacity.toFloat(), valueRange = 0f..100f, steps = 9, title = S.subBgOpacityLabel, valueText = "${st.backgroundOpacity}%", colors = colors,
+        onValueChange = { v -> Settings.updateSubtitles { it.copy(backgroundOpacity = (v / 10).roundToInt() * 10) } },
+    )
 }
 
+/** Playing on in the background, the history, and which lists let go of an item once it has played. */
 @Composable
 fun PhonePlaybackSection() {
     val on by Settings.backgroundPlay.collectAsStateWithLifecycle()
-    SwitchRow(S.backgroundPlay, S.backgroundPlayText, on, Settings::setBackgroundPlay)
-}
-
-/** Which lists let go of an item once it has played. */
-@Composable
-fun AutoRemoveSection() {
+    val history by Settings.historyEnabled.collectAsStateWithLifecycle()
     val removePlayed by Settings.removePlayedFromQueue.collectAsStateWithLifecycle()
     val removeLater by Settings.removeLaterWhenDone.collectAsStateWithLifecycle()
-    ExpandRow(S.autoRemove, S.autoRemoveSummary(removePlayed, removeLater)) {
-        SwitchRow(S.queueAutoRemove, S.queueAutoRemoveText, removePlayed, Settings::setRemovePlayedFromQueue)
-        SwitchRow(S.laterAutoRemove, S.laterAutoRemoveText, removeLater, Settings::setRemoveLaterWhenDone)
+    SettingsSection {
+        SwitchRow(S.backgroundPlay, S.backgroundPlayText, on, Settings::setBackgroundPlay)
+        SwitchRow(S.libraryRecent, S.historySettingText, history, Settings::setHistoryEnabled)
+        ExpandRow(S.autoRemove, S.autoRemoveSummary(removePlayed, removeLater)) {
+            SwitchRow(S.queueAutoRemove, S.queueAutoRemoveText, removePlayed, Settings::setRemovePlayedFromQueue)
+            SwitchRow(S.laterAutoRemove, S.laterAutoRemoveText, removeLater, Settings::setRemoveLaterWhenDone)
+        }
     }
 }
 
@@ -224,17 +200,18 @@ private fun PlatformBarToggles(ids: List<SourceId>, hidden: Set<SourceId>) {
     val shownCount = ids.count { it !in hidden }
     ids.forEachIndexed { i, id ->
         val shown = id !in hidden
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(S.sourceName(id), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            IconButton(onClick = { Settings.moveSource(id, -1) }, enabled = i > 0) {
-                Icon(painterResource(R.drawable.ic_arrow_up), contentDescription = S.movePlatformUp(S.sourceName(id)))
+        val name = S.sourceName(id)
+        Row(Modifier.mochiListDivider(16.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), style = MochiTheme.textStyles.body, color = if (shown) MochiTheme.colorScheme.onSurface else MochiTheme.colorScheme.onSurfaceVariant)
+            MochiIconButton(onClick = { Settings.moveSource(id, -1) }, enabled = i > 0, style = MochiButtonStyle.Text, size = 44.dp) {
+                AppIcon(R.drawable.ic_arrow_up, S.movePlatformUp(name))
             }
-            IconButton(onClick = { Settings.moveSource(id, 1) }, enabled = i < ids.lastIndex) {
-                Icon(painterResource(R.drawable.ic_arrow_down), contentDescription = S.movePlatformDown(S.sourceName(id)))
+            MochiIconButton(onClick = { Settings.moveSource(id, 1) }, enabled = i < ids.lastIndex, style = MochiButtonStyle.Text, size = 44.dp) {
+                AppIcon(R.drawable.ic_arrow_down, S.movePlatformDown(name))
             }
-            Switch(
-                checked = shown,
-                enabled = !shown || shownCount > 1,
+            Spacer(Modifier.size(8.dp))
+            MochiSwitch(
+                checked = shown, enabled = !shown || shownCount > 1, modifier = Modifier.semantics { contentDescription = name },
                 onCheckedChange = { Settings.setSourceShown(id, it) },
             )
         }
@@ -246,34 +223,22 @@ private fun PlatformBarToggles(ids: List<SourceId>, hidden: Set<SourceId>) {
 fun PlatformsSection() {
     val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
     val order by Settings.sourceOrder.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(S.platformsText, style = MaterialTheme.typography.bodySmall)
+    SettingsSection(footer = S.platformsText) {
         platformBars(order, S).forEach { (title, ids) ->
-            val shown = ids.filter { it !in hidden }.map { S.sourceName(it) }
-            ExpandRow(title, S.listed(shown)) { PlatformBarToggles(ids, hidden) }
+            ExpandRow(title, S.listed(ids.filter { it !in hidden }.map { S.sourceName(it) })) { PlatformBarToggles(ids, hidden) }
         }
     }
 }
 
-/** The same switches as a dialog, opened from the button at the end of a platform bar. */
+/** The same switches in a panel, opened from the button at the end of a platform bar. */
 @Composable
 fun PlatformPickerDialog(onDismiss: () -> Unit) {
     val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
     val order by Settings.sourceOrder.collectAsStateWithLifecycle()
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.choosePlatforms) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(S.platformsText, style = MaterialTheme.typography.bodySmall)
-                platformBars(order, S).forEach { (title, ids) ->
-                    Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                    PlatformBarToggles(ids, hidden)
-                }
-            }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(S.done) } },
-    )
+    AppSheet(S.choosePlatforms, onDismiss) {
+        platformBars(order, S).forEach { (title, ids) -> SettingsSection(header = title) { PlatformBarToggles(ids, hidden) } }
+        Hint(S.platformsText, Modifier.padding(horizontal = 16.dp))
+    }
 }
 
 /** Label for a quality choice ("Auto", "720p", "Audio only"). */
@@ -290,20 +255,10 @@ fun qualityLabel(q: VideoQuality): String = when (q) {
 fun DataSaverSection() {
     val wifi by Settings.qualityWifi.collectAsStateWithLifecycle()
     val mobile by Settings.qualityMobile.collectAsStateWithLifecycle()
-    ExpandRow(S.dataSaver, S.listed(listOf(S.valueOf(S.onWifi, qualityLabel(wifi)), S.valueOf(S.onMobileData, qualityLabel(mobile))))) {
-        Text(S.dataSaverText, style = MaterialTheme.typography.bodySmall)
-        listOf(false to wifi, true to mobile).forEach { (metered, current) ->
-            Text(if (metered) S.onMobileData else S.onWifi, style = MaterialTheme.typography.bodyMedium)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VideoQuality.entries.forEach { q ->
-                    FilterChip(
-                        selected = current == q,
-                        onClick = { Settings.setQuality(metered, q) },
-                        label = { Text(qualityLabel(q)) },
-                    )
-                }
-            }
-        }
+    val options = VideoQuality.entries.map { it to qualityLabel(it) }
+    SettingsSection(header = S.dataSaver, footer = S.dataSaverText) {
+        PickRow(S.onWifi, options, wifi) { Settings.setQuality(false, it) }
+        PickRow(S.onMobileData, options, mobile) { Settings.setQuality(true, it) }
     }
 }
 
@@ -311,8 +266,7 @@ fun DataSaverSection() {
 fun DrivingAudioSection() {
     val on by Settings.audioOnlyWhileDriving.collectAsStateWithLifecycle()
     val videoOnly by Settings.carVideoOnly.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(S.drivingTitle, style = MaterialTheme.typography.titleMedium)
+    SettingsSection(header = S.drivingTitle) {
         SwitchRow(S.audioOnly, S.audioOnlyText, on, Settings::setAudioOnlyWhileDriving)
         SwitchRow(S.carVideoOnly, S.carVideoOnlyText, videoOnly, Settings::setCarVideoOnly)
     }
@@ -330,23 +284,27 @@ private fun lyricsStyleName(s: LyricsStyle) = when (s) {
 fun LyricsSection() {
     val phone by Settings.phoneLyrics.collectAsStateWithLifecycle()
     val car by Settings.carLyrics.collectAsStateWithLifecycle()
-    ExpandRow(S.lyrics, S.listed(listOf(S.valueOf(S.phoneLyrics, lyricsStyleName(phone)), S.valueOf(S.carLyrics, lyricsStyleName(car))))) {
-        Text(S.carLyricsText, style = MaterialTheme.typography.bodySmall)
-        listOf(Triple(S.phoneLyrics, phone, Settings::setPhoneLyrics), Triple(S.carLyrics, car, Settings::setCarLyrics)).forEach { (label, current, set) ->
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LyricsStyle.entries.forEach { style ->
-                    FilterChip(selected = current == style, onClick = { set(style) }, label = { Text(lyricsStyleName(style)) })
-                }
-            }
-        }
+    val options = LyricsStyle.entries.map { it to lyricsStyleName(it) }
+    SettingsSection(header = S.lyrics, footer = S.carLyricsText) {
+        PickRow(S.phoneLyrics, options, phone, Settings::setPhoneLyrics)
+        PickRow(S.carLyrics, options, car, Settings::setCarLyrics)
     }
 }
 
-/** Theme (light by default) and an optional background picture from the user's own gallery. */
+/** The theme's name as the settings show it. */
+@Composable
+internal fun themeName(m: ThemeMode) = when (m) {
+    ThemeMode.LIGHT -> S.themeLight
+    ThemeMode.DARK -> S.themeDark
+    ThemeMode.SYSTEM -> S.themeSystem
+}
+
+/** Theme (light by default), language, the player's place on phones and an optional background picture from the user's own gallery. */
 @Composable
 fun AppearanceSection() {
     val mode by Settings.themeMode.collectAsStateWithLifecycle()
+    val lang by I18n.language.collectAsStateWithLifecycle()
+    val style by Settings.playerStyle.collectAsStateWithLifecycle()
     val picture by Settings.background.collectAsStateWithLifecycle()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -366,64 +324,77 @@ fun AppearanceSection() {
             Settings.setBackground(newUri)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(S.appearance, style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(ThemeMode.LIGHT to S.themeLight, ThemeMode.DARK to S.themeDark, ThemeMode.SYSTEM to S.themeSystem).forEach { (m, label) ->
-                FilterChip(selected = mode == m, onClick = { Settings.setThemeMode(m) }, label = { Text(label) })
-            }
-        }
-        val style by Settings.playerStyle.collectAsStateWithLifecycle()
-        val styles = listOf(PlayerStyle.PAGE to S.playerStylePage, PlayerStyle.FLOATING to S.playerStyleFloating)
-        ExpandRow(S.playerStyle, styles.first { it.first == style }.second) {
-            Text(S.playerStyleText, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                styles.forEach { (m, label) ->
-                    FilterChip(selected = style == m, onClick = { Settings.setPlayerStyle(m) }, label = { Text(label) })
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ThemeMode.entries.forEach { m -> ThemeCard(m, selected = m == mode, Modifier.weight(1f)) { Settings.setThemeMode(m) } }
+    }
+    SettingsSection {
+        ChoiceBlock(S.appLanguage, AppLanguage.entries.map { it to it.label }, lang, I18n::set)
+    }
+    SettingsSection(footer = S.playerStyleText) {
+        ChoiceBlock(S.playerStyle, listOf(PlayerStyle.PAGE to S.playerStylePage, PlayerStyle.FLOATING to S.playerStyleFloating), style, Settings::setPlayerStyle)
+    }
+    SettingsSection(footer = S.backgroundImageText) {
+        MochiListRow(
+            S.backgroundImage, value = if (picture == null) S.edgeNone else S.backgroundSet, chevron = true, colors = settingsColors(),
+            onClick = { pick.launch(arrayOf("image/*")) },
+        )
+        if (picture != null) MochiListButton(S.removePicture, destructive = true, colors = settingsColors(), onClick = {
+            picture?.let { old ->
+                runCatching {
+                    ctx.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
-        }
-        ExpandRow(S.backgroundImage, if (picture == null) S.edgeNone else S.backgroundSet) {
-            Text(S.backgroundImageText, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { pick.launch(arrayOf("image/*")) }) { Text(S.choosePicture) }
-                if (picture != null) OutlinedButton(onClick = {
-                    picture?.let { old ->
-                        runCatching {
-                            ctx.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                    }
-                    Settings.setBackground(null)
-                }) { Text(S.removePicture) }
-            }
-        }
+            Settings.setBackground(null)
+        })
     }
 }
 
-/** App version line at the bottom of Settings. */
+/** A theme as a small picture of the app; the one in use has a pink frame. */
 @Composable
-fun VersionFooter() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val version = remember {
-        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
+private fun ThemeCard(m: ThemeMode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MochiTheme.colorScheme
+    val shape = MochiTheme.shapes.large
+    Column(
+        modifier.clip(shape).selectable(selected, role = Role.RadioButton, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().aspectRatio(0.82f).clip(shape)
+                .border(if (selected) 3.dp else 1.dp, if (selected) scheme.primary else scheme.outlineVariant, shape),
+        ) {
+            if (m != ThemeMode.DARK) ThemeSample(Color(0xFFFFFBFC), Color(0xFFECE0E5), Sakura.Pink, Modifier.weight(1f))
+            if (m != ThemeMode.LIGHT) ThemeSample(Sakura.Night, Color(0xFF342F35), Sakura.PinkLight, Modifier.weight(1f))
+        }
+        Text(
+            themeName(m), Modifier.padding(bottom = 4.dp), maxLines = 1,
+            style = MochiTheme.textStyles.subhead.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+        )
     }
+}
+
+@Composable
+private fun ThemeSample(ground: Color, line: Color, accent: Color, modifier: Modifier) = Column(
+    modifier.fillMaxHeight().background(ground).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Box(Modifier.fillMaxWidth(0.6f).height(8.dp).clip(CircleShape).background(accent))
+    repeat(3) { Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(5.dp)).background(line)) }
+}
+
+/** Seven taps on the version in Settings → Updates & about. */
+@Composable
+internal fun rememberVersionTaps(): () -> Unit {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var taps by remember { mutableStateOf(0) }
-    Text(
-        S.versionLine(version),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
-                if (++taps >= 7) {
-                    taps = 0
-                    runCatching {
-                        ctx.startActivity(
-                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://ichigoproduction.com/"))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
-                }
-            },
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-    )
+    return {
+        if (++taps >= 7) {
+            taps = 0
+            runCatching {
+                ctx.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://ichigoproduction.com/"))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
 }

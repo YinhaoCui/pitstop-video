@@ -1,5 +1,20 @@
 package app.pitstop.video.ui
 
+import app.pitstop.video.core.Settings
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiSurface
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.theme.MochiTheme
 import app.pitstop.video.core.Blocklist
 import app.pitstop.video.BuildConfig
 import app.pitstop.video.core.S
@@ -14,14 +29,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.res.painterResource
 import app.pitstop.video.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,15 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,105 +88,161 @@ private fun SettingsPage.title() = when (this) {
     SettingsPage.ABOUT -> S.settingsAbout
 }
 
-@Composable
-private fun SettingsPage.summary() = when (this) {
-    SettingsPage.ACCOUNTS -> S.settingsAccountsText
-    SettingsPage.PLAYBACK -> S.settingsPlaybackText
-    SettingsPage.SUBTITLES -> S.settingsSubtitlesText
-    SettingsPage.PLATFORMS -> S.settingsPlatformsText
-    SettingsPage.KEYWORDS -> S.keywordsText
-    SettingsPage.CAR -> S.settingsCarText
-    SettingsPage.APPEARANCE -> S.settingsAppearanceText
-    SettingsPage.DOWNLOADS -> S.settingsDownloadsText
-    SettingsPage.ABOUT -> S.settingsAboutText
-}
-
-/** Settings: a short list of categories; each one opens its own page (Back returns to the list). */
+/** Settings: what matters most on top (accounts, then quality and looks), the rest in quiet groups; each opens its own page (Back returns). */
 @Composable
 fun AccountScreen(graph: AppGraph) {
     var open by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     val page = open
     if (page == null) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-            SettingsPage.entries.forEach { p ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { open = p }.padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(p.icon), null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(20.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p.title(), style = MaterialTheme.typography.titleMedium)
-                        Text(p.summary(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            VersionFooter()
-        }
+        SettingsHome(graph) { open = it }
         return
     }
     BackHandler { open = null }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { open = null }) { Icon(painterResource(R.drawable.ic_back), S.back) }
-            Text(page.title(), style = MaterialTheme.typography.titleLarge)
-        }
+        SettingsTitle(page.title()) { open = null }
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp + LocalBottomRoom.current),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             when (page) {
                 SettingsPage.ACCOUNTS -> {
                     YouTubeSection(graph)
-                    HorizontalDivider()
                     BilibiliSection(graph)
-                    HorizontalDivider()
                     NeteaseSection(graph)
                     // Whole-Drive sign-in uses the restricted drive.readonly scope: personal builds only.
-                    if (BuildConfig.DRIVE_FULL_ACCESS) {
-                        HorizontalDivider()
-                        DriveSection(graph)
-                    }
+                    if (BuildConfig.DRIVE_FULL_ACCESS) DriveSection(graph)
                 }
                 SettingsPage.PLAYBACK -> {
-                    PhonePlaybackSection()
-                    HistorySettingsSection()
-                    HorizontalDivider()
                     DataSaverSection()
                     LyricsSection()
-                    AutoRemoveSection()
+                    PhonePlaybackSection()
                 }
                 SettingsPage.SUBTITLES -> SubtitleSettingsSection()
                 SettingsPage.PLATFORMS -> {
                     PlatformsSection()
-                    HorizontalDivider()
                     BlocklistSection(graph)
                 }
                 SettingsPage.KEYWORDS -> KeywordSection(graph)
                 SettingsPage.CAR -> {
                     SafetySection(graph)
                     DrivingAudioSection()
-                    HorizontalDivider()
-                    ExpandRow(S.usingInCar, S.usingInCarSummary) {
-                        Text(if (graph.isAutomotiveOs) S.aaosHelp else S.aaHelp, style = MaterialTheme.typography.bodyMedium)
+                    SettingsSection {
+                        ExpandRow(S.usingInCar, S.usingInCarSummary) {
+                            SettingsBlock { Text(if (graph.isAutomotiveOs) S.aaosHelp else S.aaHelp, style = MochiTheme.textStyles.subhead) }
+                        }
                     }
                 }
-                SettingsPage.APPEARANCE -> {
-                    LanguageSection()
-                    HorizontalDivider()
-                    AppearanceSection()
-                }
+                SettingsPage.APPEARANCE -> AppearanceSection()
                 SettingsPage.DOWNLOADS -> DownloadsSection(graph)
                 SettingsPage.ABOUT -> {
                     UpdateSection(graph)
                     ErrorLogSection()
-                    VersionFooter()
                 }
             }
         }
     }
 }
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsHome(graph: AppGraph, onOpen: (SettingsPage) -> Unit) {
+    val youTube by graph.youTubeAccount.signedIn.collectAsStateWithLifecycle()
+    val bili by graph.biliCookies.loggedIn.collectAsStateWithLifecycle()
+    val netease by graph.neteaseCookies.signedIn.collectAsStateWithLifecycle()
+    val quality by Settings.qualityWifi.collectAsStateWithLifecycle()
+    val theme by Settings.themeMode.collectAsStateWithLifecycle()
+    val language by I18n.language.collectAsStateWithLifecycle()
+    val subtitles by Settings.subtitles.collectAsStateWithLifecycle()
+    val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
+    val order by Settings.sourceOrder.collectAsStateWithLifecycle()
+    val words = Blocklist.rules.collectAsStateWithLifecycle().value.keywords.size
+    val moving by graph.driving.moving.collectAsStateWithLifecycle()
+    val running = graph.downloads.tasks.collectAsStateWithLifecycle().value.count { !it.finished }
+    val update by graph.updater.state.collectAsStateWithLifecycle()
+    val accounts = listOf(S.youtube to youTube, S.bilibili to bili, S.netease to netease)
+
+    @Composable
+    fun Entry(p: SettingsPage, value: String?, pill: String? = null) = MochiListRow(
+        p.title(), onClick = { onOpen(p) }, value = value, chevron = true, colors = settingsColors(),
+        leading = { AppIcon(p.icon, null, tint = MochiTheme.colorScheme.onSurfaceVariant) },
+        status = pill?.let { { StatePill(it, on = true) } },
+    )
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp + LocalBottomRoom.current),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        SettingsHero(onClick = { onOpen(SettingsPage.ACCOUNTS) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(S.accountsHero(accounts.count { it.second }, accounts.size), style = MochiTheme.textStyles.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                    Text(S.accountsHeroText, Modifier.padding(top = 4.dp), style = MochiTheme.textStyles.footnote, color = Color.White.copy(alpha = 0.72f))
+                }
+                Avatar(56.dp)
+            }
+            FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                accounts.forEach { (name, on) -> StatePill(if (on) "✓ $name" else name, on, onHero = true) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ValueTile(SettingsPage.PLAYBACK, qualityLabel(quality), S.onWifi, Modifier.weight(1f), onOpen)
+            ValueTile(SettingsPage.APPEARANCE, themeName(theme), language.label, Modifier.weight(1f), onOpen)
+        }
+        SettingsSection {
+            Entry(SettingsPage.SUBTITLES, if (subtitles.showByDefault) subtitleLanguageName(subtitles.language) else S.sleepOff)
+            Entry(SettingsPage.DOWNLOADS, if (running > 0) S.downloadsRunning(running) else null)
+        }
+        SettingsSection {
+            Entry(SettingsPage.PLATFORMS, S.platformsShown(order.count { it !in hidden }))
+            Entry(SettingsPage.KEYWORDS, if (words > 0) S.wordCount(words) else null)
+            Entry(SettingsPage.CAR, if (moving) S.carMoving else null)
+        }
+        SettingsSection {
+            val waiting = update is app.pitstop.video.update.AppUpdater.State.Available
+            Entry(SettingsPage.ABOUT, graph.updater.currentVersion, S.updateWaiting.takeIf { waiting })
+        }
+    }
+}
+
+/** One of the two settings looked at most: what is set, large, under the page's name. */
+@Composable
+private fun ValueTile(page: SettingsPage, value: String, note: String, modifier: Modifier, onOpen: (SettingsPage) -> Unit) = MochiSurface(
+    modifier.fillMaxHeight(), onClick = { onOpen(page) }, shape = MochiTheme.shapes.extraLarge, color = MochiTheme.colorScheme.surfaceContainer,
+) {
+    val quiet = MochiTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text(page.title(), style = MochiTheme.textStyles.footnote, color = quiet, maxLines = 2)
+        ui.feice.mochi.basic.Text(value, Modifier.padding(top = 10.dp), maxLines = 1, minFontScale = 0.6f, style = MochiTheme.textStyles.headlineMedium.copy(fontWeight = FontWeight.Bold))
+        Text(note, style = MochiTheme.textStyles.footnote, color = quiet, maxLines = 1)
+    }
+}
+
+/** One platform's account: its name, whether it is signed in, what that gives, and the way in or out. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AccountCard(name: String, signedIn: Boolean, text: String, note: String? = null, actions: @Composable RowScope.() -> Unit) = MochiSurface(
+    Modifier.fillMaxWidth(), shape = MochiTheme.shapes.extraLarge, color = MochiTheme.colorScheme.surfaceContainer,
+) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), maxLines = 1, style = MochiTheme.textStyles.titleLarge.copy(fontWeight = FontWeight.Bold))
+            StatePill(if (signedIn) S.signedIn else S.notSignedIn, on = signedIn)
+        }
+        Text(text, Modifier.padding(top = 6.dp), style = MochiTheme.textStyles.subhead, color = MochiTheme.colorScheme.onSurfaceVariant)
+        note?.let { Hint(it, Modifier.padding(top = 6.dp)) }
+        // Wraps where the names of both ways in are long (English).
+        FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+    }
+}
+
+@Composable
+private fun SignOutButton(onClick: () -> Unit) = MochiButton(onClick, style = MochiButtonStyle.Outlined, minHeight = 40.dp) { Text(S.signOut) }
+
+@Composable
+private fun SignInButton(label: String, onClick: () -> Unit) = MochiButton(onClick, style = MochiButtonStyle.Tonal, minHeight = 44.dp) { Text(label, maxLines = 1) }
+
+@Composable
+private fun OtherWayButton(label: String, onClick: () -> Unit) = MochiButton(onClick, style = MochiButtonStyle.Text, minHeight = 44.dp) { Text(label, maxLines = 1) }
 
 @Composable
 internal fun YouTubeSection(graph: AppGraph) {
@@ -194,22 +251,13 @@ internal fun YouTubeSection(graph: AppGraph) {
     val signedIn by account.signedIn.collectAsStateWithLifecycle()
     var remembered by remember(signedIn) { mutableStateOf(account.rememberedChannels) }
 
-    Text(S.youtube, style = MaterialTheme.typography.titleMedium)
-    Text(
-        if (signedIn) S.youtubeSignedIn else S.youtubeSignedOut,
-        style = MaterialTheme.typography.bodyMedium,
-    )
-    if (signedIn) {
-        OutlinedButton(onClick = account::signOut) { Text(S.signOutYoutube) }
-    } else {
-        Text(S.youtubeLoginNote, style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { context.startActivity(Intent(context, YouTubeLoginActivity::class.java)) }) { Text(S.signInGoogle) }
-        if (remembered > 0) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(S.youtubeRemembered(remembered), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { account.forgetChannels(); remembered = 0 }) { Text(S.forgetChannels) }
-            }
-        }
+    AccountCard(S.youtube, signedIn, if (signedIn) S.youtubeSignedIn else S.youtubeSignedOut, if (signedIn) null else S.youtubeLoginNote) {
+        if (signedIn) SignOutButton(account::signOut)
+        else SignInButton(S.signInGoogle) { context.startActivity(Intent(context, YouTubeLoginActivity::class.java)) }
+    }
+    if (!signedIn && remembered > 0) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Hint(S.youtubeRemembered(remembered), Modifier.weight(1f))
+        OtherWayButton(S.forgetChannels) { account.forgetChannels(); remembered = 0 }
     }
 }
 
@@ -224,17 +272,11 @@ internal fun BilibiliSection(graph: AppGraph) {
         name = if (loggedIn) runCatching { graph.biliApi.profile().name }.getOrNull() else null
     }
 
-    Text(S.bilibili, style = MaterialTheme.typography.titleMedium)
-    Text(
-        if (loggedIn) S.biliSignedIn(name) else S.biliSignedOut,
-        style = MaterialTheme.typography.bodyMedium,
-    )
-    if (loggedIn) {
-        OutlinedButton(onClick = { graph.biliCookies.logout() }) { Text(S.signOutBili) }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { context.startActivity(Intent(context, BiliLoginActivity::class.java)) }) { Text(S.signInWeb) }
-            OutlinedButton(onClick = { showQr = true }) { Text(S.signInQr) }
+    AccountCard(S.bilibili, loggedIn, if (loggedIn) S.biliSignedIn(name) else S.biliSignedOut) {
+        if (loggedIn) SignOutButton { graph.biliCookies.logout() }
+        else {
+            SignInButton(S.signInWeb) { context.startActivity(Intent(context, BiliLoginActivity::class.java)) }
+            OtherWayButton(S.signInQr) { showQr = true }
         }
     }
     if (showQr) {
@@ -251,7 +293,7 @@ internal fun BilibiliSection(graph: AppGraph) {
                 }
             },
             confirmAction = { url ->
-                TextButton(onClick = {
+                MochiButton(style = MochiButtonStyle.Tonal, modifier = Modifier.fillMaxWidth(), onClick = {
                     val deepLink = Uri.parse("bilibili://browser?url=" + Uri.encode(url))
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, deepLink)) }
                 }) { Text(S.openInBili) }
@@ -271,14 +313,11 @@ internal fun NeteaseSection(graph: AppGraph) {
     LaunchedEffect(signedIn) {
         name = if (signedIn) runCatching { graph.neteaseApi.account()?.second }.getOrNull() else null
     }
-    Text(S.netease, style = MaterialTheme.typography.titleMedium)
-    Text(if (signedIn) S.neteaseSignedIn(name) else S.neteaseSignedOut, style = MaterialTheme.typography.bodyMedium)
-    if (signedIn) {
-        OutlinedButton(onClick = { graph.neteaseApi.logout() }) { Text(S.signOutNetease) }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { context.startActivity(Intent(context, NeteaseLoginActivity::class.java)) }) { Text(S.signInPhoneWeb) }
-            OutlinedButton(onClick = { showQr = true }) { Text(S.signInQr) }
+    AccountCard(S.netease, signedIn, if (signedIn) S.neteaseSignedIn(name) else S.neteaseSignedOut) {
+        if (signedIn) SignOutButton { graph.neteaseApi.logout() }
+        else {
+            SignInButton(S.signInPhoneWeb) { context.startActivity(Intent(context, NeteaseLoginActivity::class.java)) }
+            OtherWayButton(S.signInQr) { showQr = true }
         }
     }
     if (showQr) {
@@ -330,23 +369,18 @@ private fun QrLoginDialog(
         status = I18n.s.qrExpired
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                content?.let { c ->
-                    val bmp by androidx.compose.runtime.produceState<Bitmap?>(null, c) {
-                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { qrBitmap(c) }
-                    }
-                    bmp?.let { Image(it.asImageBitmap(), S.qrCode, Modifier.size(220.dp)) }
+    AppSheet(title, onDismiss) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            content?.let { c ->
+                val bmp by androidx.compose.runtime.produceState<Bitmap?>(null, c) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { qrBitmap(c) }
                 }
-                Text(status)
+                bmp?.let { Image(it.asImageBitmap(), S.qrCode, Modifier.size(240.dp).clip(MochiTheme.shapes.large)) }
             }
-        },
-        confirmButton = { content?.let { confirmAction?.invoke(it) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.close) } },
-    )
+            Text(status, style = MochiTheme.textStyles.body.copy(textAlign = TextAlign.Center))
+            content?.let { confirmAction?.invoke(it) }
+        }
+    }
 }
 
 /** Google Drive (read-only) for music in Drive folders. */
@@ -359,20 +393,17 @@ internal fun DriveSection(graph: AppGraph) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         runCatching { account.completeSignIn(res.data) }.onFailure { message = it.message }
     }
-    Text(S.googleDrive, style = MaterialTheme.typography.titleMedium)
-    Text(if (signedIn) S.driveSignedIn else S.driveSignedOut, style = MaterialTheme.typography.bodyMedium)
-    if (signedIn) {
-        OutlinedButton(onClick = account::signOut) { Text(S.signOutDrive) }
-    } else {
-        Button(onClick = {
+    AccountCard(S.googleDrive, signedIn, if (signedIn) S.driveSignedIn else S.driveSignedOut) {
+        if (signedIn) SignOutButton(account::signOut)
+        else SignInButton(S.signInGoogle) {
             scope.launch {
                 runCatching { account.beginSignIn() }
                     .onSuccess { pi -> pi?.let { launcher.launch(IntentSenderRequest.Builder(it.intentSender).build()) } }
                     .onFailure { message = I18n.s.googleFailed(it.message) }
             }
-        }) { Text(S.signInGoogle) }
+        }
     }
-    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    message?.let { Hint(it, Modifier.padding(horizontal = 16.dp), MochiTheme.colorScheme.error) }
 }
 
 private fun qrBitmap(text: String, size: Int = 512): Bitmap {
@@ -390,31 +421,31 @@ private fun SafetySection(graph: AppGraph) {
         hasLocation = graph.driving.hasLocationPermission()
     }
 
-    Text(S.safetyTitle, style = MaterialTheme.typography.titleMedium)
-    Text(
-        S.safetyText,
-        style = MaterialTheme.typography.bodyMedium,
-    )
-    Text(
-        S.speedSource(
-            when (signal) {
+    SettingsHero {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(S.safetyTitle, style = MochiTheme.textStyles.footnote, color = Color.White.copy(alpha = 0.72f))
+                Text(if (moving) S.carMoving else S.carStopped, style = MochiTheme.textStyles.headlineLarge.copy(fontWeight = FontWeight.Bold))
+            }
+            AppIcon(R.drawable.ic_car, null, Modifier.size(44.dp), tint = Color.White)
+        }
+        Row(Modifier.padding(top = 12.dp)) {
+            val source = when (signal) {
                 DrivingMonitor.Signal.CAR -> S.speedCar
                 DrivingMonitor.Signal.PHONE_GPS -> S.speedGps
                 DrivingMonitor.Signal.NONE -> S.speedNone
-            },
-            moving,
-        ),
-        style = MaterialTheme.typography.bodySmall,
-    )
-    if (!hasLocation) {
-        Button(onClick = {
-            launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        }) { Text(S.allowLocation) }
+            }
+            StatePill(S.speedFrom(source), on = signal != DrivingMonitor.Signal.NONE, onHero = true)
+        }
     }
+    // The one thing here that waits for the user.
+    if (!hasLocation) MochiButton(modifier = Modifier.fillMaxWidth(), onClick = {
+        launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }) { Text(S.allowLocation) }
 
     // Head units / car tablets: this screen itself is in the car, so the lock applies here too.
     var inCar by remember { mutableStateOf(graph.inCarDevice) }
-    SwitchRow(
+    SettingsSection(footer = S.safetyText) { SwitchRow(
         title = S.inCarTitle,
         subtitle = if (graph.isAutomotiveOs) S.inCarAaos else S.inCarText,
         checked = inCar,
@@ -424,5 +455,5 @@ private fun SafetySection(graph: AppGraph) {
             inCar = graph.inCarDevice
             if (on) graph.driving.startPhoneGps("device") else graph.driving.stopPhoneGps("device")
         },
-    )
+    ) }
 }

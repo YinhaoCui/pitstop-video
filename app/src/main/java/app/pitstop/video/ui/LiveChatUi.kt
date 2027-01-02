@@ -1,5 +1,8 @@
 package app.pitstop.video.ui
 
+import ui.feice.mochi.basic.MochiSurface
+import ui.feice.mochi.list.MochiListSliderRow
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,11 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Slider
 import androidx.compose.foundation.border
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,12 +23,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -38,8 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pitstop.video.R
 import app.pitstop.video.core.ChatFilter
 import app.pitstop.video.core.Settings
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -73,10 +65,10 @@ import kotlinx.coroutines.launch
 fun LiveChatPanel(graph: AppGraph, item: VideoItem, modifier: Modifier = Modifier, settingsButton: Boolean = false) {
     // A frame, so it's clear where the chat area starts and ends.
     val framed = modifier
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
-        .clip(MaterialTheme.shapes.large)
+        .border(1.dp, MochiTheme.colorScheme.outlineVariant, MochiTheme.shapes.large)
+        .clip(MochiTheme.shapes.large)
     if (!graph.liveChat.supports(item)) {
-        Box(framed.padding(16.dp)) { Text(S.liveChatNone, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Box(framed.padding(16.dp)) { Text(S.liveChatNone, color = MochiTheme.colorScheme.onSurfaceVariant) }
         return
     }
     val scale by Settings.chatTextScale.collectAsStateWithLifecycle()
@@ -127,7 +119,7 @@ fun LiveChatPanel(graph: AppGraph, item: VideoItem, modifier: Modifier = Modifie
         else -> ""
     }
     if (note.isNotEmpty() || settingsButton) Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(note, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(note, Modifier.weight(1f), style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant)
         if (settingsButton) IconButton(onClick = { editing = true }) { Icon(painterResource(R.drawable.ic_settings), S.chatSettings) }
     }
     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -140,7 +132,7 @@ fun LiveChatPanel(graph: AppGraph, item: VideoItem, modifier: Modifier = Modifie
                 }
                 if (text != null) Text(
                     text, Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MochiTheme.textStyles.bodySmall, color = MochiTheme.colorScheme.onSurfaceVariant,
                 )
             }
             items(messages) { m ->
@@ -149,10 +141,10 @@ fun LiveChatPanel(graph: AppGraph, item: VideoItem, modifier: Modifier = Modifie
             }
         }
         ChatScrollbar(list, Modifier.align(Alignment.CenterEnd))
-        if (unseen && !atBottom) SmallFloatingActionButton(
+        if (unseen && !atBottom) Button(
             onClick = { unseen = false; scope.launch { list.animateScrollToItem(messages.size) } },
             modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
-        ) { Text(S.liveChatNew, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge) }
+        ) { Text(S.liveChatNew, style = MochiTheme.textStyles.labelLarge) }
     }
     }
 }
@@ -160,9 +152,9 @@ fun LiveChatPanel(graph: AppGraph, item: VideoItem, modifier: Modifier = Modifie
 @Composable
 private fun ChatRow(m: ChatMessage, scale: Float) {
     fun TextStyle.scaled() = copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
-    val body = MaterialTheme.typography.bodyMedium.scaled()
-    val label = MaterialTheme.typography.labelLarge.scaled()
-    val nameColor = m.color?.let { Color(0xFF000000 or it.toLong()) }?.takeIf { readable(it) } ?: MaterialTheme.colorScheme.primary
+    val body = MochiTheme.textStyles.bodyMedium.scaled()
+    val label = MochiTheme.textStyles.labelLarge.scaled()
+    val nameColor = m.color?.let { Color(0xFF000000 or it.toLong()) }?.takeIf { readable(it) } ?: MochiTheme.colorScheme.primary
     val text = buildAnnotatedString {
         withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.SemiBold)) { append(m.user.ifEmpty { "?" }) }
         append("  ")
@@ -171,14 +163,14 @@ private fun ChatRow(m: ChatMessage, scale: Float) {
     if (m.kind == ChatMessage.Kind.SUPER_CHAT) {
         Column(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 22.dp, top = 4.dp, bottom = 4.dp)
-                .background(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.shapes.medium)
+                .background(MochiTheme.colorScheme.tertiaryContainer, MochiTheme.shapes.medium)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Row {
-                Text(m.user, style = label, color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.weight(1f))
-                m.price?.let { Text(it, style = label, color = MaterialTheme.colorScheme.onTertiaryContainer) }
+                Text(m.user, style = label, color = MochiTheme.colorScheme.onTertiaryContainer, modifier = Modifier.weight(1f))
+                m.price?.let { Text(it, style = label, color = MochiTheme.colorScheme.onTertiaryContainer) }
             }
-            Text(m.text, style = body, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            Text(m.text, style = body, color = MochiTheme.colorScheme.onTertiaryContainer)
         }
     } else {
         // Room on the right for the scrollbar.
@@ -187,6 +179,7 @@ private fun ChatRow(m: ChatMessage, scale: Float) {
 }
 
 /** Chat settings (all live rooms): text size, and the blocked words (remove words, add new ones). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatSettingsDialog(onDismiss: () -> Unit) {
     val words by Settings.chatBlockedWords.collectAsStateWithLifecycle()
@@ -196,71 +189,41 @@ internal fun ChatSettingsDialog(onDismiss: () -> Unit) {
         if (input.isNotBlank()) Settings.setChatBlockedWords(words + input.trim())
         input = ""
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.chatSettings) },
-        text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text(S.chatTextSize, style = MaterialTheme.typography.titleSmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("A", style = MaterialTheme.typography.bodySmall)
-                    Slider(
-                        value = scale, onValueChange = Settings::setChatTextScale,
-                        valueRange = Settings.CHAT_SCALE_MIN..Settings.CHAT_SCALE_MAX, steps = 9,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    )
-                    Text("A", style = MaterialTheme.typography.titleLarge)
-                }
-                ChatRow(ChatMessage(S.liveChat, S.chatTextPreview), scale)
-                Text(S.chatBlockedWords, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
-                Text(S.chatBlockedText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        input, { input = it }, Modifier.weight(1f), singleLine = true,
-                        placeholder = { Text(S.chatBlockedAdd) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { add() }),
+    AppSheet(S.chatSettings, onDismiss) {
+        // How it will look comes first, and changes while the slider moves.
+        MochiSurface(Modifier.fillMaxWidth(), shape = MochiTheme.shapes.large, color = MochiTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) { ChatRow(ChatMessage(S.liveChat, S.chatTextPreview), scale) }
+        }
+        SettingsSection {
+            MochiListSliderRow(
+                value = scale, onValueChange = Settings::setChatTextScale, title = S.chatTextSize, colors = settingsColors(),
+                valueRange = Settings.CHAT_SCALE_MIN..Settings.CHAT_SCALE_MAX, steps = 9, valueText = "${(scale * 100).toInt()}%",
+            )
+        }
+        SettingsSection(header = S.chatBlockedWords, footer = S.chatBlockedText) {
+            SettingsBlock {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Field(
+                        input, { input = it }, Modifier.weight(1f), placeholder = S.chatBlockedAdd,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),
                     )
                     TextButton(onClick = ::add, enabled = input.isNotBlank()) { Text(S.add) }
                 }
-                if (words.isEmpty()) Text(S.chatBlockedNone, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp).padding(top = 8.dp)) {
-                    items(words) { w ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(w, Modifier.weight(1f))
-                            IconButton(onClick = { Settings.setChatBlockedWords(words - w) }) {
-                                Icon(painterResource(R.drawable.ic_close), S.remove)
-                            }
-                        }
-                    }
+                if (words.isEmpty()) Hint(S.chatBlockedNone)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    words.forEach { w -> Chip(w, icon = R.drawable.ic_close, iconLabel = S.remove) { Settings.setChatBlockedWords(words - w) } }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(S.done) } },
-    )
+        }
+    }
 }
 
 /** From a long-pressed message: its text, trimmed down to the part to block. */
 @Composable
 private fun AddBlockedWordDialog(text: String, onDismiss: () -> Unit) {
-    var word by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(0, text.length))) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.chatBlockedAdd) },
-        text = {
-            Column {
-                Text(S.chatBlockedText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(word, { word = it }, Modifier.fillMaxWidth().padding(top = 12.dp))
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { Settings.setChatBlockedWords(Settings.chatBlockedWords.value + word.text.trim()); onDismiss() },
-                enabled = word.text.isNotBlank(),
-            ) { Text(S.chatBlockedWords) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
-    )
+    InputDialog(S.chatBlockedAdd, text, S.chatBlockedWords, onDismiss, hint = S.chatBlockedText, selectAll = true) { word ->
+        Settings.setChatBlockedWords(Settings.chatBlockedWords.value + word.trim())
+    }
 }
 
 /**
@@ -278,8 +241,8 @@ private fun ChatScrollbar(list: androidx.compose.foundation.lazy.LazyListState, 
     val shown = visible.size.toFloat() / total
     val first = list.firstVisibleItemIndex + list.firstVisibleItemScrollOffset.toFloat() / (visible.first().size.coerceAtLeast(1))
     val start = (first / total).coerceIn(0f, 1f - shown.coerceAtMost(1f))
-    val thumb = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-    val track = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
+    val thumb = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    val track = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
     fun jump(y: Float, height: Int) {
         val f = (y / height.coerceAtLeast(1)).coerceIn(0f, 1f)
         scope.launch { list.scrollToItem(((total - 1) * f).toInt()) }

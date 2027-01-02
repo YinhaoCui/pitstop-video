@@ -1,5 +1,14 @@
 package app.pitstop.video.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.Arrangement
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiProgressBar
+import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.theme.MochiTheme
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,22 +17,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,10 +65,11 @@ fun DownloadDialog(graph: AppGraph, item: VideoItem, onDismiss: () -> Unit) {
     var toDrive by rememberSaveable { mutableStateOf(local) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    var started by remember { mutableStateOf(false) }
     fun start() {
         downloads.enqueue(item, quality, toPhone, toDrive)
         android.widget.Toast.makeText(context, I18n.s.downloadStarted, android.widget.Toast.LENGTH_SHORT).show()
-        onDismiss()
+        started = true
     }
 
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -80,58 +78,45 @@ fun DownloadDialog(graph: AppGraph, item: VideoItem, onDismiss: () -> Unit) {
         if (downloads.drive.account.signedIn.value) start() else error = I18n.s.driveUploadSignIn
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(S.downloadTitle) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                if (choices.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(S.downloadFormat, style = MaterialTheme.typography.titleSmall)
-                    choices.forEach { q ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { quality = q },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = quality == q, onClick = { quality = q })
-                            Text(if (q == VideoQuality.AUDIO) S.downloadAudioOnly else S.downloadVideoP(q.maxHeight))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(S.downloadSaveTo, style = MaterialTheme.typography.titleSmall)
-                if (!local) {
-                    CheckRow(S.downloadToPhoneOnly, toPhone) { toPhone = it }
-                    if (toPhone) PhoneFolderRow(graph, Modifier.padding(start = 48.dp))
-                }
-                CheckRow(S.downloadToDriveOnly, toDrive) { toDrive = it }
-                if (toDrive) DriveFolderRow(graph, Modifier.padding(start = 48.dp))
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    AppSheet(S.downloadTitle, onDismiss) { close ->
+        LaunchedEffect(started) { if (started) close() }
+        Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.titleLarge)
+        if (choices.isNotEmpty()) SettingsSection(header = S.downloadFormat) {
+            choices.forEach { q ->
+                MochiListRow(
+                    if (q == VideoQuality.AUDIO) S.downloadAudioOnly else S.downloadVideoP(q.maxHeight), onClick = { quality = q },
+                    checked = quality == q, selected = quality == q, role = Role.RadioButton, colors = settingsColors(),
+                )
             }
-        },
-        confirmButton = {
-            TextButton(enabled = toPhone || toDrive, onClick = {
-                if (Build.VERSION.SDK_INT >= 33 &&
-                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                if (!toDrive) { start(); return@TextButton }
-                scope.launch {
-                    runCatching { downloads.drive.account.beginSignIn() }
-                        .onSuccess { pi ->
-                            if (pi == null) start() else driveConsent.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                        }
-                        .onFailure { error = I18n.s.googleFailed(it.message) }
-                }
-            }) { Text(S.downloadStart) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(S.cancel) } },
-    )
+        }
+        SettingsSection(header = S.downloadSaveTo) {
+            if (!local) {
+                CheckRow(S.downloadToPhoneOnly, toPhone) { toPhone = it }
+                if (toPhone) PhoneFolderRow(graph, Modifier.padding(start = 16.dp, end = 8.dp))
+            }
+            CheckRow(S.downloadToDriveOnly, toDrive) { toDrive = it }
+            if (toDrive) DriveFolderRow(graph, Modifier.padding(start = 16.dp, end = 8.dp))
+        }
+        error?.let { Hint(it, color = MochiTheme.colorScheme.error) }
+        Button(enabled = toPhone || toDrive, modifier = Modifier.fillMaxWidth(), onClick = {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (!toDrive) { start(); return@Button }
+            scope.launch {
+                runCatching { downloads.drive.account.beginSignIn() }
+                    .onSuccess { pi ->
+                        if (pi == null) start() else driveConsent.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                    }
+                    .onFailure { error = I18n.s.googleFailed(it.message) }
+            }
+        }) { Text(S.downloadStart) }
+    }
 }
 
 /** Where phone downloads go (Download/Pitstop or a folder from the system picker), with Change / Default. */
 @Composable
-fun PhoneFolderRow(graph: AppGraph, modifier: Modifier = Modifier) {
+fun PhoneFolderRow(graph: AppGraph, modifier: Modifier = Modifier, title: String? = null) {
     val downloads = graph.downloads
     val folder by downloads.phoneFolder.collectAsStateWithLifecycle()
     var error by remember { mutableStateOf<String?>(null) }
@@ -139,6 +124,7 @@ fun PhoneFolderRow(graph: AppGraph, modifier: Modifier = Modifier) {
         if (uri != null) runCatching { downloads.setPhoneFolder(uri) }.onFailure { error = it.message }
     }
     FolderRow(
+        title = title,
         name = folder?.name ?: S.downloadPhoneDefault, isDefault = folder == null, error = error, modifier = modifier,
         onChange = { error = null; pick.launch(null) }, onDefault = { downloads.setPhoneFolder(null) },
     )
@@ -146,7 +132,7 @@ fun PhoneFolderRow(graph: AppGraph, modifier: Modifier = Modifier) {
 
 /** Where Drive uploads go (the app's Pitstop folder, or a folder picked in Google's Drive picker). */
 @Composable
-fun DriveFolderRow(graph: AppGraph, modifier: Modifier = Modifier) {
+fun DriveFolderRow(graph: AppGraph, modifier: Modifier = Modifier, title: String? = null) {
     val drive = graph.downloads.drive
     val folder by drive.chosenFolder.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -159,6 +145,7 @@ fun DriveFolderRow(graph: AppGraph, modifier: Modifier = Modifier) {
         }
     }
     FolderRow(
+        title = title,
         name = folder?.name ?: S.downloadDriveDefault, isDefault = folder == null, error = error, modifier = modifier,
         onChange = {
             error = null
@@ -172,82 +159,72 @@ fun DriveFolderRow(graph: AppGraph, modifier: Modifier = Modifier) {
     )
 }
 
+/** [title]: a row of the settings; without it, the line under a choice of the download panel. */
 @Composable
 private fun FolderRow(
-    name: String, isDefault: Boolean, error: String?, modifier: Modifier,
+    title: String?, name: String, isDefault: Boolean, error: String?, modifier: Modifier,
     onChange: () -> Unit, onDefault: () -> Unit,
 ) {
+    if (title != null) {
+        MochiListRow(title, subtitle = error ?: name, onClick = onChange, chevron = true, colors = settingsColors())
+        if (!isDefault) MochiListButton(S.downloadDefaultFolder, onClick = onDefault, colors = settingsColors())
+        return
+    }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                S.downloadFolder(name), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton(onClick = onChange) { Text(S.downloadChangeFolder) }
-            if (!isDefault) TextButton(onClick = onDefault) { Text(S.downloadDefaultFolder) }
+            Hint(S.downloadFolder(name), Modifier.weight(1f))
+            MochiButton(onChange, style = MochiButtonStyle.Text, minHeight = 40.dp) { Text(S.downloadChangeFolder) }
+            if (!isDefault) MochiButton(onDefault, style = MochiButtonStyle.Text, minHeight = 40.dp) { Text(S.downloadDefaultFolder) }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        error?.let { Hint(it, color = MochiTheme.colorScheme.error) }
     }
 }
 
-/** Settings → Downloads: every download of this session with its progress, cancel / retry / open. */
+/** Settings → Downloads: what runs or failed on top, then the folders, then what has finished. */
 @Composable
 internal fun DownloadsSection(graph: AppGraph) {
     val tasks by graph.downloads.tasks.collectAsStateWithLifecycle()
-    Text(S.downloadFolders, style = MaterialTheme.typography.titleSmall)
-    Text(S.downloadToPhoneOnly, style = MaterialTheme.typography.bodyMedium)
-    PhoneFolderRow(graph)
-    Text(S.downloadToDriveOnly, style = MaterialTheme.typography.bodyMedium)
-    DriveFolderRow(graph)
-    if (tasks.isEmpty()) {
-        Text(S.downloadNothing, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
     // What is running, or failed and may be retried, stays in view; the rest is one row.
     val (done, current) = tasks.asReversed().partition { it.stage == DownloadTask.Stage.DONE || it.stage == DownloadTask.Stage.CANCELLED }
-    current.forEach { DownloadTaskRow(graph, it) }
-    if (done.isNotEmpty()) ExpandRow(S.downloadsFinished, S.downloadsFinishedCount(done.size)) {
-        done.forEach { DownloadTaskRow(graph, it) }
+    if (current.isNotEmpty()) SettingsSection(header = S.downloads) { current.forEach { DownloadTaskRow(graph, it) } }
+    SettingsSection(header = S.downloadFolders, footer = if (tasks.isEmpty()) S.downloadNothing else null) {
+        PhoneFolderRow(graph, title = S.downloadToPhoneOnly)
+        DriveFolderRow(graph, title = S.downloadToDriveOnly)
     }
-    if (tasks.any { it.finished }) {
-        TextButton(onClick = graph.downloads::clearFinished) { Text(S.downloadClearFinished) }
+    if (tasks.any { it.finished }) SettingsSection {
+        if (done.isNotEmpty()) ExpandRow(S.downloadsFinished, S.downloadsFinishedCount(done.size)) { done.forEach { DownloadTaskRow(graph, it) } }
+        MochiListButton(S.downloadClearFinished, onClick = graph.downloads::clearFinished, colors = settingsColors())
     }
 }
 
 @Composable
-private fun DownloadTaskRow(graph: AppGraph, t: DownloadTask) {
+private fun DownloadTaskRow(graph: AppGraph, t: DownloadTask) = SettingsBlock {
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth()) {
-        Text(t.item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-        val where = listOfNotNull(if (t.toPhone) S.downloadPhoneShort else null,
-            if (t.toDrive) S.googleDrive else null).joinToString(" + ")
-        Text(
-            listOfNotNull(I18n.s.downloadStage(t.stage), t.error, where).joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall,
-            color = if (t.stage == DownloadTask.Stage.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (!t.finished && t.stage != DownloadTask.Stage.QUEUED) {
-            Spacer(Modifier.height(4.dp))
-            if (t.progress < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth())
+    val running = !t.finished && t.stage != DownloadTask.Stage.QUEUED
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(t.item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MochiTheme.textStyles.body)
+            val where = listOfNotNull(if (t.toPhone) S.downloadPhoneShort else null, if (t.toDrive) S.googleDrive else null).joinToString(" + ")
+            Hint(
+                listOfNotNull(I18n.s.downloadStage(t.stage), t.error, where).joinToString(" · "),
+                color = if (t.stage == DownloadTask.Stage.FAILED) MochiTheme.colorScheme.error else MochiTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Row {
-            if (!t.finished) TextButton(onClick = { graph.downloads.cancel(t.id) }) { Text(S.cancel) }
-            if (t.stage == DownloadTask.Stage.FAILED || t.stage == DownloadTask.Stage.CANCELLED) {
-                TextButton(onClick = { graph.downloads.retry(t.id) }) { Text(S.retry) }
-            }
-            val saved = t.savedUri
-            if (t.stage == DownloadTask.Stage.DONE && saved != null) {
-                TextButton(onClick = {
-                    val ext = t.fileName?.substringAfterLast('.', "").orEmpty()
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(saved), DownloadNames.mimeFor(ext))
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                }) { Text(S.downloadOpen) }
+        if (running && t.progress >= 0) Text("${(t.progress * 100).toInt()}%", Modifier.padding(start = 12.dp), style = MochiTheme.textStyles.titleLarge)
+        val saved = t.savedUri
+        @Composable
+        fun Act(label: String, onClick: () -> Unit) = MochiButton(onClick, Modifier.padding(start = 8.dp), style = MochiButtonStyle.Tonal, minHeight = 36.dp) { Text(label, maxLines = 1) }
+        if (!t.finished) Act(S.cancel) { graph.downloads.cancel(t.id) }
+        if (t.stage == DownloadTask.Stage.FAILED || t.stage == DownloadTask.Stage.CANCELLED) Act(S.retry) { graph.downloads.retry(t.id) }
+        if (t.stage == DownloadTask.Stage.DONE && saved != null) Act(S.downloadOpen) {
+            val ext = t.fileName?.substringAfterLast('.', "").orEmpty()
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(saved), DownloadNames.mimeFor(ext))
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
             }
         }
     }
+    if (running) { if (t.progress < 0) MochiProgressBar(Modifier.fillMaxWidth()) else MochiProgressBar(t.progress, Modifier.fillMaxWidth()) }
 }
