@@ -87,7 +87,7 @@ or NetEase instead.
 - Playing from a following feed, a creator's page or a collection (liked, watch later…) queues that list
   in its order and keeps loading its next pages; other lists continue with the platform's recommendations.
   Picked in the middle of any list (your playlists too), the queue starts there: what came before isn't queued.
-- *Settings → Playback → Remove played items from the queue* (off by default) takes each item out once it has
+- *Settings → Playback → Remove finished items → Remove played items from the queue* (off by default) takes each item out once it has
   played and the next one starts.
 - A video that can't be played (deleted, paid, not out yet) is skipped. The queue and the position are
   still there after the app was closed: press play to go on.
@@ -277,7 +277,7 @@ key and attaches it to a GitHub release. One-time setup:
 Installing the release over a debug build fails (different key): uninstall the debug build first.
 
 **Beta versions.** A tag with a pre-release part (`v0.7.0-beta.1`, `v0.7.0-rc.1`) is published as a
-GitHub pre-release. Apps with *Settings → Updates & about → Beta versions* on are offered it; everyone else
+GitHub pre-release. Apps with *Settings → Updates & about → Update options → Beta versions* on are offered it; everyone else
 only gets final releases. Merge features to `main`, tag betas as they land, and tag the final version
 (`v0.7.0`) once a batch has proven itself. Versions order like semver
 (0.7.0-beta.1 < 0.7.0-beta.2 < 0.7.0-rc.1 < 0.7.0), and every tagged build needs a higher `versionCode`

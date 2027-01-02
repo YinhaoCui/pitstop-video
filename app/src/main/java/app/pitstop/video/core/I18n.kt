@@ -775,7 +775,27 @@ class Strings(val language: AppLanguage) {
         "Android Auto（任意品牌车辆）：\n1. Android Auto 设置 → 连续点按“版本”10 次 → ⋮ → 开发者设置 → 开启“未知来源”。\n2. 连接车辆；Pitstop Video 位于应用列表中（按字母排序，在“电话”之后）。\n3. 车机屏幕上的 ✕ 打开“浏览”；“退出”在浏览列表底部。\n\n后装安卓车机：在车机上安装 APK，并开启上方的“此设备安装在车内”。\n\n视频仅在停车时播放。",
     )
 
-    // Settings page
+    // Settings page: rows that open, with what is set now
+    fun listed(names: List<String>) = names.joinToString(" · ")
+    fun valueOf(name: String, value: String) = t("$name: $value", "$name：$value")
+    val autoRemove get() = t("Remove finished items", "播完后移出列表")
+    fun autoRemoveSummary(queue: Boolean, later: Boolean) = when {
+        queue && later -> t("From the queue, Watch later and Listen later", "播放队列、稍后再看和稍后再听")
+        queue -> t("From the queue", "播放队列")
+        later -> t("From Watch later and Listen later", "稍后再看和稍后再听")
+        else -> t("Off", "关闭")
+    }
+    val subStyle get() = t("Text style", "文字样式")
+    val backgroundSet get() = t("Picture chosen", "已选择图片")
+    val usingInCarSummary get() = t("Setup steps", "设置步骤")
+    fun blockedCount(n: Int) = t("$n blocked", "已拉黑 $n 个")
+    val blockCategoriesSummary get() = t("Pick from each platform's categories", "从各平台的分类里选择")
+    val updateOptions get() = t("Update options", "更新选项")
+    fun updateOptionsSummary(auto: Boolean, beta: Boolean) =
+        (if (auto) t("Checks automatically", "自动检查") else t("Checks only when you ask", "仅手动检查")) +
+            (if (beta) t(" · beta versions", " · 接收测试版") else "")
+    val downloadsFinished get() = t("Finished downloads", "已结束的下载")
+    fun downloadsFinishedCount(n: Int) = t(if (n == 1) "1 item" else "$n items", "$n 项")
     val appLanguage get() = t("App language", "应用语言")
     val subtitlesTitle get() = t("Subtitles", "字幕")
     val subShowByDefault get() = t("Show subtitles by default", "默认显示字幕")
@@ -915,7 +935,6 @@ class Strings(val language: AppLanguage) {
     val updateNoSpace get() = t("Not enough storage to install the update.", "存储空间不足，无法安装更新。")
     fun updateInstallFailed(m: String) = t("The install failed: $m", "安装失败：$m")
     val releasePage get() = t("Release page", "发布页面")
-    val phonePlayback get() = t("Phone playback", "手机播放")
     val carVideoOnly get() = t("Car screen: video only", "车机屏幕：仅显示视频")
     val carVideoOnlyText get() = t("The car screen shows just the video, as large as it fits; pick and control from the phone. Turn off to show the whole app on the car screen.", "车机屏幕只显示视频，画面尽可能大；在手机上选择和控制。关闭后车机屏幕显示完整应用。")
     val carShowApp get() = t("Show the whole app", "显示完整应用")

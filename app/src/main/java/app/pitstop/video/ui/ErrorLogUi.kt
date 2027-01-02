@@ -42,10 +42,8 @@ fun ErrorLogSection() {
         Unit
     }
     HorizontalDivider()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(S.errorLog, style = MaterialTheme.typography.titleMedium)
+    ExpandRow(S.errorLog, if (entries.isEmpty()) S.errorLogEmpty else S.errorLogCount(entries.size)) {
         Text(S.errorLogText, style = MaterialTheme.typography.bodySmall)
-        Text(if (entries.isEmpty()) S.errorLogEmpty else S.errorLogCount(entries.size), style = MaterialTheme.typography.bodyMedium)
         if (entries.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { open = true }) { Text(S.errorLogView) }
             OutlinedButton(onClick = share) { Text(S.errorLogShare) }

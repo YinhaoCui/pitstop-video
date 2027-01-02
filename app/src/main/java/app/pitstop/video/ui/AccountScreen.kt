@@ -151,8 +151,10 @@ fun AccountScreen(graph: AppGraph) {
                 SettingsPage.PLAYBACK -> {
                     PhonePlaybackSection()
                     HistorySettingsSection()
-                    LyricsSection()
+                    HorizontalDivider()
                     DataSaverSection()
+                    LyricsSection()
+                    AutoRemoveSection()
                 }
                 SettingsPage.SUBTITLES -> SubtitleSettingsSection()
                 SettingsPage.PLATFORMS -> {
@@ -165,8 +167,9 @@ fun AccountScreen(graph: AppGraph) {
                     SafetySection(graph)
                     DrivingAudioSection()
                     HorizontalDivider()
-                    Text(S.usingInCar, style = MaterialTheme.typography.titleMedium)
-                    Text(if (graph.isAutomotiveOs) S.aaosHelp else S.aaHelp, style = MaterialTheme.typography.bodyMedium)
+                    ExpandRow(S.usingInCar, S.usingInCarSummary) {
+                        Text(if (graph.isAutomotiveOs) S.aaosHelp else S.aaHelp, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 SettingsPage.APPEARANCE -> {
                     LanguageSection()
