@@ -24,8 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,22 +55,19 @@ import app.pitstop.video.core.VideoItem
 import app.pitstop.video.core.formatDuration
 import kotlinx.coroutines.delay
 
-/** Above the queue: how to edit it, and Clear upcoming when anything follows the playing item. */
+/** Above the queue: how to edit it. */
 @Composable
-fun QueueHeader(graph: AppGraph, current: Int, size: Int) {
-    if (size == 0) return
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            S.queueEditHint, Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (current < size - 1) TextButton(onClick = graph.hub::clearUpcoming) { Text(S.clearUpcoming) }
-    }
+fun QueueHeader() {
+    Text(
+        S.queueEditHint, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /**
  * One queue entry: ⋮⋮ drag handle, small cover, title, creator. Tap plays it; long-press selects it (see
- * [selection]); a swipe to the side or × takes it out ([QueueUndoBar] brings it back); the ⋮ button opens Move to top / Add to playlist / Remove (the grip reorders).
+ * [selection]); a swipe to the side takes it out ([QueueUndoBar] brings it back); the ⋮ button opens Move to top / Add to
+ * playlist (the grip reorders). The playing one can't be swiped, a slip would stop it: its menu has Remove.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -84,10 +83,12 @@ fun QueueRow(
     if (adding) AddToPlaylistDialog(graph, item) { adding = false }
     val haptics = LocalHapticFeedback.current
     val playing = i == current
+    val removeLabel = S.removeFromQueue
     val thumb by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item) }
     Box(Modifier.reorderable(reorder, i, MaterialTheme.colorScheme.surfaceContainerHigh)) {
         SwipeAway(enabled = !selecting && !playing, onRemove = { graph.hub.removeFromQueue(i) }) { Row(
             Modifier.fillMaxWidth()
+                .removeAction(removeLabel, enabled = !selecting && !playing) { graph.hub.removeFromQueue(i) }
                 .combinedClickable(
                     onClick = { if (selecting) selection.toggle(key) else onPlay() },
                     onLongClick = {
@@ -123,10 +124,6 @@ fun QueueRow(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // The playing one goes only through its menu: a slip here would stop the video.
-            if (!selecting && !playing) IconButton(onClick = { graph.hub.removeFromQueue(i) }, Modifier.size(40.dp)) {
-                Icon(painterResource(R.drawable.ic_close), S.removeFromQueue, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             if (!selecting) IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), S.queueOptions) }
         } }
         val hub = graph.hub
@@ -134,7 +131,7 @@ fun QueueRow(
             val close = { menu = false }
             DropdownMenuItem(text = { Text(S.moveToTop) }, enabled = i > 0, onClick = { close(); hub.moveInQueue(i, 0) })
             DropdownMenuItem(text = { Text(S.addToPlaylist) }, onClick = { close(); adding = true })
-            DropdownMenuItem(
+            if (playing) DropdownMenuItem(
                 text = { Text(S.removeFromQueue, color = MaterialTheme.colorScheme.error) },
                 onClick = { close(); hub.removeFromQueue(i) },
             )
@@ -148,16 +145,40 @@ fun QueueUndoBar(graph: AppGraph, modifier: Modifier = Modifier) {
     val removed by graph.hub.removed.collectAsStateWithLifecycle()
     // Leaving the list ends the chance to undo.
     DisposableEffect(Unit) { onDispose { graph.hub.forgetRemoved() } }
-    if (removed.isEmpty()) return
+    UndoBar(removed.map { it.title }, onUndo = graph.hub::undoRemove, onForget = graph.hub::forgetRemoved, modifier)
+}
+
+/** The rows swiped out of a list ([UndoBar] shows them) and how each is put back. */
+@Stable
+internal class RemovedRows {
+    private val rows = mutableStateListOf<Pair<String, () -> Unit>>()
+    val titles: List<String> get() = rows.map { it.first }
+
+    fun add(title: String, putBack: () -> Unit) { rows += title to putBack }
+
+    /** The last one first, so each finds the place it had. */
+    fun undo() {
+        val back = rows.reversed()
+        rows.clear()
+        back.forEach { it.second() }
+    }
+
+    fun forget() = rows.clear()
+}
+
+/** What was taken out, and Undo; [onForget] after a moment. */
+@Composable
+internal fun UndoBar(titles: List<String>, onUndo: () -> Unit, onForget: () -> Unit, modifier: Modifier = Modifier) {
+    if (titles.isEmpty()) return
     val accessibility = LocalAccessibilityManager.current
-    LaunchedEffect(removed) {
+    LaunchedEffect(titles) {
         delay(accessibility?.calculateRecommendedTimeoutMillis(UNDO_MS, containsText = true, containsControls = true) ?: UNDO_MS)
-        graph.hub.forgetRemoved()
+        onForget()
     }
     Snackbar(
         modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        action = { TextButton(onClick = graph.hub::undoRemove) { Text(S.undo, color = MaterialTheme.colorScheme.inversePrimary) } },
-    ) { Text(S.removedFromQueue(removed.map { it.title }), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        action = { TextButton(onClick = onUndo) { Text(S.undo, color = MaterialTheme.colorScheme.inversePrimary) } },
+    ) { Text(S.removedFromQueue(titles), maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 private const val UNDO_MS = 5_000L

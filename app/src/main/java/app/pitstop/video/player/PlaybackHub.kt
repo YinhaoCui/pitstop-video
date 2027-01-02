@@ -696,14 +696,6 @@ class PlaybackHub(
         if (gone.isNotEmpty()) { removeAllFromQueue(gone); forgetRemoved() }
     }
 
-    /** Drops everything after the playing item. */
-    fun clearUpcoming() {
-        val s = _state.value
-        forgetRemoved()
-        order.keepOnly(s.queue.take(s.index + 1))
-        applyQueue(QueueOps.clearUpcoming(s.queue, s.index))
-    }
-
     private fun applyQueue(r: QueueOps.Result) {
         // What plays next may have changed.
         editQueue { it.copy(queue = r.queue, index = r.index) }
@@ -1127,6 +1119,12 @@ class PlaybackHub(
     fun skipInList(step: Int) = if (step > 0) advance(movedOn = true) else previous(movedOn = true)
 
     fun previous() = previous(movedOn = false)
+
+    /** Next (1) / previous (-1); a stream playing on its own has neither. */
+    fun skip(step: Int) {
+        if (_state.value.soloLive) return
+        if (step > 0) next() else previous()
+    }
 
     private fun previous(movedOn: Boolean) {
         val s = _state.value

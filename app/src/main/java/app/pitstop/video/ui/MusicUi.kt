@@ -283,9 +283,9 @@ private fun MusicLoginCard(graph: AppGraph, id: SourceId) {
     }
 }
 
-/** Now Playing for songs: cover, title, artist and a seek bar. */
+/** Now Playing for songs: cover, title, artist and a seek bar. [onCover]: gestures on the cover and the title. */
 @Composable
-fun MusicStage(graph: AppGraph, modifier: Modifier = Modifier) {
+fun MusicStage(graph: AppGraph, modifier: Modifier = Modifier, onCover: Modifier = Modifier) {
     val s by graph.hub.state.collectAsStateWithLifecycle()
     val item = s.current ?: return
     val art by produceState(graph.thumbnails.cached(item), item) { value = graph.thumbnails.load(item, 600) }
@@ -304,7 +304,7 @@ fun MusicStage(graph: AppGraph, modifier: Modifier = Modifier) {
 
     Box(modifier.clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(onCover.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(96.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center,

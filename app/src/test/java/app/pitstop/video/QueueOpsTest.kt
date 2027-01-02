@@ -66,9 +66,8 @@ class QueueOpsTest {
         QueueOps.move(q("a", "b", "c"), 2, 0, 2).let { assertEquals("bca", ids(it)); assertEquals(1, it.index) }
     }
 
-    @Test fun playNextAndClearUpcoming() {
+    @Test fun playNextGoesRightAfterThePlayingItem() {
         val queue = q("a", "b", "c")
         assertEquals("abxyc", ids(QueueOps.playNext(queue, 1, q("x", "y"))))
-        QueueOps.clearUpcoming(queue, 1).let { assertEquals("ab", ids(it)); assertEquals(1, it.index) }
     }
 }

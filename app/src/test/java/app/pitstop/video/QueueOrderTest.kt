@@ -60,9 +60,6 @@ class QueueOrderTest {
         assertEquals("abcd", ids(o.unshuffled))
         o.removed(q("b", "d"))
         assertEquals("ac", ids(o.unshuffled))
-        o.reset(q("a", "b", "c", "d"))
-        o.keepOnly(q("a", "c"))
-        assertEquals("ac", ids(o.unshuffled))
     }
 
     @Test fun removingADuplicateTakesOneCopy() {

@@ -38,6 +38,14 @@ class HistoryTest {
         assertEquals(3, list.size)
     }
 
+    @Test fun aRemovedEntryGoesBackToItsTimeUnlessPlayedAgain() {
+        val list = listOf("c" to 3L, "b" to 2L, "a" to 1L).map { (id, at) -> HistoryEntry(video(id), at, positionMs = at * min) }
+        val without = HistoryRules.remove(list, video("b"))
+        assertEquals(list, HistoryRules.putBack(without, list[1]))
+        val again = HistoryRules.record(without, video("b"), 9, true)
+        assertEquals(again, HistoryRules.putBack(again, list[1]))
+    }
+
     @Test fun groupsByTheDayItWasPlayedInThePhonesTimeZone() {
         val zone = java.time.ZoneId.of("Asia/Shanghai")
         fun at(text: String) = java.time.LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()

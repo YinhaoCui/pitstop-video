@@ -92,9 +92,9 @@ or NetEase instead.
 - A video that can't be played (deleted, paid, not out yet) is skipped. The queue and the position are
   still there after the app was closed: press play to go on.
 - Queue rows show thumbnails. Drag the ⋮⋮ grip on the left of a row to reorder; the list scrolls
-  when you hold a row near the edge. Swipe a row to the side (or tap ×) to take it
-  out, with *Undo* at the bottom for a moment; the ⋮ menu moves it to the top or removes it;
-  *Clear upcoming* empties what's left. Screen readers get *Move up* / *Move down* actions.
+  when you hold a row near the edge. Swipe a row to the side to take it
+  out, with *Undo* at the bottom for a moment; the ⋮ menu moves it to the top or adds it to a
+  playlist (and removes the playing one). Screen readers get *Move up* / *Move down* / *Remove* actions.
 - Playlists mix every platform, videos and songs alike (a song after a video shows its cover, even
   in full screen). Reorder them by dragging (in their own order), sort them and keep a sorted
   order, play or shuffle from the phone or the car.
@@ -116,7 +116,7 @@ or NetEase instead.
 - One player shared by phone and car: pick on either one, and with Android Auto connected the
   video goes to the car display.
 - Shuffle (restorable) and repeat off / all / one.
-- Quality button on the video (gear + current quality), with separate defaults for Wi-Fi and
+- Quality in the player's ⋮ menu, with separate defaults for Wi-Fi and
   mobile data: Auto / 4K / 1440p / 1080p / 720p / 480p / 360p / *Audio only*. Audio only fetches just the sound and
   shows the cover like a song.
 - Picks only streams the device can decode; on a decoder failure it retries once at 480p AVC.
@@ -143,7 +143,10 @@ or NetEase instead.
 - **Speed** 0.5× to 2× for videos, remembered for the next one. Songs and live streams
   play at 1×.
 - **Gestures**: double-tap the left / right of the picture for ∓10 s, the middle to pause, hold to play faster;
-  swipe sideways to seek, up / down on the left for brightness and on the right for volume. On the list pages
+  swipe sideways to seek (let go at the top of the picture to give it up). In full screen swipe up / down on the
+  left for brightness and on the right for volume. On the player page pull the picture down to close it, swipe it
+  up for full screen; a song's cover or lyrics swiped left / right play the next / previous one. Swipe a row out of
+  History, Watch / Listen later or a playlist, with *Undo*. On the list pages
   a sideways swipe changes the platform, then the page (Video / Music / Live); on the bar at the bottom
   swipe up to open the player, left / right for the next / previous item.
 - **Comments** (YouTube, Bilibili, read-only) and **bullet comments** over Bilibili videos (how much of the

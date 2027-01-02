@@ -150,7 +150,7 @@ fun AccountScreen(graph: AppGraph) {
                 }
                 SettingsPage.PLAYBACK -> {
                     PhonePlaybackSection()
-                    HistorySettingsSection(graph)
+                    HistorySettingsSection()
                     LyricsSection()
                     DataSaverSection()
                 }

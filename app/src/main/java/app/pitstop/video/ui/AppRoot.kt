@@ -1,5 +1,6 @@
 package app.pitstop.video.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.media3.ui.AspectRatioFrameLayout
 import app.pitstop.video.player.VideoFit
@@ -90,6 +91,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -244,7 +246,7 @@ fun AppRoot(graph: AppGraph, inPip: Boolean, fullscreen: Boolean, onFullscreenCh
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             // A song after a video in a mixed playlist: its cover, not a black video surface.
             if (playingMusic) {
-                MusicStage(graph, Modifier.fillMaxSize())
+                MusicStage(graph, Modifier.fillMaxSize(), Modifier.songGestures(graph.hub::skip))
                 Box(Modifier.align(Alignment.TopStart).padding(6.dp)) { ExitFullscreenButton { onFullscreenChange(false) } }
             } else PhonePlayer(
                 graph, Modifier.fillMaxSize(), showControls = true, queueButtons = true,
@@ -273,9 +275,9 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
     val liveTab = rememberSaveable { mutableIntStateOf(0) }
     // Full screen is left to the player it was opened from.
     LaunchedEffect(fullscreen) { if (fullscreen) playerOpen = true }
-    // A brightness swiped on the video goes back to the phone's own when the player closes.
+    // A brightness swiped on the video goes back to the phone's own after full screen: nothing on the page could change it.
     val activity = androidx.activity.compose.LocalActivity.current
-    LaunchedEffect(playerOpen) { if (!playerOpen) VideoGestures.resetBrightness(activity) }
+    LaunchedEffect(fullscreen) { if (!fullscreen) VideoGestures.resetBrightness(activity) }
     // The search field left open under the player must not keep its keyboard over the video.
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(playerOpen, covered) { if (playerOpen || covered) focus.clearFocus() }
@@ -419,8 +421,15 @@ private fun AppPages(graph: AppGraph, state: HubState, covered: Boolean, fullscr
                         enter = slideInHorizontally(tween(PAGE_SLIDE_MS)) { it },
                         exit = slideOutHorizontally(tween(PAGE_SLIDE_MS)) { it },
                     ) {
-                        AppBackground(Modifier.fillMaxSize()) {
-                            PlayerScreen(graph, songTab, liveTab, onClose = { playerOpen = false }, onFullscreen = { onFullscreenChange(true) })
+                        val scope = rememberCoroutineScope()
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val drag = remember { PageDrag(scope, density, onClose = { playerOpen = false }, onFullScreen = { onFullscreenChange(true) }) }
+                        // Opened again while it was still leaving.
+                        LaunchedEffect(playerOpen) { if (playerOpen) drag.shift.snapTo(0f) }
+                        Box(Modifier.fillMaxSize().then(drag.watch)) {
+                            AppBackground(Modifier.fillMaxSize().graphicsLayer { translationY = drag.shift.value }) {
+                                PlayerScreen(graph, songTab, liveTab, onClose = { playerOpen = false }, onFullscreen = { onFullscreenChange(true) }, drag = drag)
+                            }
                         }
                     }
                 }
@@ -508,6 +517,8 @@ internal fun NowPlayingCard(
     onCreator: ((Creator) -> Unit)? = null,
     /** The page shows the ⋮ menu in its own header (the player page). */
     menuInHeader: Boolean = false,
+    /** A song's cover: skips by a swipe, and on the player page closes it when pulled down ([songGestures]). */
+    onCover: Modifier = Modifier.songGestures(graph.hub::skip),
 ) {
     val s by graph.hub.state.collectAsStateWithLifecycle()
     val elsewhere = s.shownElsewhere()
@@ -531,7 +542,7 @@ internal fun NowPlayingCard(
                 )
             }
         } else {
-            if (s.isMusic) MusicStage(graph, Modifier.fillMaxWidth())
+            if (s.isMusic) MusicStage(graph, Modifier.fillMaxWidth(), onCover)
             else PhonePlayer(
                 // The video's own shape (a tall clip gets a square box, not a strip with black sides).
                 graph, Modifier.fillMaxWidth().aspectRatio(VideoFit.inline(s.videoAspect)).clip(MaterialTheme.shapes.large), showControls = true,
@@ -924,7 +935,7 @@ private fun ExitFullscreenButton(onClick: () -> Unit) {
 /** The phone's video view. It detaches while the car screen owns the video output. */
 @OptIn(UnstableApi::class)
 @Composable
-fun PhonePlayer(
+internal fun PhonePlayer(
     graph: AppGraph,
     modifier: Modifier,
     showControls: Boolean,
@@ -946,6 +957,8 @@ fun PhonePlayer(
     /** Compact, on the player page: the way back and what goes at the top right of the picture (the ⋮ menu). */
     onBack: (() -> Unit)? = null,
     topEnd: (@Composable (onBusy: (Boolean) -> Unit) -> Unit)? = null,
+    /** The player page this is on: swiping up and down moves it. */
+    page: PageDrag? = null,
 ) {
     val s by graph.hub.state.collectAsStateWithLifecycle()
     val subtitleStyle by Settings.subtitles.collectAsStateWithLifecycle()
@@ -972,13 +985,14 @@ fun PhonePlayer(
     val gestureContext = androidx.compose.ui.platform.LocalContext.current
     var briefHint by remember { mutableStateOf(false) }
     val gestures = remember { VideoGestures(graph.hub, activity, gestureContext) { text, brief -> gestureHint = text; briefHint = brief } }
+    androidx.compose.runtime.SideEffect { gestures.page = page }
     LaunchedEffect(gestureHint, briefHint) { if (gestureHint != null && briefHint) { kotlinx.coroutines.delay(900); gestureHint = null } }
     val touchable = showControls && !locked && !elsewhere && !s.restored && !LocalCarInstance.current
     Box(
         modifier.background(Color.Black).then(
             if (touchable) Modifier.videoGestures(
                 // On the player page as in full screen; elsewhere the page itself scrolls under the finger.
-                gestures, swipes = isFullscreen || onBack != null,
+                gestures, swipes = isFullscreen || page != null,
                 top = { if (compact || controlsShown) 56.dp else 24.dp }, bottom = { if (compact) 56.dp else if (controlsShown) 110.dp else 24.dp },
                 middle = { compact || !controlsShown },
             ) else Modifier,
@@ -988,7 +1002,7 @@ fun PhonePlayer(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 PlayerView(ctx).apply {
-                    setShowNextButton(false); setShowPreviousButton(false); setShowSubtitleButton(true)
+                    setShowNextButton(false); setShowPreviousButton(false); setShowSubtitleButton(!menuOnPicture)
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controlsShown = v == android.view.View.VISIBLE })
                     tag = BarButtons.addTo(this, onShuffle = graph.hub::toggleShuffle, onRepeat = graph.hub::cycleRepeat)
                     // Chapter marks are drawn as the time bar's ad markers: light, like the bar itself.
@@ -1028,7 +1042,7 @@ fun PhonePlayer(
                 // Previous / next go to the hub's queue (a live stream playing alone has none).
                 view.setShowPreviousButton(queueButtons && !s.soloLive)
                 view.setShowNextButton(queueButtons && !s.soloLive)
-                // The player's own settings (speed, sound track) are in the ⋮ panel, where there is one on the picture.
+                // The player's own settings (speed, sound track) and its subtitle button are in the ⋮ panel, where there is one on the picture.
                 if (menuOnPicture) view.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_settings)?.visibility = android.view.View.GONE
                 (view.tag as? BarButtons)?.show(
                     queueButtons && !s.soloLive, s.shuffle, s.repeat, lit, shuffleLabel, repeatLabel,
@@ -1074,7 +1088,7 @@ fun PhonePlayer(
             Text(
                 hint, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.medium)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
-                color = Color.White, style = MaterialTheme.typography.titleSmall,
+                color = Color.White, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
         val liveOptions = s.liveOptions
@@ -1084,7 +1098,8 @@ fun PhonePlayer(
             if (isFullscreen && onFullscreen != null) ExitFullscreenButton(onFullscreen)
             // A live room with its own menu shows that instead (in the page header; on the picture in full screen).
             if (liveOptions != null) { if (menuOnPicture) LiveOptionChips(graph, liveOptions, onPicture = true) }
-            else if (hasQualityChoice(s.current)) QualityButton(graph, onVideo = true)
+            // With the ⋮ menu on the picture, the quality is there.
+            else if (!menuOnPicture && hasQualityChoice(s.current)) QualityButton(graph, onVideo = true)
         }
         // Full screen has no space outside the picture: the ⋮ menu sits on it, top right, with the controls.
         if (menuOnPicture && showControls && (controlsShown || menuBusy) && !locked && !elsewhere) {

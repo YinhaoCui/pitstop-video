@@ -73,7 +73,4 @@ object QueueOps {
         val at = (index + 1).coerceIn(0, queue.size)
         return Result(queue.take(at) + items + queue.drop(at), index)
     }
-
-    /** Everything after the playing item goes. */
-    fun clearUpcoming(queue: List<VideoItem>, index: Int): Result = Result(queue.take(index + 1), index)
 }
