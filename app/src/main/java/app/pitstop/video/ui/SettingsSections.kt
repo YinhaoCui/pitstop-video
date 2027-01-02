@@ -75,8 +75,6 @@ private val subtitleColors = listOf(0xFFFFFFFF.toInt(), 0xFFFFEB3B.toInt(), 0xFF
 @Composable
 fun SubtitleSettingsSection() {
     val st by Settings.subtitles.collectAsStateWithLifecycle()
-    Text(S.subtitlesTitle, style = MaterialTheme.typography.titleMedium)
-
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(S.subShowByDefault, Modifier.weight(1f))
         Switch(checked = st.showByDefault, onCheckedChange = { v -> Settings.updateSubtitles { it.copy(showByDefault = v) } })
@@ -99,6 +97,27 @@ fun SubtitleSettingsSection() {
         }
     }
 
+    ExpandRow(S.subStyle, S.listed(listOf("${st.sizePercent}%", subtitleColorName(st.textColor), edgeName(st.edge)))) { SubtitleStyleControls(st) }
+}
+
+@Composable
+private fun subtitleColorName(argb: Int): String {
+    val i = subtitleColors.indexOfFirst { (it and 0xFFFFFF) == (argb and 0xFFFFFF) }
+    return subtitleColorNames().getOrElse(i) { S.subColor }
+}
+
+@Composable
+private fun subtitleColorNames() = listOf(S.colorWhite, S.colorYellow, S.colorCyan, S.colorGreen)
+
+@Composable
+private fun edgeName(e: SubtitleStyle.Edge) = when (e) {
+    SubtitleStyle.Edge.NONE -> S.edgeNone
+    SubtitleStyle.Edge.OUTLINE -> S.edgeOutline
+    SubtitleStyle.Edge.SHADOW -> S.edgeShadow
+}
+
+@Composable
+private fun SubtitleStyleControls(st: SubtitleStyle) {
     // Live preview
     val fg = Color(st.foregroundArgb)
     val shadow = when (st.edge) {
@@ -126,7 +145,7 @@ fun SubtitleSettingsSection() {
 
     Text(S.subColor, style = MaterialTheme.typography.bodyMedium)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(S.colorWhite, S.colorYellow, S.colorCyan, S.colorGreen).zip(subtitleColors).forEach { (name, c) ->
+        subtitleColorNames().zip(subtitleColors).forEach { (name, c) ->
             FilterChip(
                 selected = (st.textColor and 0xFFFFFF) == (c and 0xFFFFFF),
                 onClick = { Settings.updateSubtitles { it.copy(textColor = c) } },
@@ -149,14 +168,12 @@ fun SubtitleSettingsSection() {
 
     Text(S.subEdge, style = MaterialTheme.typography.bodyMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(SubtitleStyle.Edge.NONE to S.edgeNone, SubtitleStyle.Edge.OUTLINE to S.edgeOutline, SubtitleStyle.Edge.SHADOW to S.edgeShadow)
-            .forEach { (e, name) ->
-                FilterChip(selected = st.edge == e, onClick = { Settings.updateSubtitles { it.copy(edge = e) } }, label = { Text(name) })
-            }
+        SubtitleStyle.Edge.entries.forEach { e ->
+            FilterChip(selected = st.edge == e, onClick = { Settings.updateSubtitles { it.copy(edge = e) } }, label = { Text(edgeName(e)) })
+        }
     }
 }
 
-/** Audio-only mode while driving (default on) vs. pausing completely. */
 @Composable
 internal fun SwitchRow(
     title: String,
@@ -177,73 +194,82 @@ internal fun SwitchRow(
 @Composable
 fun PhonePlaybackSection() {
     val on by Settings.backgroundPlay.collectAsStateWithLifecycle()
+    SwitchRow(S.backgroundPlay, S.backgroundPlayText, on, Settings::setBackgroundPlay)
+}
+
+/** Which lists let go of an item once it has played. */
+@Composable
+fun AutoRemoveSection() {
     val removePlayed by Settings.removePlayedFromQueue.collectAsStateWithLifecycle()
     val removeLater by Settings.removeLaterWhenDone.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(S.phonePlayback, style = MaterialTheme.typography.titleMedium)
-        SwitchRow(S.backgroundPlay, S.backgroundPlayText, on, Settings::setBackgroundPlay)
+    ExpandRow(S.autoRemove, S.autoRemoveSummary(removePlayed, removeLater)) {
         SwitchRow(S.queueAutoRemove, S.queueAutoRemoveText, removePlayed, Settings::setRemovePlayedFromQueue)
         SwitchRow(S.laterAutoRemove, S.laterAutoRemoveText, removeLater, Settings::setRemoveLaterWhenDone)
     }
 }
 
+/** The Video, Music and Live bars: title and platforms, in the user's order. */
+private fun platformBars(order: List<SourceId>, s: app.pitstop.video.core.Strings): List<Pair<String, List<SourceId>>> = listOf(
+    s.video to order.filter { !it.music && !it.live },
+    s.music to order.filter { it.music },
+    s.live to order.filter { it.live },
+)
+
 /**
- * Platform switches for the Video, Music and Live bars, in the user's order, with up / down buttons to
- * reorder each bar; a bar's last shown platform can't be turned off.
+ * Platform switches for one bar, in the user's order, with up / down buttons to reorder it;
+ * the bar's last shown platform can't be turned off.
  */
 @Composable
-fun PlatformToggles() {
-    val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
-    val order by Settings.sourceOrder.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        listOf(
-            S.video to order.filter { !it.music && !it.live },
-            S.music to order.filter { it.music },
-            S.live to order.filter { it.live },
-        )
-            .forEach { (title, ids) ->
-                Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                val shownCount = ids.count { it !in hidden }
-                ids.forEachIndexed { i, id ->
-                    val shown = id !in hidden
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(S.sourceName(id), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        IconButton(onClick = { Settings.moveSource(id, -1) }, enabled = i > 0) {
-                            Icon(painterResource(R.drawable.ic_arrow_up), contentDescription = S.movePlatformUp(S.sourceName(id)))
-                        }
-                        IconButton(onClick = { Settings.moveSource(id, 1) }, enabled = i < ids.lastIndex) {
-                            Icon(painterResource(R.drawable.ic_arrow_down), contentDescription = S.movePlatformDown(S.sourceName(id)))
-                        }
-                        Switch(
-                            checked = shown,
-                            enabled = !shown || shownCount > 1,
-                            onCheckedChange = { Settings.setSourceShown(id, it) },
-                        )
-                    }
-                }
+private fun PlatformBarToggles(ids: List<SourceId>, hidden: Set<SourceId>) {
+    val shownCount = ids.count { it !in hidden }
+    ids.forEachIndexed { i, id ->
+        val shown = id !in hidden
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(S.sourceName(id), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            IconButton(onClick = { Settings.moveSource(id, -1) }, enabled = i > 0) {
+                Icon(painterResource(R.drawable.ic_arrow_up), contentDescription = S.movePlatformUp(S.sourceName(id)))
             }
+            IconButton(onClick = { Settings.moveSource(id, 1) }, enabled = i < ids.lastIndex) {
+                Icon(painterResource(R.drawable.ic_arrow_down), contentDescription = S.movePlatformDown(S.sourceName(id)))
+            }
+            Switch(
+                checked = shown,
+                enabled = !shown || shownCount > 1,
+                onCheckedChange = { Settings.setSourceShown(id, it) },
+            )
+        }
     }
 }
 
+/** Settings → Platforms: a row per bar that names the platforms it shows; opened, the switches. */
 @Composable
 fun PlatformsSection() {
+    val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
+    val order by Settings.sourceOrder.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(S.platforms, style = MaterialTheme.typography.titleMedium)
         Text(S.platformsText, style = MaterialTheme.typography.bodySmall)
-        PlatformToggles()
+        platformBars(order, S).forEach { (title, ids) ->
+            val shown = ids.filter { it !in hidden }.map { S.sourceName(it) }
+            ExpandRow(title, S.listed(shown)) { PlatformBarToggles(ids, hidden) }
+        }
     }
 }
 
 /** The same switches as a dialog, opened from the button at the end of a platform bar. */
 @Composable
 fun PlatformPickerDialog(onDismiss: () -> Unit) {
+    val hidden by Settings.hiddenSources.collectAsStateWithLifecycle()
+    val order by Settings.sourceOrder.collectAsStateWithLifecycle()
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(S.choosePlatforms) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(S.platformsText, style = MaterialTheme.typography.bodySmall)
-                PlatformToggles()
+                platformBars(order, S).forEach { (title, ids) ->
+                    Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    PlatformBarToggles(ids, hidden)
+                }
             }
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(S.done) } },
@@ -264,8 +290,7 @@ fun qualityLabel(q: VideoQuality): String = when (q) {
 fun DataSaverSection() {
     val wifi by Settings.qualityWifi.collectAsStateWithLifecycle()
     val mobile by Settings.qualityMobile.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(S.dataSaver, style = MaterialTheme.typography.titleMedium)
+    ExpandRow(S.dataSaver, S.listed(listOf(S.valueOf(S.onWifi, qualityLabel(wifi)), S.valueOf(S.onMobileData, qualityLabel(mobile))))) {
         Text(S.dataSaverText, style = MaterialTheme.typography.bodySmall)
         listOf(false to wifi, true to mobile).forEach { (metered, current) ->
             Text(if (metered) S.onMobileData else S.onWifi, style = MaterialTheme.typography.bodyMedium)
@@ -293,19 +318,25 @@ fun DrivingAudioSection() {
     }
 }
 
+@Composable
+private fun lyricsStyleName(s: LyricsStyle) = when (s) {
+    LyricsStyle.OFF -> S.lyricsOff
+    LyricsStyle.KTV -> S.lyricsKtv
+    LyricsStyle.SCROLLING -> S.lyricsScrolling
+}
+
 /** Lyrics for songs: off, KTV or scrolling, chosen separately for the phone and the car screen. */
 @Composable
 fun LyricsSection() {
     val phone by Settings.phoneLyrics.collectAsStateWithLifecycle()
     val car by Settings.carLyrics.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(S.lyrics, style = MaterialTheme.typography.titleMedium)
+    ExpandRow(S.lyrics, S.listed(listOf(S.valueOf(S.phoneLyrics, lyricsStyleName(phone)), S.valueOf(S.carLyrics, lyricsStyleName(car))))) {
         Text(S.carLyricsText, style = MaterialTheme.typography.bodySmall)
         listOf(Triple(S.phoneLyrics, phone, Settings::setPhoneLyrics), Triple(S.carLyrics, car, Settings::setCarLyrics)).forEach { (label, current, set) ->
             Text(label, style = MaterialTheme.typography.bodyMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(LyricsStyle.OFF to S.lyricsOff, LyricsStyle.KTV to S.lyricsKtv, LyricsStyle.SCROLLING to S.lyricsScrolling).forEach { (style, name) ->
-                    FilterChip(selected = current == style, onClick = { set(style) }, label = { Text(name) })
+                LyricsStyle.entries.forEach { style ->
+                    FilterChip(selected = current == style, onClick = { set(style) }, label = { Text(lyricsStyleName(style)) })
                 }
             }
         }
@@ -343,25 +374,28 @@ fun AppearanceSection() {
             }
         }
         val style by Settings.playerStyle.collectAsStateWithLifecycle()
-        Text(S.playerStyle, style = MaterialTheme.typography.bodyLarge)
-        Text(S.playerStyleText, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(PlayerStyle.PAGE to S.playerStylePage, PlayerStyle.FLOATING to S.playerStyleFloating).forEach { (m, label) ->
-                FilterChip(selected = style == m, onClick = { Settings.setPlayerStyle(m) }, label = { Text(label) })
+        val styles = listOf(PlayerStyle.PAGE to S.playerStylePage, PlayerStyle.FLOATING to S.playerStyleFloating)
+        ExpandRow(S.playerStyle, styles.first { it.first == style }.second) {
+            Text(S.playerStyleText, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                styles.forEach { (m, label) ->
+                    FilterChip(selected = style == m, onClick = { Settings.setPlayerStyle(m) }, label = { Text(label) })
+                }
             }
         }
-        Text(S.backgroundImage, style = MaterialTheme.typography.bodyLarge)
-        Text(S.backgroundImageText, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { pick.launch(arrayOf("image/*")) }) { Text(S.choosePicture) }
-            if (picture != null) OutlinedButton(onClick = {
-                picture?.let { old ->
-                    runCatching {
-                        ctx.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ExpandRow(S.backgroundImage, if (picture == null) S.edgeNone else S.backgroundSet) {
+            Text(S.backgroundImageText, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { pick.launch(arrayOf("image/*")) }) { Text(S.choosePicture) }
+                if (picture != null) OutlinedButton(onClick = {
+                    picture?.let { old ->
+                        runCatching {
+                            ctx.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
                     }
-                }
-                Settings.setBackground(null)
-            }) { Text(S.removePicture) }
+                    Settings.setBackground(null)
+                }) { Text(S.removePicture) }
+            }
         }
     }
 }

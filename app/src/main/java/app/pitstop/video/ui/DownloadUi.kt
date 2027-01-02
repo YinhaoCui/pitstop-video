@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
@@ -194,9 +193,7 @@ private fun FolderRow(
 /** Settings → Downloads: every download of this session with its progress, cancel / retry / open. */
 @Composable
 internal fun DownloadsSection(graph: AppGraph) {
-    val context = LocalContext.current
     val tasks by graph.downloads.tasks.collectAsStateWithLifecycle()
-    Text(S.downloads, style = MaterialTheme.typography.titleLarge)
     Text(S.downloadFolders, style = MaterialTheme.typography.titleSmall)
     Text(S.downloadToPhoneOnly, style = MaterialTheme.typography.bodyMedium)
     PhoneFolderRow(graph)
@@ -206,43 +203,51 @@ internal fun DownloadsSection(graph: AppGraph) {
         Text(S.downloadNothing, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    tasks.asReversed().forEach { t ->
-        Column(Modifier.fillMaxWidth()) {
-            Text(t.item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            val where = listOfNotNull(if (t.toPhone) S.downloadPhoneShort else null,
-                if (t.toDrive) S.googleDrive else null).joinToString(" + ")
-            Text(
-                listOfNotNull(I18n.s.downloadStage(t.stage), t.error, where).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (t.stage == DownloadTask.Stage.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (!t.finished && t.stage != DownloadTask.Stage.QUEUED) {
-                Spacer(Modifier.height(4.dp))
-                if (t.progress < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth())
-            }
-            Row {
-                if (!t.finished) TextButton(onClick = { graph.downloads.cancel(t.id) }) { Text(S.cancel) }
-                if (t.stage == DownloadTask.Stage.FAILED || t.stage == DownloadTask.Stage.CANCELLED) {
-                    TextButton(onClick = { graph.downloads.retry(t.id) }) { Text(S.retry) }
-                }
-                val saved = t.savedUri
-                if (t.stage == DownloadTask.Stage.DONE && saved != null) {
-                    TextButton(onClick = {
-                        val ext = t.fileName?.substringAfterLast('.', "").orEmpty()
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(saved), DownloadNames.mimeFor(ext))
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    }) { Text(S.downloadOpen) }
-                }
-            }
-        }
+    // What is running, or failed and may be retried, stays in view; the rest is one row.
+    val (done, current) = tasks.asReversed().partition { it.stage == DownloadTask.Stage.DONE || it.stage == DownloadTask.Stage.CANCELLED }
+    current.forEach { DownloadTaskRow(graph, it) }
+    if (done.isNotEmpty()) ExpandRow(S.downloadsFinished, S.downloadsFinishedCount(done.size)) {
+        done.forEach { DownloadTaskRow(graph, it) }
     }
     if (tasks.any { it.finished }) {
         TextButton(onClick = graph.downloads::clearFinished) { Text(S.downloadClearFinished) }
     }
-    Spacer(Modifier.width(0.dp))
+}
+
+@Composable
+private fun DownloadTaskRow(graph: AppGraph, t: DownloadTask) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth()) {
+        Text(t.item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+        val where = listOfNotNull(if (t.toPhone) S.downloadPhoneShort else null,
+            if (t.toDrive) S.googleDrive else null).joinToString(" + ")
+        Text(
+            listOfNotNull(I18n.s.downloadStage(t.stage), t.error, where).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (t.stage == DownloadTask.Stage.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!t.finished && t.stage != DownloadTask.Stage.QUEUED) {
+            Spacer(Modifier.height(4.dp))
+            if (t.progress < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth())
+        }
+        Row {
+            if (!t.finished) TextButton(onClick = { graph.downloads.cancel(t.id) }) { Text(S.cancel) }
+            if (t.stage == DownloadTask.Stage.FAILED || t.stage == DownloadTask.Stage.CANCELLED) {
+                TextButton(onClick = { graph.downloads.retry(t.id) }) { Text(S.retry) }
+            }
+            val saved = t.savedUri
+            if (t.stage == DownloadTask.Stage.DONE && saved != null) {
+                TextButton(onClick = {
+                    val ext = t.fileName?.substringAfterLast('.', "").orEmpty()
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(saved), DownloadNames.mimeFor(ext))
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) { Text(S.downloadOpen) }
+            }
+        }
+    }
 }

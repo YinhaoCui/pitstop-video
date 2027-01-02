@@ -271,24 +271,18 @@ internal fun BlocklistSection(graph: AppGraph) {
             OutlinedButton(onClick = onUnblock) { Text(S.unblock) }
         }
     }
-    @Composable
-    fun Heading(text: String) = Text(text, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    if (rules.creators.isNotEmpty()) {
-        Heading(S.blockedCreatorsHeading)
+    if (rules.creators.isNotEmpty()) ExpandRow(S.blockedCreatorsHeading, S.blockedCount(rules.creators.size)) {
         rules.creators.forEach { c -> Entry(c.name, S.sourceName(c.source)) { Blocklist.unblock(c); toast(c.name) } }
     }
-    if (rules.videos.isNotEmpty()) {
-        Heading(S.blockedVideosHeading)
+    if (rules.videos.isNotEmpty()) ExpandRow(S.blockedVideosHeading, S.blockedCount(rules.videos.size)) {
         rules.videos.forEach { v -> Entry(v.title, S.sourceName(v.source)) { Blocklist.unblock(v); toast(v.title) } }
     }
-    if (rules.categories.isNotEmpty()) {
-        Heading(S.blockedCategoriesHeading)
+    if (rules.categories.isNotEmpty()) ExpandRow(S.blockedCategoriesHeading, S.blockedCount(rules.categories.size)) {
         rules.categories.forEach { c -> Entry(c.title, S.sourceName(c.source)) { Blocklist.unblock(c); toast(c.title) } }
     }
     // Pick categories to block on each platform that has them.
     val withCategories = remember { graph.sources.filter { it.blocksCategories } }
-    if (withCategories.isNotEmpty()) {
-        Heading(S.blockCategoriesButton)
+    if (withCategories.isNotEmpty()) ExpandRow(S.blockCategoriesButton, S.blockCategoriesSummary) {
         androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             withCategories.forEach { src -> OutlinedButton(onClick = { picking = src }) { Text(src.displayName) } }
         }

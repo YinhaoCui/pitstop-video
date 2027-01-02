@@ -95,7 +95,7 @@ fun UpdateSection(graph: AppGraph, inDialog: Boolean = false) {
             Text(S.mirrorUpdateHow, style = MaterialTheme.typography.bodySmall)
         }
         if (!inDialog && BuildConfig.NAV_ROUTE) CarSetup(canInstall, onFix = updater::startRepair)
-        if (!inDialog) {
+        if (!inDialog) ExpandRow(S.updateOptions, S.updateOptionsSummary(auto, beta)) {
             SwitchRow(S.updateAuto, S.updateAutoText, auto, updater::setAutoCheck)
             SwitchRow(S.updateBeta, S.updateBetaText, beta, updater::setBeta)
         }
